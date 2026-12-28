@@ -5,8 +5,8 @@
 //! The remote desktop component: everything about seeing and controlling a
 //! device from the viewer.
 //!
-//! It owns the connection of `outpost-remote-agent`, which so far only proves who
-//! it is. It will own remote sessions: starting them, bringing the viewer and the
+//! It owns the connection of `outpost-remote-agent`, which so far proves who
+//! it is and says whether its policy allows Remote Access. It will own remote sessions: starting them, bringing the viewer and the
 //! remote agent together, relaying between them, and their history. Its tables
 //! are prefixed `remote_`.
 //!
@@ -82,23 +82,24 @@ async fn connect(
     ClientIp(ip): ClientIp,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
-    let pool = remote.pool.clone();
-    remote.agents.accept(
-        upgrade,
-        AgentKind::Remote,
-        ip,
-        move |device, company, body| {
-            let pool = pool.clone();
+    let handler = remote.clone();
+    remote
+        .agents
+        .accept(upgrade, AgentKind::Remote, ip, move |peer, body| {
+            let remote = handler.clone();
             async move {
-                if let Body::UpdateProblem(p) = body
-                    && let Err(e) =
-                        record_update_problem(&pool, AgentKind::Remote, device, company, &p).await
-                {
-                    tracing::error!(%device, error = %e, "storing what an agent reported failed");
+                let done = match body {
+                    Body::UpdateProblem(p) => record_update_problem(&remote.pool, peer, &p).await,
+                    Body::PolicyApplied(p) => remote.agents.policy_applied(peer, &p).await,
+                    _ => Ok(()),
+                };
+                if let Err(e) = done {
+                    tracing::error!(
+                        device = %peer.device, error = %e, "storing what an agent reported failed"
+                    );
                 }
             }
-        },
-    )
+        })
 }
 
 /// Whether the remote desktop component is running.

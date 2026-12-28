@@ -12,7 +12,10 @@ mod common;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::{Session, TestApp};
+use common::{
+    Session, TestApp,
+    bed::{Bed, Company, PW, SITE_URL, company, site},
+};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -20,134 +23,6 @@ use signing::{Key, Role};
 use sim::{Connection, Device, Error, Machine};
 use sqlx::PgPool;
 use wire::{close, server_message::Body};
-
-const PW: &str = "correct horse battery staple";
-const SITE_URL: &str = "https://outpost.example.com";
-
-/// A served app with an administrator, the site URL and one company.
-struct Bed {
-    app: TestApp,
-    server: String,
-    admin: Session,
-    company: Company,
-}
-
-struct Company {
-    id: String,
-    site: String,
-}
-
-async fn company(app: &TestApp, s: &Session, name: &str) -> Company {
-    let res = app
-        .send(
-            Method::POST,
-            "/api/v1/companies",
-            Some(json!({ "name": name })),
-            s,
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
-    let id = res.json()["id"].as_str().unwrap().to_owned();
-    let site = site(app, s, &id, "Head office").await;
-    Company { id, site }
-}
-
-async fn site(app: &TestApp, s: &Session, company: &str, name: &str) -> String {
-    let res = app
-        .send(
-            Method::POST,
-            &format!("/api/v1/companies/{company}/sites"),
-            Some(json!({ "name": name, "address_1": "1 Main St" })),
-            s,
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
-    res.json()["id"].as_str().unwrap().to_owned()
-}
-
-impl Bed {
-    async fn new(pool: PgPool) -> Self {
-        Self::with(TestApp::new(pool)).await
-    }
-
-    async fn with(app: TestApp) -> Self {
-        app.create_user("admin@example.com", PW, model::Role::Admin)
-            .await;
-        let admin = app.login("admin@example.com", PW).await;
-        app.set_site_url(SITE_URL, &admin).await;
-        let company = company(&app, &admin, "Acme").await;
-        Self {
-            server: app.serve().await,
-            app,
-            admin,
-            company,
-        }
-    }
-
-    async fn token_with(&self, company: &Company, options: Value) -> (String, String) {
-        let mut body = json!({ "company_id": company.id, "site_id": company.site });
-        body.as_object_mut()
-            .unwrap()
-            .extend(options.as_object().unwrap().clone());
-        let res = self
-            .app
-            .send(
-                Method::POST,
-                "/api/v1/rmm/enrollment-tokens",
-                Some(body),
-                &self.admin,
-            )
-            .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
-        let created = res.json();
-        let secret = created["installers"][0]["download_url"]
-            .as_str()
-            .unwrap()
-            .split_once("?token=")
-            .unwrap()
-            .1
-            .to_owned();
-        (created["token"]["id"].as_str().unwrap().to_owned(), secret)
-    }
-
-    async fn token(&self) -> String {
-        self.token_with(&self.company, json!({})).await.1
-    }
-
-    async fn device(&self, n: u32) -> Device {
-        Device::enroll(&self.server, &self.token().await, &Machine::number(n))
-            .await
-            .unwrap()
-    }
-
-    async fn view(&self, id: &str) -> Value {
-        let (status, view) = self
-            .app
-            .get_as(&format!("/api/v1/rmm/devices/{id}"), &self.admin)
-            .await;
-        assert_eq!(status, StatusCode::OK, "{view}");
-        view
-    }
-
-    /// Waits until the device's view is as `ok` wants it.
-    async fn until(&self, id: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..200 {
-            let view = self.view(id).await;
-            if ok(&view) {
-                return view;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("not {what} within 5 seconds: {}", self.view(id).await);
-    }
-
-    async fn actions(&self) -> Vec<String> {
-        sqlx::query_scalar("select action from audit_log order by at, id")
-            .fetch_all(&self.app.pool)
-            .await
-            .unwrap()
-    }
-}
 
 fn refusal(r: Result<Device, Error>) -> (u16, String) {
     match r {

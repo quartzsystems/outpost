@@ -14,8 +14,8 @@ use signing::{Handshake, Key, Role};
 use tokio::{net::TcpStream, time::Instant};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use wire::{
-    AgentMessage, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello, ServerMessage, Welcome,
-    server_message::Body,
+    AgentMessage, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello, Policy, ServerMessage,
+    Welcome, server_message::Body,
 };
 
 /// Why a simulated step failed.
@@ -129,9 +129,15 @@ impl Device {
         match connection.next_within(HANDSHAKE_LIMIT).await? {
             Body::Welcome(welcome) => {
                 connection.welcome = welcome;
+            }
+            _ => return Err(other("the server did not answer with a welcome")),
+        }
+        match connection.next_within(HANDSHAKE_LIMIT).await? {
+            Body::Policy(policy) => {
+                connection.policy = policy;
                 Ok(connection)
             }
-            _ => Err(other("the server did not answer with a welcome")),
+            _ => Err(other("the server did not send a policy")),
         }
     }
 
@@ -187,6 +193,8 @@ pub struct Connection {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     /// What the server said once it was satisfied.
     pub welcome: Welcome,
+    /// The policy it sent next.
+    pub policy: Policy,
 }
 
 impl Connection {
@@ -200,6 +208,7 @@ impl Connection {
         let mut connection = Self {
             socket,
             welcome: Welcome::default(),
+            policy: Policy::default(),
         };
         match connection.next_within(HANDSHAKE_LIMIT).await? {
             Body::Challenge(c) => Ok((connection, c.nonce)),

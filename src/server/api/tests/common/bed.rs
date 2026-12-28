@@ -1,0 +1,168 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! A served app that simulated agents can connect to.
+
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use sim::{Device, Machine};
+use sqlx::PgPool;
+
+use super::{Session, TestApp};
+
+pub const PW: &str = "correct horse battery staple";
+pub const SITE_URL: &str = "https://outpost.example.com";
+
+/// A served app with an administrator, the site URL and one company.
+pub struct Bed {
+    pub app: TestApp,
+    pub server: String,
+    pub admin: Session,
+    pub company: Company,
+}
+
+pub struct Company {
+    pub id: String,
+    pub site: String,
+}
+
+pub async fn company(app: &TestApp, s: &Session, name: &str) -> Company {
+    let res = app
+        .send(
+            Method::POST,
+            "/api/v1/companies",
+            Some(json!({ "name": name })),
+            s,
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
+    let id = res.json()["id"].as_str().unwrap().to_owned();
+    let site = site(app, s, &id, "Head office").await;
+    Company { id, site }
+}
+
+pub async fn site(app: &TestApp, s: &Session, company: &str, name: &str) -> String {
+    let res = app
+        .send(
+            Method::POST,
+            &format!("/api/v1/companies/{company}/sites"),
+            Some(json!({ "name": name, "address_1": "1 Main St" })),
+            s,
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
+    res.json()["id"].as_str().unwrap().to_owned()
+}
+
+impl Bed {
+    pub async fn new(pool: PgPool) -> Self {
+        Self::with(TestApp::new(pool)).await
+    }
+
+    pub async fn with(app: TestApp) -> Self {
+        app.create_user("admin@example.com", PW, model::Role::Admin)
+            .await;
+        let admin = app.login("admin@example.com", PW).await;
+        app.set_site_url(SITE_URL, &admin).await;
+        let company = company(&app, &admin, "Acme").await;
+        Self {
+            server: app.serve().await,
+            app,
+            admin,
+            company,
+        }
+    }
+
+    pub async fn token_with(&self, company: &Company, options: Value) -> (String, String) {
+        let mut body = json!({ "company_id": company.id, "site_id": company.site });
+        body.as_object_mut()
+            .unwrap()
+            .extend(options.as_object().unwrap().clone());
+        let res = self
+            .app
+            .send(
+                Method::POST,
+                "/api/v1/rmm/enrollment-tokens",
+                Some(body),
+                &self.admin,
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
+        let created = res.json();
+        let secret = created["installers"][0]["download_url"]
+            .as_str()
+            .unwrap()
+            .split_once("?token=")
+            .unwrap()
+            .1
+            .to_owned();
+        (created["token"]["id"].as_str().unwrap().to_owned(), secret)
+    }
+
+    pub async fn token(&self) -> String {
+        self.token_with(&self.company, json!({})).await.1
+    }
+
+    pub async fn device(&self, n: u32) -> Device {
+        Device::enroll(&self.server, &self.token().await, &Machine::number(n))
+            .await
+            .unwrap()
+    }
+
+    pub async fn view(&self, id: &str) -> Value {
+        let (status, view) = self
+            .app
+            .get_as(&format!("/api/v1/rmm/devices/{id}"), &self.admin)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        view
+    }
+
+    /// Waits until the device's view is as `ok` wants it.
+    pub async fn until(&self, id: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..200 {
+            let view = self.view(id).await;
+            if ok(&view) {
+                return view;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("not {what} within 5 seconds: {}", self.view(id).await);
+    }
+
+    pub async fn actions(&self) -> Vec<String> {
+        sqlx::query_scalar("select action from audit_log order by at, id")
+            .fetch_all(&self.app.pool)
+            .await
+            .unwrap()
+    }
+}
+
+impl Bed {
+    /// A user limited to these companies, signed in.
+    pub async fn limited(&self, email: &str, role: model::Role, companies: &[&str]) -> Session {
+        let user = self.app.create_user(email, PW, role).await;
+        let res = self
+            .app
+            .send(
+                Method::PATCH,
+                &format!("/api/v1/users/{}", user.id),
+                Some(json!({ "all_companies": false, "company_ids": companies })),
+                &self.admin,
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.json());
+        self.app.login(email, PW).await
+    }
+
+    /// Sends a request that must succeed; its answer.
+    pub async fn ok(&self, method: Method, uri: &str, body: Option<Value>) -> Value {
+        let uri = format!("/api/v1/rmm{uri}");
+        let res = self.app.send(method.clone(), &uri, body, &self.admin).await;
+        assert!(res.status.is_success(), "{method} {uri}: {}", res.json());
+        res.json()
+    }
+}

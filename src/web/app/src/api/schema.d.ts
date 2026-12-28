@@ -921,6 +921,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/companies/{id}/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The policies of a company and of each of its sites. */
+        get: operations["getCompanyPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/companies/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign a policy to a company, or have it inherit the default again. */
+        put: operations["assignCompanyPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices": {
         parameters: {
             query?: never;
@@ -935,6 +969,26 @@ export interface paths {
         get: operations["listDevices"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign a policy to many devices at once, or have them inherit again: all
+         *     of them, or none if one is refused.
+         */
+        post: operations["assignDevicesPolicy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -970,6 +1024,23 @@ export interface paths {
         put?: never;
         /** Archive a device. Its agents are disconnected and refused from then on. */
         post: operations["archiveDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign a policy to a device, or have it inherit its site's again. */
+        put: operations["assignDevicePolicy"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1050,6 +1121,97 @@ export interface paths {
          */
         get: operations["deviceEvents"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the instance's policies by name. */
+        get: operations["listPolicies"];
+        put?: never;
+        /** Create a policy. It applies nowhere until it is assigned. */
+        post: operations["createPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one policy, by id or short id. */
+        get: operations["getPolicy"];
+        /**
+         * Replace a policy's name, description and all three parts. Every device it
+         *     applies to gets the change within seconds.
+         */
+        put: operations["updatePolicy"];
+        post?: never;
+        /** Delete a policy that is not in use. */
+        delete: operations["deletePolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/policies/{id}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a policy is assigned, in the companies you can access. */
+        get: operations["listPolicyAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/policies/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a policy the instance's default: it applies wherever none is assigned. */
+        post: operations["setDefaultPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/sites/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign a policy to a site, or have it inherit its company's again. */
+        put: operations["assignSitePolicy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1385,6 +1547,49 @@ export interface components {
          * @enum {string}
          */
         AgentView: "rmm" | "remote";
+        AssignPolicy: {
+            /**
+             * Format: uuid
+             * @description Null: none of its own, it inherits.
+             */
+            policy_id: string | null;
+        };
+        AssignPolicyToDevices: {
+            /** @description 1 to 1000 devices. */
+            device_ids: string[];
+            /**
+             * Format: uuid
+             * @description Null: none of their own, they inherit.
+             */
+            policy_id: string | null;
+        };
+        AssignmentList: {
+            items: components["schemas"]["AssignmentView"][];
+        };
+        /**
+         * @description What a policy is assigned to.
+         * @enum {string}
+         */
+        AssignmentTarget: "company" | "site" | "device";
+        AssignmentView: {
+            /** Format: uuid */
+            company_id: string;
+            company_name: string;
+            /** Format: int64 */
+            company_short_id: number;
+            /**
+             * Format: int64
+             * @description Of the device, for one.
+             */
+            device_short_id: number | null;
+            /**
+             * Format: uuid
+             * @description Of the company, site or device.
+             */
+            id: string;
+            name: string;
+            target: components["schemas"]["AssignmentTarget"];
+        };
         /** @description The branding settings, as an administrator edits them. */
         BrandingSettingsView: {
             accent: string | null;
@@ -1433,6 +1638,58 @@ export interface components {
              */
             new_password: string;
         };
+        /** @description What is checked. */
+        CheckKindView: {
+            /** @enum {string} */
+            kind: "cpu";
+            /** Format: int32 */
+            minutes: number;
+            /** Format: int32 */
+            percent: number;
+        } | {
+            /** @enum {string} */
+            kind: "memory";
+            /** Format: int32 */
+            minutes: number;
+            /** Format: int32 */
+            percent: number;
+        } | {
+            /** Format: int32 */
+            free: number;
+            /** @enum {string} */
+            kind: "disk";
+            /** @description Mount points or drive letters, for `named`; otherwise empty. */
+            names?: string[];
+            unit: components["schemas"]["FreeSpaceUnit"];
+            volumes: components["schemas"]["VolumeScope"];
+        } | {
+            /** @enum {string} */
+            kind: "service";
+            linux: string | null;
+            windows: string | null;
+        } | {
+            devices: components["schemas"]["CheckedDevicesView"];
+            /** @enum {string} */
+            kind: "offline";
+            /** Format: int32 */
+            minutes: number;
+        };
+        CheckView: components["schemas"]["CheckKindView"] & {
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description Any new one for a new check; keep it when changing the check, and its
+             *     open alerts stay open.
+             */
+            id: string;
+            name: string;
+            severity: components["schemas"]["SeverityView"];
+        };
+        /**
+         * @description The devices an Offline check is for.
+         * @enum {string}
+         */
+        CheckedDevicesView: "all" | "desktops" | "servers";
         /** @description A company with its primary site. */
         CompanyDetail: components["schemas"]["CompanyView"] & {
             primary_site: components["schemas"]["SiteBody"] | null;
@@ -1459,6 +1716,11 @@ export interface components {
              * @description How many companies you can access, without the search.
              */
             total: number;
+        };
+        CompanyPolicies: {
+            /** @description For the company's devices, where their site has none of its own. */
+            company: components["schemas"]["InheritedPolicyView"];
+            sites: components["schemas"]["SitePolicyView"][];
         };
         /** @description The sidebar a company shows. */
         CompanySidebar: {
@@ -1611,6 +1873,12 @@ export interface components {
             /** @description `outpost-agent`: whether it is online is whether the device is. */
             rmm: components["schemas"]["AgentState"];
         };
+        /** @description A device's open alerts. */
+        DeviceAlerts: {
+            /** Format: int64 */
+            open: number;
+            worst: components["schemas"]["SeverityView"] | null;
+        };
         /** @description The company a device belongs to. */
         DeviceCompany: {
             /** Format: uuid */
@@ -1632,6 +1900,30 @@ export interface components {
              * @description How many there are without it.
              */
             total: number;
+        };
+        /** @description The policy that applies to a device, and what its agents say of it. */
+        DevicePolicyView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Remote Access as `outpost-remote-agent` has it; null until it has said. */
+            remote_access: boolean | null;
+            /**
+             * Format: int64
+             * @description The version `outpost-remote-agent` runs; null until it has said.
+             */
+            remote_version: number | null;
+            /**
+             * Format: int64
+             * @description The version `outpost-agent` runs; null until it has said.
+             */
+            rmm_version: number | null;
+            /** Format: int64 */
+            short_id: number;
+            /** @description Assigned to the device itself, or inherited. */
+            source: components["schemas"]["PolicySourceView"];
+            /** Format: int64 */
+            version: number;
         };
         /** @description The site a device belongs to. */
         DeviceSite: {
@@ -1670,12 +1962,20 @@ export interface components {
         /** @description A managed device. */
         DeviceView: {
             agents: components["schemas"]["DeviceAgents"];
+            alerts: components["schemas"]["DeviceAlerts"];
             arch: string;
             /**
              * Format: date-time
              * @description Set when the device is archived: its agents are refused.
              */
             archived_at: string | null;
+            /**
+             * Format: int32
+             * @description How many seconds its clock was ahead of the server's when it last
+             *     connected, negative when behind; null when unknown. What it dates is
+             *     corrected when this is more than 30.
+             */
+            clock_offset: number | null;
             company: components["schemas"]["DeviceCompany"];
             /** Format: date-time */
             created_at: string;
@@ -1696,6 +1996,7 @@ export interface components {
             os_family: components["schemas"]["OsFamilyView"];
             os_name: string;
             os_version: string;
+            policy: components["schemas"]["DevicePolicyView"];
             /**
              * Format: int64
              * @description A shorter id for addresses, such as `/devices/123456789`.
@@ -1784,6 +2085,8 @@ export interface components {
             /** Format: int32 */
             uses: number;
         };
+        /** @enum {string} */
+        FreeSpaceUnit: "percent" | "gigabytes";
         /** @description A group's fields; members and companies replace the old ones. */
         GroupBody: {
             /** @description Only someone with access to every company can turn it on. */
@@ -1832,6 +2135,15 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @description Which policy applies to a company's devices, or a site's. */
+        InheritedPolicyView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+            source: components["schemas"]["PolicySourceView"];
         };
         /** @description How to install the agents on one operating system. */
         Installer: {
@@ -1957,6 +2269,12 @@ export interface components {
             /** @description You sign in with an authenticator app. */
             totp_enabled: boolean;
         };
+        /** @description What a policy checks on a device. */
+        MonitoringView: {
+            checks: components["schemas"]["CheckView"][];
+            /** @description Alerts of these checks may send e-mail, as the alert settings say. */
+            email: boolean;
+        };
         /**
          * @description The operating system's family.
          * @enum {string}
@@ -1987,6 +2305,54 @@ export interface components {
          * @enum {string}
          */
         PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        PolicyList: {
+            items: components["schemas"]["PolicyView"][];
+        };
+        /**
+         * @description Where a policy comes from: assigned here, or inherited.
+         * @enum {string}
+         */
+        PolicySourceView: "device" | "site" | "company" | "default";
+        /**
+         * @description How many companies, sites and devices a policy is assigned to, of those
+         *     you can access.
+         */
+        PolicyUsage: {
+            /** Format: int64 */
+            companies: number;
+            /** Format: int64 */
+            devices: number;
+            /** Format: int64 */
+            sites: number;
+        };
+        PolicyView: {
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The one every instance has. It cannot be deleted. */
+            is_built_in: boolean;
+            /** @description Applies to every device with no assignment nearer. */
+            is_default: boolean;
+            monitoring: components["schemas"]["MonitoringView"];
+            name: string;
+            patching: boolean;
+            remote_access: boolean;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/policies/123456789`.
+             */
+            short_id: number;
+            /** Format: date-time */
+            updated_at: string;
+            usage: components["schemas"]["PolicyUsage"];
+            /**
+             * Format: int64
+             * @description Another after every change.
+             */
+            version: number;
+        };
         /** @description An RFC 9457 problem document. */
         Problem: {
             /** @description Stable, machine-readable problem code, for example `unauthorized`. */
@@ -2078,6 +2444,14 @@ export interface components {
             /** @description By name. */
             custom: components["schemas"]["CustomRoleView"][];
         };
+        /** @description A policy as it should be. */
+        SavePolicy: {
+            description: string;
+            monitoring: components["schemas"]["MonitoringView"];
+            name: string;
+            patching: boolean;
+            remote_access: boolean;
+        };
         /** @description Sign-in and password rules for every user of the instance. */
         SecuritySettings: {
             /**
@@ -2146,6 +2520,11 @@ export interface components {
             last_seen_at: string;
             user_agent?: string | null;
         };
+        /**
+         * @description How bad it is when a check fails.
+         * @enum {string}
+         */
+        SeverityView: "warning" | "critical";
         /** @description A company in your recents or favorites. */
         ShortcutView: {
             /** Format: uuid */
@@ -2187,6 +2566,11 @@ export interface components {
             postal_code?: string;
             /** @description State, province or region. */
             region?: string;
+        };
+        SitePolicyView: {
+            policy: components["schemas"]["InheritedPolicyView"];
+            /** Format: uuid */
+            site_id: string;
         };
         /** @description One of a company's sites. */
         SiteView: components["schemas"]["SiteBody"] & {
@@ -2343,6 +2727,8 @@ export interface components {
             /** @description One of the recovery codes; it is used up. */
             recovery_code?: string | null;
         };
+        /** @enum {string} */
+        VolumeScope: "all" | "system" | "named";
     };
     responses: never;
     parameters: never;
@@ -4825,6 +5211,90 @@ export interface operations {
             };
         };
     };
+    getCompanyPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyPolicies"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignCompanyPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPolicy"];
+            };
+        };
+        responses: {
+            /** @description Assigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listDevices: {
         parameters: {
             query?: {
@@ -4833,7 +5303,7 @@ export interface operations {
                 /** @description Words that must each appear in the name or friendly name. */
                 q?: string;
                 /** @description Sort column (default name). */
-                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os";
+                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os" | "alerts";
                 /** @description Sort order (default asc). */
                 order?: "asc" | "desc";
                 /** @description How many to skip (default 0). */
@@ -4876,6 +5346,64 @@ export interface operations {
             };
             /** @description No such company */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignDevicesPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPolicyToDevices"];
+            };
+        };
+        responses: {
+            /** @description Assigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A device is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or no such policy */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5021,6 +5549,67 @@ export interface operations {
             };
             /** @description Already archived */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignDevicePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPolicy"];
+            };
+        };
+        responses: {
+            /** @description Assigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The device is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5232,6 +5821,354 @@ export interface operations {
             };
             /** @description No valid session */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePolicy"];
+            };
+        };
+        responses: {
+            /** @description The new policy */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another policy has this name (`name_taken`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePolicy"];
+            };
+        };
+        responses: {
+            /** @description The policy as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another policy has this name (`name_taken`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is the built-in policy (`policy_built_in`), the default (`policy_is_default`) or in use (`policy_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPolicyAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Companies, then sites, then devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentList"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setDefaultPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignSitePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Site id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignPolicy"];
+            };
+        };
+        responses: {
+            /** @description Assigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

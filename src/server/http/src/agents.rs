@@ -30,7 +30,7 @@ use axum::{
 use model::{AgentKind, CompanyId, Device, DeviceId, OffsetDateTime};
 use signing::{Handshake, PublicKey, Role};
 use tokio::{
-    sync::{broadcast, mpsc, watch},
+    sync::{Mutex as AsyncMutex, broadcast, mpsc, watch},
     time::{Instant, interval_at, timeout},
 };
 use wire::{
@@ -89,13 +89,37 @@ pub struct Offer {
 }
 
 enum Command {
-    ServerUrl(String),
+    Say(Box<ServerMessage>),
     Close(u16, &'static str),
 }
 
 struct Connection {
     serial: u64,
     commands: mpsc::UnboundedSender<Command>,
+    since: Instant,
+}
+
+/// Whose message it is.
+#[derive(Debug, Clone, Copy)]
+pub struct Peer {
+    pub device: DeviceId,
+    pub company: CompanyId,
+    pub agent: AgentKind,
+    /// How many seconds its clock is ahead; 0 when that is not worth
+    /// correcting.
+    clock_ahead: i64,
+}
+
+/// Clocks this many seconds off or less are taken as right.
+const CLOCK_TOLERANCE: i32 = 30;
+
+impl Peer {
+    /// The right time for one by the device's clock, in milliseconds since
+    /// 1970. `None` for one that is none.
+    pub fn time(&self, ms: i64) -> Option<OffsetDateTime> {
+        let ms = ms.checked_sub(self.clock_ahead.checked_mul(1000)?)?;
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+    }
 }
 
 type Key = (DeviceId, AgentKind);
@@ -111,6 +135,8 @@ struct Inner {
     events: broadcast::Sender<DeviceEvent>,
     failures: FailureLimiter,
     offer: Offer,
+    /// Held while policies are sent, so that the last one sent is the latest.
+    sending_policies: AsyncMutex<()>,
     /// True once the server is stopping.
     closing: watch::Sender<bool>,
 }
@@ -124,6 +150,7 @@ impl Agents {
             events: broadcast::channel(EVENT_BACKLOG).0,
             failures: FailureLimiter::new(FAILURES),
             offer,
+            sending_policies: AsyncMutex::new(()),
             closing: watch::Sender::new(false),
         }))
     }
@@ -134,6 +161,74 @@ impl Agents {
 
     pub fn is_online(&self, device: DeviceId, agent: AgentKind) -> bool {
         self.connections().contains_key(&(device, agent))
+    }
+
+    /// How long an agent has been connected; `None` if it is not.
+    pub fn online_for(&self, device: DeviceId, agent: AgentKind) -> Option<Duration> {
+        let connections = self.connections();
+        Some(connections.get(&(device, agent))?.since.elapsed())
+    }
+
+    /// Says something to an agent, if it is connected.
+    pub fn say(&self, device: DeviceId, agent: AgentKind, message: impl Into<ServerMessage>) {
+        if let Some(c) = self.connections().get(&(device, agent)) {
+            let _ = c.commands.send(Command::Say(Box::new(message.into())));
+        }
+    }
+
+    /// Sends these devices' agents the policy that applies to them now. Call
+    /// it after a change is committed: an agent that connects later reads it
+    /// from there.
+    pub async fn send_policies(&self, devices: &[DeviceId]) -> Result<(), db::Error> {
+        let _sending = self.0.sending_policies.lock().await;
+        let connected: Vec<DeviceId> = devices
+            .iter()
+            .copied()
+            .filter(|d| self.is_online(*d, AgentKind::Rmm) || self.is_online(*d, AgentKind::Remote))
+            .collect();
+        if connected.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.0.pool.acquire().await?;
+        let (of, policies) = db::policies::effective(&mut conn, &connected).await?;
+        let messages: HashMap<_, _> = policies
+            .iter()
+            .map(|p| (p.id, crate::policies::to_wire(p)))
+            .collect();
+        for (device, policy) in of {
+            if let Some(message) = messages.get(&policy) {
+                for agent in [AgentKind::Rmm, AgentKind::Remote] {
+                    self.say(device, agent, message.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes which policy an agent runs, and tells whoever is watching.
+    pub async fn policy_applied(
+        &self,
+        peer: Peer,
+        applied: &wire::PolicyApplied,
+    ) -> Result<(), db::Error> {
+        let version = i64::try_from(applied.version).unwrap_or(0);
+        if db::policies::applied(
+            &self.0.pool,
+            peer.device,
+            peer.agent,
+            version,
+            applied.remote_access,
+        )
+        .await?
+        {
+            let device = db::devices::get(&self.0.pool, peer.device).await?;
+            self.publish(DeviceEvent {
+                company_id: device.company_id,
+                device_id: device.id,
+                change: DeviceChange::Updated(Arc::new(device)),
+            });
+        }
+        Ok(())
     }
 
     /// Every connected agent.
@@ -176,7 +271,12 @@ impl Agents {
             return;
         };
         for c in self.connections().values() {
-            let _ = c.commands.send(Command::ServerUrl(url.to_owned()));
+            let _ = c.commands.send(Command::Say(Box::new(
+                ServerUrlChanged {
+                    server_url: url.to_owned(),
+                }
+                .into(),
+            )));
         }
     }
 
@@ -209,7 +309,7 @@ impl Agents {
         upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
         agent: AgentKind,
         ip: Option<IpAddr>,
-        on_message: impl Fn(DeviceId, CompanyId, agent_message::Body) -> F + Send + Sync + 'static,
+        on_message: impl Fn(Peer, agent_message::Body) -> F + Send + Sync + 'static,
     ) -> Result<Response, ApiError>
     where
         F: Future<Output = ()> + Send,
@@ -230,7 +330,7 @@ impl Agents {
         mut socket: WebSocket,
         agent: AgentKind,
         ip: Option<IpAddr>,
-        on_message: impl Fn(DeviceId, CompanyId, agent_message::Body) -> F + Send + Sync,
+        on_message: impl Fn(Peer, agent_message::Body) -> F + Send + Sync,
     ) where
         F: Future<Output = ()> + Send,
     {
@@ -257,7 +357,7 @@ impl Agents {
         };
 
         let (code, reason) = self.converse(&mut socket, &mut open, &on_message).await;
-        let (device, silent) = (open.device, open.heard.elapsed());
+        let (device, silent) = (open.peer.device, open.heard.elapsed());
         if open.is_current()
             && let Err(e) = db::devices::seen(&self.0.pool, device, agent, silent).await
         {
@@ -298,7 +398,16 @@ impl Agents {
 
         // Registered first, then checked against the database once more: a
         // device archived in between is either seen here or told to close.
-        let mut open = self.register(device, credentials.company_id, agent);
+        let ahead = clock_ahead(hello.clock_ms, OffsetDateTime::now_utc());
+        let mut open = self.register(Peer {
+            device,
+            company: credentials.company_id,
+            agent,
+            clock_ahead: ahead
+                .filter(|s| s.abs() > CLOCK_TOLERANCE)
+                .unwrap_or(0)
+                .into(),
+        });
         let accepted = db::devices::connected(
             &self.0.pool,
             device,
@@ -308,7 +417,7 @@ impl Agents {
                 public_key: &credentials.public_key,
                 server_host: &host,
                 ip,
-                clock_offset: None,
+                clock_offset: ahead,
             },
         )
         .await?;
@@ -330,6 +439,13 @@ impl Agents {
             },
         )
         .await?;
+        // Read after it was registered: a change since then is sent as well.
+        let mut conn = self.0.pool.acquire().await.map_err(db::Error::from)?;
+        let (_, policies) = db::policies::effective(&mut conn, &[device]).await?;
+        drop(conn);
+        if let Some(policy) = policies.first() {
+            send(socket, crate::policies::to_wire(policy)).await?;
+        }
         Ok(open)
     }
 
@@ -377,12 +493,17 @@ impl Agents {
         Ok((device, credentials, hello.host.clone()))
     }
 
-    fn register(&self, device: DeviceId, company: CompanyId, agent: AgentKind) -> Open {
+    fn register(&self, peer: Peer) -> Open {
         let (commands, inbox) = mpsc::unbounded_channel();
         let serial = self.0.serial.fetch_add(1, Ordering::Relaxed);
+        let connection = Connection {
+            serial,
+            commands,
+            since: Instant::now(),
+        };
         let old = self
             .connections()
-            .insert((device, agent), Connection { serial, commands });
+            .insert((peer.device, peer.agent), connection);
         if let Some(old) = old {
             let _ = old
                 .commands
@@ -390,9 +511,7 @@ impl Agents {
         }
         Open {
             agents: self.clone(),
-            device,
-            company,
-            agent,
+            peer,
             serial,
             inbox,
             heard: Instant::now(),
@@ -405,7 +524,7 @@ impl Agents {
         &self,
         socket: &mut WebSocket,
         open: &mut Open,
-        on_message: &(impl Fn(DeviceId, CompanyId, agent_message::Body) -> F + Send + Sync),
+        on_message: &(impl Fn(Peer, agent_message::Body) -> F + Send + Sync),
     ) -> (u16, &'static str)
     where
         F: Future<Output = ()> + Send,
@@ -428,13 +547,13 @@ impl Agents {
                     };
                     match AgentMessage::from_frame(&frame) {
                         Ok(None | Some(agent_message::Body::Heartbeat(_) | agent_message::Body::Hello(_))) => {}
-                        Ok(Some(body)) => on_message(open.device, open.company, body).await,
+                        Ok(Some(body)) => on_message(open.peer, body).await,
                         Err(_) => return (close::REFUSED, "malformed"),
                     }
                 }
                 command = open.inbox.recv() => {
                     let message = match command {
-                        Some(Command::ServerUrl(server_url)) => ServerUrlChanged { server_url },
+                        Some(Command::Say(message)) => *message,
                         Some(Command::Close(code, reason)) => return (code, reason),
                         None => return LOST,
                     };
@@ -454,8 +573,8 @@ impl Agents {
                 }
                 _ = noted.tick() => {
                     let ago = open.heard.elapsed();
-                    if let Err(e) = db::devices::seen(&self.0.pool, open.device, open.agent, ago).await {
-                        tracing::warn!(device = %open.device, error = %e, "noting that an agent is connected failed");
+                    if let Err(e) = db::devices::seen(&self.0.pool, open.peer.device, open.peer.agent, ago).await {
+                        tracing::warn!(device = %open.peer.device, error = %e, "noting that an agent is connected failed");
                     }
                 }
                 () = &mut closing => return (close::GOING_AWAY, "stopping"),
@@ -468,9 +587,7 @@ impl Agents {
 /// see it.
 pub async fn record_update_problem(
     pool: &db::PgPool,
-    agent: AgentKind,
-    device: DeviceId,
-    company: CompanyId,
+    peer: Peer,
     problem: &wire::UpdateProblem,
 ) -> Result<(), db::Error> {
     let short = |s: &str, max: usize| -> String {
@@ -484,13 +601,13 @@ pub async fn record_update_problem(
         pool,
         &db::audit::Entry {
             actor_id: None,
-            company_id: Some(company),
+            company_id: Some(peer.company),
             action,
             resource_type: "device",
-            resource_id: Some(device.as_uuid()),
+            resource_id: Some(peer.device.as_uuid()),
             ip: None,
             detail: serde_json::json!({
-                "agent": agent.as_str(),
+                "agent": peer.agent.as_str(),
                 "version": short(&problem.version, 32),
                 "reason": short(&problem.reason, 500),
             }),
@@ -526,9 +643,7 @@ impl From<db::Error> for Refused {
 /// dropped, however that comes about.
 struct Open {
     agents: Agents,
-    device: DeviceId,
-    company: CompanyId,
-    agent: AgentKind,
+    peer: Peer,
     serial: u64,
     inbox: mpsc::UnboundedReceiver<Command>,
     heard: Instant,
@@ -540,16 +655,16 @@ impl Open {
     fn is_current(&self) -> bool {
         self.agents
             .connections()
-            .get(&(self.device, self.agent))
+            .get(&(self.peer.device, self.peer.agent))
             .is_some_and(|c| c.serial == self.serial)
     }
 
     fn publish(&self, online: bool, at: OffsetDateTime) {
         self.agents.publish(DeviceEvent {
-            company_id: self.company,
-            device_id: self.device,
+            company_id: self.peer.company,
+            device_id: self.peer.device,
             change: DeviceChange::Status {
-                agent: self.agent,
+                agent: self.peer.agent,
                 online,
                 at,
             },
@@ -565,7 +680,7 @@ impl Open {
 impl Drop for Open {
     fn drop(&mut self) {
         let mut connections = self.agents.connections();
-        let key = (self.device, self.agent);
+        let key = (self.peer.device, self.peer.agent);
         if connections
             .get(&key)
             .is_none_or(|c| c.serial != self.serial)
@@ -578,6 +693,17 @@ impl Drop for Open {
             self.publish(false, OffsetDateTime::now_utc() - self.heard.elapsed());
         }
     }
+}
+
+/// How many seconds a device's clock is ahead of `now`; `None` if it did not
+/// say.
+fn clock_ahead(clock_ms: i64, now: OffsetDateTime) -> Option<i32> {
+    if clock_ms == 0 {
+        return None;
+    }
+    let ahead = i128::from(clock_ms) - now.unix_timestamp_nanos() / 1_000_000;
+    // Beyond 68 years it is wrong in any case.
+    i32::try_from(ahead / 1000).ok()
 }
 
 async fn send(socket: &mut WebSocket, message: impl Into<ServerMessage>) -> Result<(), Refused> {
@@ -606,6 +732,24 @@ async fn end(mut socket: WebSocket, code: u16, reason: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wrong_clock_is_corrected_and_a_nearly_right_one_is_not() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000)
+            .unwrap_or(OffsetDateTime::UNIX_EPOCH);
+        assert_eq!(clock_ahead(0, now), None);
+        assert_eq!(clock_ahead(1_800_000_020_900, now), Some(20));
+        assert_eq!(clock_ahead(1_799_996_400_000, now), Some(-3600));
+        assert_eq!(clock_ahead(i64::MAX, now), None);
+        let peer = Peer {
+            device: DeviceId::new(),
+            company: CompanyId::new(),
+            agent: AgentKind::Rmm,
+            clock_ahead: -3600,
+        };
+        assert_eq!(peer.time(1_799_996_400_000), Some(now));
+        assert_eq!(peer.time(i64::MAX), None);
+    }
 
     #[test]
     fn only_a_plain_https_address_is_given_to_agents() {

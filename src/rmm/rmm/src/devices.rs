@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::Rmm;
+use crate::{
+    Rmm,
+    policies::{PolicySourceView, SeverityView},
+};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
@@ -41,6 +44,8 @@ macro_rules! view_enum {
         }
     };
 }
+
+pub(crate) use view_enum;
 
 view_enum!(
     /// The operating system's family.
@@ -90,6 +95,35 @@ pub struct DeviceAgents {
     pub remote: AgentState,
 }
 
+/// The policy that applies to a device, and what its agents say of it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DevicePolicyView {
+    pub id: Uuid,
+    pub short_id: i64,
+    pub name: String,
+    pub version: i64,
+    /// Assigned to the device itself, or inherited.
+    pub source: PolicySourceView,
+    /// The version `outpost-agent` runs; null until it has said.
+    #[schema(required = true)]
+    pub rmm_version: Option<i64>,
+    /// The version `outpost-remote-agent` runs; null until it has said.
+    #[schema(required = true)]
+    pub remote_version: Option<i64>,
+    /// Remote Access as `outpost-remote-agent` has it; null until it has said.
+    #[schema(required = true)]
+    pub remote_access: Option<bool>,
+}
+
+/// A device's open alerts.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceAlerts {
+    pub open: i64,
+    /// The worst severity among them; null when there are none.
+    #[schema(required = true)]
+    pub worst: Option<SeverityView>,
+}
+
 /// A managed device.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceView {
@@ -118,6 +152,13 @@ pub struct DeviceView {
     /// The address its agents last connected from.
     #[schema(required = true)]
     pub last_ip: Option<String>,
+    /// How many seconds its clock was ahead of the server's when it last
+    /// connected, negative when behind; null when unknown. What it dates is
+    /// corrected when this is more than 30.
+    #[schema(required = true)]
+    pub clock_offset: Option<i32>,
+    pub policy: DevicePolicyView,
+    pub alerts: DeviceAlerts,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -163,6 +204,21 @@ impl DeviceView {
             last_user: d.facts.last_user,
             last_restart: d.facts.last_restart,
             last_ip: d.last_ip,
+            clock_offset: d.clock_offset,
+            policy: DevicePolicyView {
+                id: d.policy.id.as_uuid(),
+                short_id: d.policy.short_id,
+                name: d.policy.name,
+                version: d.policy.version,
+                source: d.policy.source.into(),
+                rmm_version: d.policy.rmm_version,
+                remote_version: d.policy.remote_version,
+                remote_access: d.policy.remote_access,
+            },
+            alerts: DeviceAlerts {
+                open: d.open_alerts,
+                worst: d.worst_alert.map(Into::into),
+            },
             created_at: d.created_at,
             updated_at: d.updated_at,
             archived_at: d.archived_at,
@@ -193,6 +249,8 @@ pub enum DeviceSortBy {
     LastUser,
     LastRestart,
     Os,
+    /// By the worst severity, then how many are open.
+    Alerts,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
@@ -296,6 +354,7 @@ pub async fn list(
                 DeviceSortBy::LastUser => Sort::LastUser,
                 DeviceSortBy::LastRestart => Sort::LastRestart,
                 DeviceSortBy::Os => Sort::Os,
+                DeviceSortBy::Alerts => Sort::Alerts,
             },
             descending: matches!(params.order, Some(DeviceSortOrder::Desc)),
             offset: i64::from(params.offset.unwrap_or(0)),
@@ -390,7 +449,7 @@ fn audit<'a>(
     }
 }
 
-fn not_archived(device: &Device) -> ApiResult<()> {
+pub(crate) fn not_archived(device: &Device) -> ApiResult<()> {
     if device.archived_at.is_some() {
         return Err(ApiError::conflict(
             "archived",
@@ -472,6 +531,11 @@ pub async fn update(
             serde_json::json!({ "from": before.site_name, "to": after.site_name }),
         );
     }
+    let moved = after.site_id != before.site_id;
+    if moved {
+        // Another site may mean another policy.
+        db::alerts::close_removed(&mut tx).await?;
+    }
     let changed = !changes.is_empty();
     if changed {
         let entry = audit(
@@ -484,6 +548,9 @@ pub async fn update(
         db::audit::record(&mut *tx, &entry).await?;
     }
     tx.commit().await.map_err(ApiError::internal)?;
+    if moved {
+        rmm.agents.send_policies(&[id]).await?;
+    }
     if changed {
         rmm.updated(after.clone());
     }
@@ -527,6 +594,7 @@ pub async fn archive(
     )?;
     not_archived(&device)?;
     db::devices::archive(&mut *tx, id).await?;
+    db::alerts::close_archived(&mut tx, id).await?;
     let detail = serde_json::json!({
         "name": device.facts.host_name,
         "friendly_name": device.friendly_name,
@@ -549,6 +617,16 @@ pub async fn archive(
 }
 
 impl Rmm {
+    /// [`updated`](Self::updated), for devices whose policy or alerts changed.
+    pub(crate) async fn devices_changed(&self, devices: &[DeviceId]) -> Result<(), db::Error> {
+        for device in db::devices::get_many(&self.pool, devices).await? {
+            if device.archived_at.is_none() {
+                self.updated(device);
+            }
+        }
+        Ok(())
+    }
+
     /// Tells whoever is watching what a device looks like now.
     pub(crate) fn updated(&self, device: Device) {
         self.agents.publish(DeviceEvent {

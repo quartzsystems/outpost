@@ -204,6 +204,17 @@ pub struct ListPage {
     pub total: i64,
 }
 
+/// Whether there is such a company, and it is not archived.
+pub async fn is_active<'e>(ex: impl PgExecutor<'e>, id: CompanyId) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar!(
+        "select id from companies where id = $1 and archived_at is null",
+        id.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?
+    .is_some())
+}
+
 /// `%word%` patterns for ILIKE, with the wildcards in the words escaped.
 pub(crate) fn patterns(search: &str) -> Vec<String> {
     search

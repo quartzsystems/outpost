@@ -52,6 +52,20 @@ pub async fn list<'e>(ex: impl PgExecutor<'e>, company: CompanyId) -> Result<Vec
         .collect())
 }
 
+/// The company of a site that is not archived.
+pub async fn company_of<'e>(
+    ex: impl PgExecutor<'e>,
+    id: SiteId,
+) -> Result<Option<CompanyId>, Error> {
+    Ok(sqlx::query_scalar!(
+        "select company_id from company_sites where id = $1 and archived_at is null",
+        id.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?
+    .map(CompanyId::from_uuid))
+}
+
 /// Locks the company's row, so that its sites change one at a time.
 async fn lock(conn: &mut PgConnection, company: CompanyId) -> Result<(), Error> {
     sqlx::query!(

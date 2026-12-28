@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select company_id from company_sites where id = $1 and archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "company_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d6602b0439d5db3a3a277e03ce3ce7ea8c8b83c0884eed89a3fad6d44b9bf206"
+}

@@ -19,6 +19,7 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod policies;
 mod status;
 mod tokens;
 
@@ -64,6 +65,15 @@ where
         .routes(routes!(devices::list))
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
+        .routes(routes!(policies::assign_devices))
+        .routes(routes!(policies::assign_device))
+        .routes(routes!(policies::assign_site))
+        .routes(routes!(policies::assign_company))
+        .routes(routes!(policies::of_company))
+        .routes(routes!(policies::list, policies::create))
+        .routes(routes!(policies::get, policies::update, policies::delete))
+        .routes(routes!(policies::set_default))
+        .routes(routes!(policies::assignments))
         .routes(routes!(tokens::list, tokens::create))
         .routes(routes!(tokens::revoke))
         .routes(routes!(events::stream))

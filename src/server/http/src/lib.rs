@@ -10,6 +10,7 @@ pub mod agents;
 pub mod client_ip;
 pub mod error;
 pub mod extract;
+pub mod policies;
 pub mod rate_limit;
 pub mod session;
 

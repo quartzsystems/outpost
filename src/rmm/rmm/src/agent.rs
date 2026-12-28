@@ -8,8 +8,8 @@ use axum::{
     extract::{State, WebSocketUpgrade, ws::rejection::WebSocketUpgradeRejection},
     response::Response,
 };
-use http::{ApiResult, ClientIp, Problem};
-use model::{AgentKind, CompanyId, DeviceFacts, DeviceId, DeviceType, OffsetDateTime, OsFamily};
+use http::{ApiResult, ClientIp, Problem, agents::Peer};
+use model::{AgentKind, DeviceFacts, DeviceType, OffsetDateTime, OsFamily};
 use wire::agent_message::Body;
 
 use crate::Rmm;
@@ -36,11 +36,11 @@ pub async fn connect(
 ) -> ApiResult<Response> {
     let handler = rmm.clone();
     rmm.agents
-        .accept(upgrade, AgentKind::Rmm, ip, move |device, company, body| {
+        .accept(upgrade, AgentKind::Rmm, ip, move |peer, body| {
             let rmm = handler.clone();
             async move {
-                if let Err(e) = rmm.heard(device, company, body).await {
-                    tracing::error!(%device, error = %e, "storing what an agent reported failed");
+                if let Err(e) = rmm.heard(peer, body).await {
+                    tracing::error!(device = %peer.device, error = %e, "storing what an agent reported failed");
                 }
             }
         })
@@ -77,28 +77,22 @@ fn facts(f: wire::Facts) -> Option<DeviceFacts> {
 }
 
 impl Rmm {
-    async fn heard(
-        &self,
-        device: DeviceId,
-        company: CompanyId,
-        body: Body,
-    ) -> Result<(), db::Error> {
+    async fn heard(&self, peer: Peer, body: Body) -> Result<(), db::Error> {
         match body {
             Body::Facts(f) => {
                 if let Some(f) = facts(f)
-                    && db::devices::set_facts(&self.pool, device, &f).await?
+                    && db::devices::set_facts(&self.pool, peer.device, &f).await?
                 {
-                    self.updated(db::devices::get(&self.pool, device).await?);
+                    self.updated(db::devices::get(&self.pool, peer.device).await?);
                 }
                 Ok(())
             }
             Body::UpdateProblem(p) => {
-                http::agents::record_update_problem(&self.pool, AgentKind::Rmm, device, company, &p)
-                    .await
+                http::agents::record_update_problem(&self.pool, peer, &p).await
             }
+            Body::PolicyApplied(p) => self.agents.policy_applied(peer, &p).await,
             Body::Hello(_)
             | Body::Heartbeat(_)
-            | Body::PolicyApplied(_)
             | Body::Records(_)
             | Body::LiveSamples(_)
             | Body::InventoryHash(_)
