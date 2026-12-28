@@ -1421,6 +1421,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the instance's tasks by name. */
+        get: operations["listTasks"];
+        put?: never;
+        /** Create a task. */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a task as it is now, by id or short id. */
+        get: operations["getTask"];
+        /** Save a task as a new version. Its kind stays. */
+        put: operations["updateTask"];
+        post?: never;
+        /**
+         * Delete a task that no scheduled task uses. What it ran, and in which
+         *     versions, stays.
+         */
+        delete: operations["deleteTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/tasks/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a copy of a task as it is now. */
+        post: operations["duplicateTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/tasks/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a task's versions, also of a deleted one. */
+        get: operations["listTaskVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/tasks/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one version of a task, also of a deleted one. */
+        get: operations["getTaskVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/tasks/{id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save an earlier version again, as the latest. */
+        post: operations["restoreTaskVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roles": {
         parameters: {
             query?: never;
@@ -2681,6 +2789,20 @@ export interface components {
          * @enum {string}
          */
         PermissionView: "devices.manage" | "scripts.run" | "scripts.manage" | "terminal.connect" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        /**
+         * @description What is wrong with one part of a request: a row or a parameter of a Script
+         *     Editor task or, without either, the whole.
+         */
+        PlacedProblem: {
+            detail: string;
+            /**
+             * Format: int32
+             * @description The parameter's place in the list, from 0.
+             */
+            parameter?: number | null;
+            /** @description The row's id. */
+            row?: string | null;
+        };
         PolicyList: {
             items: components["schemas"]["PolicyView"][];
         };
@@ -2739,6 +2861,8 @@ export interface components {
             code: string;
             /** @description Human-readable explanation of this occurrence. */
             detail: string;
+            /** @description Where the request is wrong, when that can be said. */
+            problems?: components["schemas"]["PlacedProblem"][];
             /**
              * Format: int32
              * @description HTTP status code.
@@ -2862,6 +2986,19 @@ export interface components {
             scripts: boolean;
             /** @description Whether terminals open on its devices. */
             terminal: boolean;
+        };
+        /** @description A task as it should be. */
+        SaveTask: {
+            content: components["schemas"]["TaskContentView"];
+            description: string;
+            name: string;
+            /** @description The operating systems it is for. */
+            systems: components["schemas"]["TaskSystem"][];
+            /**
+             * Format: int32
+             * @description 1 second to 24 hours.
+             */
+            timeout_seconds: number;
         };
         /** @description Sign-in and password rules for every user of the instance. */
         SecuritySettings: {
@@ -3015,6 +3152,241 @@ export interface components {
             name: string;
             publisher: string;
             version: string;
+        };
+        /**
+         * @description Equal are equal texts and equal numbers. Greater and less are for numbers:
+         *     they do not hold if either is none.
+         * @enum {string}
+         */
+        TaskComparison: "equals" | "not_equals" | "contains" | "not_contains" | "greater" | "less" | "empty" | "not_empty";
+        TaskCondition: {
+            join: components["schemas"]["TaskConditionJoin"];
+            tests: components["schemas"]["TaskTest"][];
+        };
+        /** @enum {string} */
+        TaskConditionJoin: "all" | "any";
+        /** @description What a task does. */
+        TaskContentView: {
+            /** @enum {string} */
+            kind: "bash";
+            script: string;
+        } | {
+            /** @enum {string} */
+            kind: "batch";
+            script: string;
+        } | {
+            /** @enum {string} */
+            kind: "powershell";
+            script: string;
+        } | {
+            document: components["schemas"]["TaskDocument"];
+            /** @enum {string} */
+            kind: "editor";
+        };
+        /** @description A Script Editor task: parameters, and rows that run from top to bottom. */
+        TaskDocument: {
+            /**
+             * Format: int32
+             * @description Of this document's form; 1.
+             */
+            format: number;
+            parameters: components["schemas"]["TaskParameter"][];
+            rows: components["schemas"]["TaskRow"][];
+        };
+        /** @description A task in the list: its latest version, without what it does. */
+        TaskItem: {
+            description: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TaskKindView"];
+            /**
+             * Format: date-time
+             * @description On a device you may see.
+             */
+            last_run_at: string | null;
+            name: string;
+            /** Format: date-time */
+            saved_at: string;
+            /** @description Who saved the latest version, and when. */
+            saved_by: string | null;
+            /**
+             * Format: int64
+             * @description Scheduled tasks that use it: it cannot be deleted while there are any.
+             */
+            scheduled: number;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/tasks/123456789`.
+             */
+            short_id: number;
+            systems: components["schemas"]["TaskSystem"][];
+            /** Format: int32 */
+            timeout_seconds: number;
+            /** Format: int32 */
+            version: number;
+        };
+        /**
+         * @description `editor` is one built in the Script Editor.
+         * @enum {string}
+         */
+        TaskKindView: "bash" | "batch" | "powershell" | "editor";
+        TaskList: {
+            items: components["schemas"]["TaskItem"][];
+        };
+        /** @description Something whoever runs the task fills in. */
+        TaskParameter: {
+            default: components["schemas"]["TaskParameterDefault"] | null;
+            kind: components["schemas"]["TaskParameterKind"];
+            /** @description What whoever runs the task sees; the name if empty. */
+            label: string;
+            /** @description Letters, digits and underscores. Rows refer to it by this name. */
+            name: string;
+            required: boolean;
+            /** @description Its value is never shown or stored readably. It has no default. */
+            secret: boolean;
+        };
+        TaskParameterDefault: {
+            source: components["schemas"]["TaskParameterDefaultSource"];
+            value: string;
+        };
+        /**
+         * @description Where a default comes from.
+         * @enum {string}
+         */
+        TaskParameterDefaultSource: "typed";
+        /** @enum {string} */
+        TaskParameterKind: "text" | "number" | "yes_no";
+        TaskRepeat: {
+            /** @enum {string} */
+            kind: "times";
+            /** Format: int32 */
+            times: number;
+        } | {
+            condition: components["schemas"]["TaskCondition"];
+            /** @enum {string} */
+            kind: "while";
+        };
+        TaskRow: {
+            /** @description One that is not is skipped, with everything in it. */
+            enabled: boolean;
+            /** @description Unique in the task, and the same from version to version. */
+            id: string;
+            /** @description Shown in place of the default wording; may be empty. */
+            name: string;
+            on_failure: components["schemas"]["TaskRowOnFailure"];
+            step: components["schemas"]["TaskStep"];
+        };
+        /** @enum {string} */
+        TaskRowOnFailure: "fail" | "continue";
+        TaskRunStep: {
+            /**
+             * Format: int32
+             * @description Tried this many times more if it fails.
+             */
+            retries: number;
+            /** @description The variable that gets what the script printed. */
+            save_output_to: string | null;
+            script: string;
+            shell: components["schemas"]["TaskShell"];
+            /**
+             * Format: int32
+             * @description In seconds; null: only the task's own counts.
+             */
+            timeout: number | null;
+        };
+        /** @enum {string} */
+        TaskShell: "bash" | "batch" | "powershell";
+        /** @description What a row does. */
+        TaskStep: (components["schemas"]["TaskRunStep"] & {
+            /** @enum {string} */
+            kind: "run";
+        }) | {
+            /** @enum {string} */
+            kind: "set_variable";
+            value: string;
+            variable: string;
+        } | {
+            /** @enum {string} */
+            kind: "log";
+            text: string;
+        } | {
+            /** @enum {string} */
+            kind: "wait";
+            /** Format: int32 */
+            seconds: number;
+        } | {
+            /** @enum {string} */
+            kind: "end_task";
+            message: string;
+            succeeded: boolean;
+        } | {
+            condition: components["schemas"]["TaskCondition"];
+            /** @enum {string} */
+            kind: "if";
+            otherwise: components["schemas"]["TaskRow"][] | null;
+            then: components["schemas"]["TaskRow"][];
+        } | {
+            /** @enum {string} */
+            kind: "loop";
+            repeat: components["schemas"]["TaskRepeat"];
+            rows: components["schemas"]["TaskRow"][];
+        };
+        /**
+         * @description An operating system a task is for.
+         * @enum {string}
+         */
+        TaskSystem: "windows" | "macos" | "linux";
+        TaskTest: {
+            comparison: components["schemas"]["TaskComparison"];
+            /** @description Of no meaning for the comparisons with nothing. */
+            value: string;
+            /** @description Its name, without `@`. */
+            variable: string;
+        };
+        /** @description One version of a task, without what it does. */
+        TaskVersionItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int32 */
+            restored_from: number | null;
+            /** Format: date-time */
+            saved_at: string;
+            saved_by: string | null;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description The latest first. */
+        TaskVersionList: {
+            items: components["schemas"]["TaskVersionItem"][];
+        };
+        /** @description A task in one of its versions. */
+        TaskView: {
+            content: components["schemas"]["TaskContentView"];
+            description: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description The number of the version it was restored from.
+             */
+            restored_from: number | null;
+            /** Format: date-time */
+            saved_at: string;
+            saved_by: string | null;
+            /** Format: int64 */
+            short_id: number;
+            systems: components["schemas"]["TaskSystem"][];
+            /** Format: int32 */
+            timeout_seconds: number;
+            /** Format: int32 */
+            version: number;
+            /**
+             * Format: uuid
+             * @description Of the version: what runs name.
+             */
+            version_id: string;
         };
         /**
          * @description A secret to add to an authenticator app. Confirm it with a code before
@@ -7097,6 +7469,361 @@ export interface operations {
             };
             /** @description The user may not use administration */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tasks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTask"];
+            };
+        };
+        responses: {
+            /** @description The new task */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Needs scripts.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input; for a Script Editor task `problems` says where */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description No such task, or it was deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTask"];
+            };
+        };
+        responses: {
+            /** @description The task as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Needs scripts.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input; for a Script Editor task `problems` says where */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs scripts.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A scheduled task uses it (`task_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    duplicateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Needs scripts.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTaskVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskVersionList"];
+                };
+            };
+            /** @description No such task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTaskVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+                /** @description The version's number */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description No such task or version */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreTaskVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Task id or short id */
+                id: string;
+                /** @description The version's number */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Needs scripts.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task or version */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

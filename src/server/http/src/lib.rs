@@ -16,5 +16,5 @@ pub mod rate_limit;
 pub mod session;
 
 pub use client_ip::ClientIp;
-pub use error::{ApiError, ApiResult, Problem};
+pub use error::{ApiError, ApiResult, PlacedProblem, Problem};
 pub use session::CurrentSession;

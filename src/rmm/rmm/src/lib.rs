@@ -27,11 +27,12 @@ mod mail;
 mod metrics;
 mod policies;
 mod status;
+mod tasks;
 mod tokens;
 
 use std::sync::{Arc, Mutex};
 
-use axum::extract::FromRef;
+use axum::extract::{DefaultBodyLimit, FromRef};
 pub use commands::{CommandKeys, KeyError};
 pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
@@ -124,7 +125,16 @@ where
     S: Clone + Send + Sync + 'static,
     Rmm: FromRef<S>,
 {
+    let tasks = OpenApiRouter::new()
+        .routes(routes!(tasks::list, tasks::create))
+        .routes(routes!(tasks::get, tasks::update, tasks::delete))
+        .routes(routes!(tasks::duplicate))
+        .routes(routes!(tasks::versions))
+        .routes(routes!(tasks::version))
+        .routes(routes!(tasks::restore))
+        .layer(DefaultBodyLimit::max(tasks::MAX_BODY_BYTES));
     OpenApiRouter::new()
+        .merge(tasks)
         .routes(routes!(status::status))
         .routes(routes!(devices::list))
         .routes(routes!(devices::get, devices::update))

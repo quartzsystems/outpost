@@ -2384,6 +2384,7 @@ dependencies = [
  "serde_json",
  "signing",
  "sqlx",
+ "task",
  "thiserror",
  "time",
  "tokio",

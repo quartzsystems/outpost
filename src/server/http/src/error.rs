@@ -27,6 +27,23 @@ pub struct Problem {
     pub detail: String,
     /// Stable, machine-readable problem code, for example `unauthorized`.
     pub code: String,
+    /// Where the request is wrong, when that can be said.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub problems: Vec<PlacedProblem>,
+}
+
+/// What is wrong with one part of a request: a row or a parameter of a Script
+/// Editor task or, without either, the whole.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlacedProblem {
+    /// The row's id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
+    /// The parameter's place in the list, from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<u32>,
+    pub detail: String,
 }
 
 /// An error returned by a handler. Converts into a problem+json response.
@@ -36,6 +53,7 @@ pub struct ApiError {
     code: &'static str,
     detail: String,
     retry_after: Option<u64>,
+    problems: Vec<PlacedProblem>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -47,7 +65,12 @@ impl ApiError {
             code,
             detail: detail.into(),
             retry_after: None,
+            problems: Vec::new(),
         }
+    }
+
+    pub fn with_problems(self, problems: Vec<PlacedProblem>) -> Self {
+        Self { problems, ..self }
     }
 
     /// The sentence for people.
@@ -168,6 +191,7 @@ impl IntoResponse for ApiError {
             status: self.status.as_u16(),
             detail: self.detail,
             code: self.code.to_owned(),
+            problems: self.problems,
         };
         let body = serde_json::to_vec(&problem).unwrap_or_default();
         let mut res = (self.status, body).into_response();
