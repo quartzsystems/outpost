@@ -259,3 +259,72 @@ async fn an_agent_nobody_watches_is_told_to_stop(pool: PgPool) {
     c.send(wire::LiveSamples::default()).await.unwrap();
     assert_eq!(stream(&mut c).await, 0);
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_inventory_is_fetched_when_it_differs(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let uri = format!("/devices/{}/hardware", device.id);
+    assert_eq!(
+        bed.ok(Method::GET, &uri, None).await["hardware"],
+        Value::Null
+    );
+
+    let sha256 = vec![7; 32];
+    let hash = wire::InventoryHash {
+        sha256: sha256.clone(),
+    };
+    c.send(hash.clone()).await.unwrap();
+    let wanted = c.next_within(SOON).await.unwrap();
+    assert!(matches!(wanted, Body::InventoryWanted(_)));
+    let program = |name: &str| wire::Software {
+        name: name.into(),
+        version: "1".into(),
+        installed_on: "2026-03-04".into(),
+        ..wire::Software::default()
+    };
+    let part = |index, last, hardware, software| wire::InventoryPart {
+        sha256: sha256.clone(),
+        index,
+        last,
+        hardware,
+        software,
+    };
+    let hardware = wire::Hardware {
+        model: "R650".into(),
+        disks: vec![wire::Disk {
+            model: "NVMe".into(),
+            size_bytes: 1 << 40,
+            kind: wire::disk::Kind::Ssd.into(),
+        }],
+        ..wire::Hardware::default()
+    };
+    // Begun and broken off, then as a whole.
+    let first = part(0, false, Some(hardware), vec![program("zsh\0")]);
+    c.send(first.clone()).await.unwrap();
+    c.send(first).await.unwrap();
+    c.send(part(1, true, None, vec![program("bash"), program(" ")]))
+        .await
+        .unwrap();
+    // The answer to this comes after the parts were stored: none is wanted.
+    c.send(hash).await.unwrap();
+    c.send(wire::InventoryHash {
+        sha256: vec![8; 32],
+    })
+    .await
+    .unwrap();
+    let wanted = c.next_within(SOON).await.unwrap();
+    assert!(matches!(wanted, Body::InventoryWanted(_)));
+
+    let shown = bed.ok(Method::GET, &uri, None).await;
+    assert_eq!(shown["hardware"]["model"], "R650");
+    assert_eq!(shown["hardware"]["disks"][0]["kind"], "ssd");
+    let uri = format!("/devices/{}/software", device.id);
+    let shown = bed.ok(Method::GET, &uri, None).await;
+    let names: Vec<_> = shown["items"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[0]["name"], "bash");
+    assert_eq!(names[1]["name"], "zsh");
+    assert_eq!(names[1]["installed_on"], "2026-03-04");
+}

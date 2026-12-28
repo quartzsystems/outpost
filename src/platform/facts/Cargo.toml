@@ -20,3 +20,6 @@ wire = { path = "../../protocol/wire" }
 [target."cfg(windows)".dependencies]
 service = { path = "../service" }
 windows-registry = "0.101.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = { version = "1.11.0", default-features = false }

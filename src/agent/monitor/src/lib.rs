@@ -6,8 +6,9 @@
 //!
 //! It measures every few seconds. Of each minute one row goes to the server,
 //! by way of the queue on disk; the samples themselves only while somebody
-//! is looking.
+//! is looking. What the device is made of it reports when that changes.
 
+mod inventory;
 mod minutes;
 
 use std::{collections::VecDeque, time::Duration};
@@ -15,12 +16,16 @@ use std::{collections::VecDeque, time::Duration};
 use agent::{Monitor, Monitoring, News};
 use facts::Meter;
 use tokio::{
+    sync::mpsc,
     task::spawn_blocking,
     time::{Instant, Interval, MissedTickBehavior, interval, interval_at},
 };
 use wire::{LiveSamples, SAMPLE_EVERY, Sample, record::Body};
 
-use crate::minutes::Minutes;
+use crate::{
+    inventory::{Inventory, LOOK_EVERY},
+    minutes::Minutes,
+};
 
 /// Two minutes of samples, for whoever begins to look.
 const RECENT: usize = 24;
@@ -36,6 +41,7 @@ pub fn monitor(with: Monitoring) -> Monitor {
             minutes: Minutes::default(),
             recent: VecDeque::new(),
             live: Live::Off,
+            inventory: None,
             with,
         }
         .run()
@@ -64,6 +70,7 @@ struct Watch {
     minutes: Minutes,
     recent: VecDeque<Sample>,
     live: Live,
+    inventory: Option<Inventory>,
 }
 
 /// Measures without holding up anything else: a volume may take its time.
@@ -79,15 +86,34 @@ async fn measure(slot: &mut Option<Box<Meter>>, volumes: bool) -> Option<Sample>
     sample
 }
 
+/// Looks at everything beside the sampling, for it takes a while.
+fn take_inventory(to: &mpsc::Sender<Inventory>) {
+    // One at a time: whoever is at it will report soon.
+    if let Ok(to) = to.clone().try_reserve_owned() {
+        spawn_blocking(move || {
+            let (hardware, software) = facts::inventory();
+            to.send(Inventory::new(hardware, software));
+        });
+    }
+}
+
 impl Watch {
     async fn run(mut self) {
         let mut tick = interval(SAMPLE_EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut look = interval_at(Instant::now() + LOOK_EVERY, LOOK_EVERY);
+        let (taken, mut inventories) = mpsc::channel(1);
         loop {
             tokio::select! {
                 _ = tick.tick() => self.sample().await,
                 () = self.live.due() => self.live_sample().await,
+                _ = look.tick() => take_inventory(&taken),
+                Some(inventory) = inventories.recv() => self.report(inventory),
                 news = self.with.news.recv() => match news {
+                    Some(News::Connected) => match &self.inventory {
+                        Some(i) if i.is_fresh() => self.with.outbox.push(i.hash()),
+                        _ => take_inventory(&taken),
+                    },
                     Some(news) => self.heard(news),
                     None => return,
                 },
@@ -99,8 +125,18 @@ impl Watch {
         match news {
             News::Stream(seconds) => self.stream(seconds),
             News::Disconnected => self.live = Live::Off,
-            News::Connected | News::InventoryWanted => {}
+            News::InventoryWanted => {
+                for part in self.inventory.iter().flat_map(Inventory::parts) {
+                    self.with.outbox.push(part.clone());
+                }
+            }
+            News::Connected => {}
         }
+    }
+
+    fn report(&mut self, inventory: Inventory) {
+        self.with.outbox.push(inventory.hash());
+        self.inventory = Some(inventory);
     }
 
     async fn sample(&mut self) {
@@ -171,7 +207,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use link::{Outbox, Queues};
-    use tokio::sync::{mpsc, watch};
+    use tokio::sync::watch;
 
     use super::*;
 
@@ -186,6 +222,7 @@ mod tests {
             minutes: Minutes::default(),
             recent: VecDeque::new(),
             live: Live::Off,
+            inventory: None,
             with: Monitoring {
                 outbox: outbox.clone(),
                 queues: Queues::open(dir.path()),

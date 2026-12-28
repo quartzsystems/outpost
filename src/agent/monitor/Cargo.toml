@@ -16,6 +16,7 @@ workspace = true
 agent = { path = "../agent" }
 facts = { path = "../../platform/facts" }
 link = { path = "../link" }
+signing = { path = "../../security/signing" }
 tokio = { version = "1.55.1", features = ["rt", "macros", "time", "sync"] }
 tracing = "0.1.45"
 wire = { path = "../../protocol/wire" }

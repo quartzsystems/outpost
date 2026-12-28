@@ -15,7 +15,7 @@ mod key;
 pub mod manifest;
 
 pub use handshake::{CHALLENGE_LEN, Handshake, Role, challenge, host_of};
-pub use key::{Key, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, sha256_hex};
+pub use key::{Key, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, sha256, sha256_hex};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {

@@ -19,6 +19,7 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod inventory;
 mod live;
 mod metrics;
 mod policies;
@@ -51,6 +52,7 @@ pub struct Rmm {
     /// What [`Rmm::run`] takes.
     to_write: Arc<Mutex<Option<mpsc::Receiver<db::metrics::Batch>>>>,
     live: live::Live,
+    arriving: inventory::Arriving,
     events: broadcast::Sender<events::Event>,
     /// The setting for how long metrics are kept.
     retention_changed: Arc<Notify>,
@@ -67,6 +69,7 @@ impl Rmm {
             minutes,
             to_write: Arc::new(Mutex::new(Some(to_write))),
             live: live::Live::default(),
+            arriving: inventory::Arriving::default(),
             events: broadcast::Sender::new(EVENTS),
             retention_changed: Arc::new(Notify::new()),
         }
@@ -107,6 +110,8 @@ where
         .routes(routes!(devices::archive))
         .routes(routes!(metrics::history))
         .routes(routes!(live::watch))
+        .routes(routes!(inventory::hardware))
+        .routes(routes!(inventory::software))
         .routes(routes!(policies::assign_devices))
         .routes(routes!(policies::assign_device))
         .routes(routes!(policies::assign_site))

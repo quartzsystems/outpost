@@ -6,16 +6,29 @@
 
 #![allow(unsafe_code)]
 
-use std::{ptr, time::Duration};
+use std::{
+    fs::{File, OpenOptions},
+    mem::offset_of,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    ptr,
+    time::Duration,
+};
 
 use windows_sys::Win32::{
-    NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2},
+    NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2},
+    Storage::FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE},
     System::{
+        IO::DeviceIoControl,
+        Ioctl::{
+            DEVICE_SEEK_PENALTY_DESCRIPTOR, DISK_GEOMETRY_EX, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
+            IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
+            StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
+        },
         RemoteDesktop::{
             WTS_CURRENT_SERVER_HANDLE, WTSFreeMemory, WTSGetActiveConsoleSessionId,
             WTSQuerySessionInformationW, WTSUserName,
         },
-        SystemInformation::GetTickCount64,
+        SystemInformation::{GetPhysicallyInstalledSystemMemory, GetTickCount64},
     },
 };
 
@@ -94,9 +107,7 @@ pub fn adapters() -> Vec<Adapter> {
     let rows = unsafe {
         let first = (&raw const (*table).Table).cast();
         let count = (*table).NumEntries as usize;
-        std::slice::from_raw_parts::<windows_sys::Win32::NetworkManagement::IpHelper::MIB_IF_ROW2>(
-            first, count,
-        )
+        std::slice::from_raw_parts::<MIB_IF_ROW2>(first, count)
     };
     let adapters = rows
         .iter()
@@ -117,6 +128,108 @@ pub fn adapters() -> Vec<Adapter> {
     adapters
 }
 
+/// The memory in the machine, a part of which Windows may not use.
+pub fn installed_memory() -> Option<u64> {
+    let mut kilobytes = 0u64;
+    // SAFETY: the out-pointer is to a live variable of the type the call
+    // writes.
+    let ok = unsafe { GetPhysicallyInstalledSystemMemory(&raw mut kilobytes) } != 0;
+    ok.then_some(kilobytes * 1024)
+}
+
+/// A disk that stays in the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disk {
+    pub model: String,
+    pub size_bytes: u64,
+    /// `None` if it does not say.
+    pub rotates: Option<bool>,
+}
+
+/// Asks a device's driver something, for the bytes of its answer.
+fn ask(device: &File, question: u32, about: &[u8]) -> Option<Vec<u8>> {
+    // In words, for an answer may need to begin at a multiple of 8.
+    let mut answer = vec![0u64; 128];
+    let mut length = 0u32;
+    // SAFETY: the handle is open for as long as `device` is borrowed. Both
+    // buffers are live, and their sizes in bytes are passed with them; the
+    // call is synchronous and keeps neither.
+    let ok = unsafe {
+        DeviceIoControl(
+            device.as_raw_handle(),
+            question,
+            about.as_ptr().cast(),
+            u32::try_from(about.len()).ok()?,
+            answer.as_mut_ptr().cast(),
+            u32::try_from(size_of_val(&*answer)).ok()?,
+            &raw mut length,
+            ptr::null_mut(),
+        )
+    };
+    let mut bytes: Vec<u8> = answer.iter().flat_map(|n| n.to_ne_bytes()).collect();
+    bytes.truncate(usize::try_from(length).ok()?);
+    (ok != 0).then_some(bytes)
+}
+
+/// The number at `offset` of an answer.
+fn number_at(answer: &[u8], offset: usize) -> Option<u32> {
+    let bytes = answer.get(offset..)?.first_chunk()?;
+    Some(u32::from_ne_bytes(*bytes))
+}
+
+fn disk(number: u32) -> Option<Disk> {
+    // Without any access, which is enough to ask what it is.
+    let device = OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(format!(r"\\.\PhysicalDrive{number}"))
+        .ok()?;
+    let property = |id: i32| {
+        // PropertyId, QueryType, AdditionalParameters and its padding.
+        let mut query = [0u8; 12];
+        query[..4].copy_from_slice(&id.to_le_bytes());
+        query[4..8].copy_from_slice(&PropertyStandardQuery.to_le_bytes());
+        ask(&device, IOCTL_STORAGE_QUERY_PROPERTY, &query)
+    };
+    let about = property(StorageDeviceProperty)?;
+    let field = |offset| number_at(&about, offset);
+    let removable = *about.get(offset_of!(STORAGE_DEVICE_DESCRIPTOR, RemovableMedia))? != 0;
+    let bus = field(offset_of!(STORAGE_DEVICE_DESCRIPTOR, BusType))?;
+    if removable || i64::from(bus) == i64::from(BusTypeUsb) {
+        return None;
+    }
+    let text = |offset| -> Option<String> {
+        let at = usize::try_from(field(offset)?).ok().filter(|o| *o > 0)?;
+        let text = about.get(at..)?;
+        let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
+        Some(String::from_utf8_lossy(&text[..end]).trim().to_owned())
+    };
+    let vendor = text(offset_of!(STORAGE_DEVICE_DESCRIPTOR, VendorIdOffset)).unwrap_or_default();
+    let product = text(offset_of!(STORAGE_DEVICE_DESCRIPTOR, ProductIdOffset)).unwrap_or_default();
+    let geometry = ask(&device, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, &[])?;
+    let size = geometry.get(offset_of!(DISK_GEOMETRY_EX, DiskSize)..)?;
+    let rotates = property(StorageDeviceSeekPenaltyProperty).and_then(|a| {
+        let at = offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
+        a.get(at).map(|b| *b != 0)
+    });
+    Some(Disk {
+        // Many name the maker in both, or a bus instead of it.
+        model: if vendor.is_empty() || product.starts_with(&vendor) || vendor == "NVMe" {
+            product
+        } else {
+            format!("{vendor} {product}")
+        },
+        size_bytes: u64::from_ne_bytes(*size.first_chunk()?),
+        rotates,
+    })
+}
+
+/// The disks, but for those that come and go.
+pub fn disks() -> Vec<Disk> {
+    // Their numbers may have gaps.
+    (0..64).filter_map(disk).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,6 +241,14 @@ mod tests {
         for a in adapters {
             assert!(!a.name.is_empty() && !a.name.contains("Loopback"));
         }
+    }
+
+    #[test]
+    fn disks_and_memory_are_found() {
+        let disks = disks();
+        println!("{disks:#?}");
+        assert!(disks.iter().all(|d| d.size_bytes > 1 << 20));
+        assert!(installed_memory().is_none_or(|m| m >= 1 << 28));
     }
 
     #[test]

@@ -1030,6 +1030,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/hardware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A device's hardware, volumes and network adapters. */
+        get: operations["getDeviceHardware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/metrics": {
         parameters: {
             query?: never;
@@ -1057,6 +1074,23 @@ export interface paths {
         get?: never;
         /** Assign a policy to a device, or have it inherit its site's again. */
         put: operations["assignDevicePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/software": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is installed on a device, by name. */
+        get: operations["getDeviceSoftware"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1570,6 +1604,11 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        AdapterView: {
+            hardware_address: string;
+            ip_addresses: string[];
+            name: string;
+        };
         /** @description One of a device's two agents. */
         AgentState: {
             /** Format: date-time */
@@ -1925,6 +1964,9 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
+        DeviceHardware: {
+            hardware: components["schemas"]["HardwareView"] | null;
+        };
         /** @description One page of devices. */
         DevicePage: {
             items: components["schemas"]["DeviceView"][];
@@ -1968,6 +2010,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        DeviceSoftware: {
+            items: components["schemas"]["SoftwareView"][];
+            /**
+             * Format: date-time
+             * @description When the device last said so; null until it has.
+             */
+            reported_at: string | null;
         };
         /** @description One message of the stream. */
         DeviceStreamEvent: {
@@ -2049,6 +2099,14 @@ export interface components {
             site: components["schemas"]["DeviceSite"];
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @enum {string} */
+        DiskKindView: "ssd" | "hard_disk";
+        DiskView: {
+            kind: components["schemas"]["DiskKindView"] | null;
+            model: string;
+            /** Format: int64 */
+            size_bytes: number;
         };
         /**
          * @description The e-mail settings. The password is never sent back: `password_set` says
@@ -2165,6 +2223,31 @@ export interface components {
             short_id: number;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description What a device is made of. What its system does not tell is empty or 0. */
+        HardwareView: {
+            adapters: components["schemas"]["AdapterView"][];
+            /** Format: int32 */
+            cpu_cores: number;
+            cpu_model: string;
+            /** Format: int32 */
+            cpu_threads: number;
+            disks: components["schemas"]["DiskView"][];
+            firmware_version: string;
+            manufacturer: string;
+            /**
+             * Format: int64
+             * @description Installed.
+             */
+            memory_bytes: number;
+            model: string;
+            /**
+             * Format: date-time
+             * @description When the device last said so.
+             */
+            reported_at: string;
+            serial_number: string;
+            volumes: components["schemas"]["VolumeView"][];
         };
         /**
          * @description Liveness response. Says nothing about the build: signed-in users find the
@@ -2704,6 +2787,13 @@ export interface components {
          * @enum {string}
          */
         SmtpSecurity: "starttls" | "tls" | "none";
+        SoftwareView: {
+            /** @description `YYYY-MM-DD`; null when unknown. */
+            installed_on: string | null;
+            name: string;
+            publisher: string;
+            version: string;
+        };
         /**
          * @description A secret to add to an authenticator app. Confirm it with a code before
          *     `expires_at`, or start again.
@@ -2847,6 +2937,13 @@ export interface components {
             total: number;
             /** Format: int64 */
             used: number;
+        };
+        VolumeView: {
+            file_system: string;
+            /** @description Mount point or drive letter. */
+            name: string;
+            /** Format: int64 */
+            size_bytes: number;
         };
         WatchDevice: {
             /** @description Samples every second instead of every five, without the volumes. */
@@ -5683,6 +5780,38 @@ export interface operations {
             };
         };
     };
+    getDeviceHardware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hardware */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceHardware"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getDeviceMetrics: {
         parameters: {
             query: {
@@ -5770,6 +5899,38 @@ export interface operations {
             };
             /** @description No such policy */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceSoftware: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The software */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSoftware"];
+                };
+            };
+            /** @description No such device */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

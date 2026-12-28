@@ -101,10 +101,9 @@ impl Rmm {
                 self.live_samples(peer, l.samples);
                 Ok(())
             }
-            Body::Hello(_)
-            | Body::Heartbeat(_)
-            | Body::InventoryHash(_)
-            | Body::InventoryPart(_) => Ok(()),
+            Body::InventoryHash(h) => self.inventory_hash(peer, &h.sha256).await,
+            Body::InventoryPart(p) => self.inventory_part(peer, p).await,
+            Body::Hello(_) | Body::Heartbeat(_) => Ok(()),
         }
     }
 }

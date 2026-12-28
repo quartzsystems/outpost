@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! What the operating system knows about the device: the facts an agent
-//! reports, how it is doing, and the identifier a device is recognized by.
+//! reports, how it is doing, what it is made of, and the identifier a device is recognized by.
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]
@@ -15,8 +15,10 @@ mod platform;
 #[path = "windows.rs"]
 mod platform;
 
+mod inventory;
 mod measure;
 
+pub use inventory::inventory;
 pub use measure::{Meter, is_system_volume, same_volume};
 use wire::Facts;
 
