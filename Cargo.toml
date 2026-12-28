@@ -5,7 +5,11 @@
 [workspace]
 resolver = "3"
 members = [
+    "src/core/model",
     "src/core/release",
+    "src/security/authn",
+    "src/security/authz",
+    "src/security/vault",
 ]
 
 [workspace.package]
@@ -24,3 +28,7 @@ todo = "deny"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Password hashing is slow unoptimized; keep debug builds and tests usable.
+[profile.dev.package.argon2]
+opt-level = 3
