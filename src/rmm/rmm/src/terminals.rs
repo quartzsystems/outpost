@@ -466,7 +466,7 @@ async fn turned_off(
     let (_, policies) = db::policies::effective(conn, &[device]).await?;
     Ok(policies
         .into_iter()
-        .find(|p| !p.settings.terminal)
+        .find(|p| p.content.endpoint().is_some_and(|s| !s.terminal))
         .map(|p| p.name))
 }
 

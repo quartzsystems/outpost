@@ -640,7 +640,7 @@ mod tests {
     const OFFLINE: &str = "019b6500-0000-7000-8000-000000000005";
 
     async fn event(conn: &mut PgConnection, sequence: i64, opened: bool, subject: &str) -> Event {
-        let policy = policies::list(conn, None).await.unwrap().remove(0).0;
+        let policy = policies::list(&mut *conn).await.unwrap().remove(0);
         Event {
             sequence,
             opened,
@@ -754,10 +754,12 @@ mod tests {
         assert!(close_removed(conn).await.unwrap().is_empty());
         assert!(email_due(&mut *conn).await.unwrap().is_empty());
 
-        let default = policies::list(conn, None).await.unwrap().remove(0).0;
-        let mut settings = default.settings.clone();
+        let default = policies::list(&mut *conn).await.unwrap().remove(0);
+        let mut settings = default.content.endpoint().unwrap().clone();
         settings.checks[0].enabled = false;
-        let input = model::PolicyInput::new("Default", "", settings).unwrap();
+        let input =
+            model::PolicyInput::new("Default", "", model::PolicyContent::Endpoint(settings))
+                .unwrap();
         policies::update(conn, default.id, &input).await.unwrap();
         assert_eq!(close_removed(conn).await.unwrap().len(), 1);
 

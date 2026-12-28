@@ -6,6 +6,7 @@
 resolver = "3"
 members = [
     "src/core/model",
+    "src/core/patching",
     "src/core/release",
     "src/core/task",
     "src/security/authn",

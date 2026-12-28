@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_packages set is_default = false where is_default",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7620e8f1c09638af64455ae9642895334d6e4044447dbf72060240dbe32d4d1d"
+}

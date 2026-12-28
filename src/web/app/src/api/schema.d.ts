@@ -1050,40 +1050,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/rmm/companies/{id}/policies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The policies of a company and of each of its sites. */
-        get: operations["getCompanyPolicies"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/rmm/companies/{id}/policy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Assign a policy to a company, or have it inherit the default again. */
-        put: operations["assignCompanyPolicy"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/rmm/devices": {
         parameters: {
             query?: never;
@@ -1098,26 +1064,6 @@ export interface paths {
         get: operations["listDevices"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/rmm/devices/policy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Assign a policy to many devices at once, or have them inherit again: all
-         *     of them, or none if one is refused.
-         */
-        post: operations["assignDevicesPolicy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1186,23 +1132,6 @@ export interface paths {
         /** What a device measured over the last hour, 24 hours, 7 days or 30 days. */
         get: operations["getDeviceMetrics"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/rmm/devices/{id}/policy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Assign a policy to a device, or have it inherit its site's again. */
-        put: operations["assignDevicePolicy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1513,6 +1442,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the instance's packages by name. */
+        get: operations["listPackages"];
+        put?: never;
+        /** Create a package. It applies nowhere until it is assigned to sites. */
+        post: operations["createPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one package, by id or short id. */
+        get: operations["getPackage"];
+        /**
+         * Replace a package's name, description and policies. Every device it applies
+         *     to gets the change within seconds.
+         */
+        put: operations["updatePackage"];
+        post?: never;
+        /** Delete a package that no site uses. */
+        delete: operations["deletePackage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/packages/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a package the instance's default: it applies to every site that has
+         *     none of its own.
+         */
+        post: operations["setDefaultPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/policies": {
         parameters: {
             query?: never;
@@ -1523,7 +1512,7 @@ export interface paths {
         /** List the instance's policies by name. */
         get: operations["listPolicies"];
         put?: never;
-        /** Create a policy. It applies nowhere until it is assigned. */
+        /** Create a policy. It applies nowhere until a package holds it. */
         post: operations["createPolicy"];
         delete?: never;
         options?: never;
@@ -1541,30 +1530,13 @@ export interface paths {
         /** Get one policy, by id or short id. */
         get: operations["getPolicy"];
         /**
-         * Replace a policy's name, description and all three parts. Every device it
-         *     applies to gets the change within seconds.
+         * Replace a policy's name, description and settings. Every device it applies
+         *     to gets the change within seconds.
          */
         put: operations["updatePolicy"];
         post?: never;
         /** Delete a policy that is not in use. */
         delete: operations["deletePolicy"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/rmm/policies/{id}/assignments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Where a policy is assigned, in the companies you can access. */
-        get: operations["listPolicyAssignments"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1579,7 +1551,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make a policy the instance's default: it applies wherever none is assigned. */
+        /**
+         * Make an Endpoint policy the instance's default: it applies wherever a
+         *     package names none.
+         */
         post: operations["setDefaultPolicy"];
         delete?: never;
         options?: never;
@@ -1750,16 +1725,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/rmm/sites/{id}/policy": {
+    "/api/v1/rmm/site-packages": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** Assign a policy to a site, or have it inherit its company's again. */
-        put: operations["assignSitePolicy"];
+        /** Every site you can access and the package that applies to it. */
+        get: operations["listSitePackages"];
+        /**
+         * Assign a package to sites, or have them use the default again: all of
+         *     them, or none if one is refused.
+         */
+        put: operations["assignPackage"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2369,48 +2348,14 @@ export interface components {
             /** @description The volume, where the check covers several; otherwise empty. */
             subject: string;
         };
-        AssignPolicy: {
+        AssignPackage: {
             /**
              * Format: uuid
-             * @description Null: none of its own, it inherits.
+             * @description Null: none of their own, they use the default.
              */
-            policy_id: string | null;
-        };
-        AssignPolicyToDevices: {
-            /** @description 1 to 1000 devices. */
-            device_ids: string[];
-            /**
-             * Format: uuid
-             * @description Null: none of their own, they inherit.
-             */
-            policy_id: string | null;
-        };
-        AssignmentList: {
-            items: components["schemas"]["AssignmentView"][];
-        };
-        /**
-         * @description What a policy is assigned to.
-         * @enum {string}
-         */
-        AssignmentTarget: "company" | "site" | "device";
-        AssignmentView: {
-            /** Format: uuid */
-            company_id: string;
-            company_name: string;
-            /** Format: int64 */
-            company_short_id: number;
-            /**
-             * Format: int64
-             * @description Of the device, for one.
-             */
-            device_short_id: number | null;
-            /**
-             * Format: uuid
-             * @description Of the company, site or device.
-             */
-            id: string;
-            name: string;
-            target: components["schemas"]["AssignmentTarget"];
+            package_id: string | null;
+            /** @description 1 to 1000 sites. */
+            site_ids: string[];
         };
         /** @description The branding settings, as an administrator edits them. */
         BrandingSettingsView: {
@@ -2544,11 +2489,6 @@ export interface components {
              * @description How many companies you can access, without the search.
              */
             total: number;
-        };
-        CompanyPolicies: {
-            /** @description For the company's devices, where their site has none of its own. */
-            company: components["schemas"]["InheritedPolicyView"];
-            sites: components["schemas"]["SitePolicyView"][];
         };
         /** @description The sidebar a company shows. */
         CompanySidebar: {
@@ -2734,11 +2674,18 @@ export interface components {
              */
             total: number;
         };
-        /** @description The policy that applies to a device, and what its agents say of it. */
+        /**
+         * @description The package and policies that apply to a device, and what its agents say of
+         *     them. The id, name and version are of the Endpoint policy.
+         */
         DevicePolicyView: {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description The package of its site. */
+            package: components["schemas"]["NamedView"];
+            /** @description The site has none of its own: this is the default. */
+            package_is_default: boolean;
             /** @description Remote Access as `outpost-remote-agent` has it; null until it has said. */
             remote_access: boolean | null;
             /**
@@ -2753,10 +2700,9 @@ export interface components {
             rmm_version: number | null;
             /** Format: int64 */
             short_id: number;
-            /** @description Assigned to the device itself, or inherited. */
-            source: components["schemas"]["PolicySourceView"];
             /** @description Whether the policy lets terminals open. */
             terminal: boolean;
+            updates: components["schemas"]["NamedView"] | null;
             /** Format: int64 */
             version: number;
         };
@@ -3065,15 +3011,6 @@ export interface components {
             id: string;
             name: string;
         };
-        /** @description Which policy applies to a company's devices, or a site's. */
-        InheritedPolicyView: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            /** Format: int64 */
-            short_id: number;
-            source: components["schemas"]["PolicySourceView"];
-        };
         /** @description How to install the agents on one operating system. */
         Installer: {
             /** @description One line to paste into a terminal: installs without asking. */
@@ -3296,6 +3233,14 @@ export interface components {
             /** @description Alerts of these checks may send e-mail, as the alert settings say. */
             email: boolean;
         };
+        /** @description A policy or a package, to name it and link to it. */
+        NamedView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
         NewJob: {
             parameters?: components["schemas"]["ParameterInput"][];
             target: components["schemas"]["TaskTarget"];
@@ -3334,6 +3279,37 @@ export interface components {
             /** @description The row of a Script Editor task it came from; empty for none. */
             row_id: string;
             text: string;
+        };
+        PackageList: {
+            items: components["schemas"]["PackageView"][];
+        };
+        /** @description A policy of each kind, for the sites it is assigned to. */
+        PackageView: {
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            desktop_policy: components["schemas"]["NamedView"] | null;
+            endpoint_policy: components["schemas"]["NamedView"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The one every instance has. It cannot be deleted. */
+            is_built_in: boolean;
+            /** @description Applies to every site that has none of its own. */
+            is_default: boolean;
+            name: string;
+            server_policy: components["schemas"]["NamedView"] | null;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/packages/123456789`.
+             */
+            short_id: number;
+            /**
+             * Format: int64
+             * @description How many sites it applies to, of those you can access.
+             */
+            sites: number;
+            /** Format: date-time */
+            updated_at: string;
         };
         /** @description A parameter's value, from whoever runs the task. */
         ParameterInput: {
@@ -3388,27 +3364,29 @@ export interface components {
             /** @description The row's id. */
             row?: string | null;
         };
+        /** @description What a policy says, by its kind. */
+        PolicyContentView: {
+            /** @enum {string} */
+            kind: "endpoint";
+            monitoring: components["schemas"]["MonitoringView"];
+            remote_access: boolean;
+            /** @description Whether tasks run on its devices. */
+            scripts: boolean;
+            /** @description Whether terminals open on its devices. */
+            terminal: boolean;
+        } | {
+            /** @enum {string} */
+            kind: "desktop_updates";
+            updates: components["schemas"]["UpdateSettings"];
+        } | {
+            /** @enum {string} */
+            kind: "server_updates";
+            updates: components["schemas"]["UpdateSettings"];
+        };
         PolicyList: {
             items: components["schemas"]["PolicyView"][];
         };
-        /**
-         * @description Where a policy comes from: assigned here, or inherited.
-         * @enum {string}
-         */
-        PolicySourceView: "device" | "site" | "company" | "default";
-        /**
-         * @description How many companies, sites and devices a policy is assigned to, of those
-         *     you can access.
-         */
-        PolicyUsage: {
-            /** Format: int64 */
-            companies: number;
-            /** Format: int64 */
-            devices: number;
-            /** Format: int64 */
-            sites: number;
-        };
-        PolicyView: {
+        PolicyView: components["schemas"]["PolicyContentView"] & {
             /** Format: date-time */
             created_at: string;
             description: string;
@@ -3416,24 +3394,18 @@ export interface components {
             id: string;
             /** @description The one every instance has. It cannot be deleted. */
             is_built_in: boolean;
-            /** @description Applies to every device with no assignment nearer. */
+            /** @description The Endpoint policy of packages that name none. */
             is_default: boolean;
-            monitoring: components["schemas"]["MonitoringView"];
             name: string;
-            patching: boolean;
-            remote_access: boolean;
-            /** @description Whether tasks run on its devices. */
-            scripts: boolean;
+            /** @description The packages that hold it. */
+            packages: components["schemas"]["NamedView"][];
             /**
              * Format: int64
              * @description A shorter id for addresses, such as `/policies/123456789`.
              */
             short_id: number;
-            /** @description Whether terminals open on its devices. */
-            terminal: boolean;
             /** Format: date-time */
             updated_at: string;
-            usage: components["schemas"]["PolicyUsage"];
             /**
              * Format: int64
              * @description Another after every change.
@@ -3703,17 +3675,30 @@ export interface components {
             /** @description Empty in samples taken every second. */
             volumes: components["schemas"]["VolumeUseView"][];
         };
-        /** @description A policy as it should be. */
-        SavePolicy: {
+        /** @description A package as it should be. */
+        SavePackage: {
             description: string;
-            monitoring: components["schemas"]["MonitoringView"];
+            /**
+             * Format: uuid
+             * @description Null: desktops are not patched.
+             */
+            desktop_policy_id: string | null;
+            /**
+             * Format: uuid
+             * @description Null: the default Endpoint policy.
+             */
+            endpoint_policy_id: string | null;
             name: string;
-            patching: boolean;
-            remote_access: boolean;
-            /** @description Whether tasks run on its devices. */
-            scripts: boolean;
-            /** @description Whether terminals open on its devices. */
-            terminal: boolean;
+            /**
+             * Format: uuid
+             * @description Null: servers are not patched.
+             */
+            server_policy_id: string | null;
+        };
+        /** @description A policy as it should be. */
+        SavePolicy: components["schemas"]["PolicyContentView"] & {
+            description: string;
+            name: string;
         };
         SaveScheduledTask: {
             /** @description The task's name if left out. */
@@ -3964,10 +3949,22 @@ export interface components {
             /** @description State, province or region. */
             region?: string;
         };
-        SitePolicyView: {
-            policy: components["schemas"]["InheritedPolicyView"];
+        SitePackageList: {
+            items: components["schemas"]["SitePackageView"][];
+        };
+        /** @description A site and the package that applies to it. */
+        SitePackageView: {
+            /** Format: uuid */
+            company_id: string;
+            company_name: string;
+            /** Format: int64 */
+            company_short_id: number;
+            /** @description It has none of its own: this is the default. */
+            is_default: boolean;
+            package: components["schemas"]["NamedView"];
             /** Format: uuid */
             site_id: string;
+            site_name: string;
         };
         /** @description One of a company's sites. */
         SiteView: components["schemas"]["SiteBody"] & {
@@ -4343,6 +4340,12 @@ export interface components {
             site_url?: string | null;
         };
         /**
+         * @description What kind of update it is. Windows' definition updates and service packs
+         *     count as updates.
+         * @enum {string}
+         */
+        UpdateClassification: "security_updates" | "critical_updates" | "updates" | "drivers" | "feature_packs" | "update_rollups" | "tools" | "feature_updates";
+        /**
          * @description Partial update: omitted fields are unchanged; `null` clears an optional
          *     one. `primary_site` replaces the primary site's address.
          */
@@ -4356,6 +4359,8 @@ export interface components {
             /** Format: uuid */
             type_id?: string | null;
         };
+        /** @enum {string} */
+        UpdateDayOfWeek: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         /** @description Partial update: omitted fields are unchanged. */
         UpdateDevice: {
             friendly_name?: string | null;
@@ -4379,6 +4384,80 @@ export interface components {
             security: components["schemas"]["SmtpSecurity"];
             username?: string;
         };
+        /**
+         * @description What becomes of the updates of a classification.
+         * @enum {string}
+         */
+        UpdateMode: "do_not_deploy" | "assessment_only" | "deploy";
+        UpdateReboot: {
+            schedule: components["schemas"]["UpdateSchedule"];
+            skip_while_signed_in: boolean;
+        };
+        /** @description The days something is due on. */
+        UpdateRepeat: {
+            /** @enum {string} */
+            kind: "daily";
+        } | {
+            days: components["schemas"]["UpdateDayOfWeek"][];
+            /** @enum {string} */
+            kind: "weekly";
+        } | {
+            /**
+             * Format: int32
+             * @description 1 to 31. In a shorter month, its last day.
+             */
+            day: number;
+            /** @enum {string} */
+            kind: "monthly_on_day";
+        } | {
+            /**
+             * Format: int32
+             * @description So many days after that, 0 to 27.
+             */
+            days_after: number;
+            /** @enum {string} */
+            kind: "monthly_on_weekday";
+            weekday: components["schemas"]["UpdateDayOfWeek"];
+            which: components["schemas"]["UpdateWhichWeek"];
+        };
+        UpdateRule: {
+            classification: components["schemas"]["UpdateClassification"];
+            mode: components["schemas"]["UpdateMode"];
+            schedule: components["schemas"]["UpdateSchedule"] | null;
+        };
+        /** @description Days, and the time of day between which work may start, in local time. */
+        UpdateSchedule: {
+            /** @description Such as `01:00`. */
+            from: string;
+            repeat: components["schemas"]["UpdateRepeat"];
+            /** @description Such as `04:00`. Not later than `from`: on the next day. */
+            to: string;
+        };
+        /** @description Everything an update policy says. */
+        UpdateSettings: {
+            /** @description Enable Update Automation: without it nothing is done to the device. */
+            automation: boolean;
+            download: components["schemas"]["UpdateSchedule"];
+            /**
+             * Format: int32
+             * @description Of this document: 1.
+             */
+            format: number;
+            install: components["schemas"]["UpdateSchedule"];
+            reboot: components["schemas"]["UpdateReboot"];
+            /** @description One for each classification. */
+            rules: components["schemas"]["UpdateRule"][];
+            system: components["schemas"]["UpdateSystemConfiguration"];
+        };
+        /** @description What is set in Windows while automation is on. */
+        UpdateSystemConfiguration: {
+            /** @description Whether Windows may restart by itself to finish updates. */
+            auto_reboot: boolean;
+            /** @description Whether Windows also installs updates by itself. */
+            auto_update: boolean;
+            /** @description Whether the person at the device can check for updates themselves. */
+            user_can_check: boolean;
+        };
         /** @description Partial update: omitted fields are unchanged. */
         UpdateUser: {
             all_companies?: boolean | null;
@@ -4398,6 +4477,11 @@ export interface components {
             mfa_required?: boolean | null;
             role?: components["schemas"]["RoleView"] | null;
         };
+        /**
+         * @description Which of a month's Tuesdays, for instance.
+         * @enum {string}
+         */
+        UpdateWhichWeek: "first" | "second" | "third" | "fourth" | "last";
         /**
          * @description A user account. The full name is `first_name` and `last_name` joined by a
          *     space; it is derived by clients, never stored.
@@ -7314,90 +7398,6 @@ export interface operations {
             };
         };
     };
-    getCompanyPolicies: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Company id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The policies */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CompanyPolicies"];
-                };
-            };
-            /** @description No such company */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    assignCompanyPolicy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Company id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignPolicy"];
-            };
-        };
-        responses: {
-            /** @description Assigned */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Needs policies.manage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such company */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such policy */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     listDevices: {
         parameters: {
             query?: {
@@ -7449,64 +7449,6 @@ export interface operations {
             };
             /** @description No such company */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    assignDevicesPolicy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignPolicyToDevices"];
-            };
-        };
-        responses: {
-            /** @description Assigned */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Needs policies.manage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such device */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description A device is archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input, or no such policy */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7719,67 +7661,6 @@ export interface operations {
             };
             /** @description No such device */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    assignDevicePolicy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Device id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignPolicy"];
-            };
-        };
-        responses: {
-            /** @description Assigned */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Needs policies.manage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such device */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The device is archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such policy */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8541,6 +8422,270 @@ export interface operations {
             };
         };
     };
+    listPackages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The packages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePackage"];
+            };
+        };
+        responses: {
+            /** @description The new package */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another package has this name (`name_taken`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Package id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageView"];
+                };
+            };
+            /** @description No such package */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Package id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePackage"];
+            };
+        };
+        responses: {
+            /** @description The package as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such package */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another package has this name (`name_taken`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Package id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such package */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is the built-in package (`package_built_in`), the default (`package_is_default`) or in use (`package_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setDefaultPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Package id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such package */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listPolicies: {
         parameters: {
             query?: never;
@@ -8764,38 +8909,6 @@ export interface operations {
             };
         };
     };
-    listPolicyAssignments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Policy id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Companies, then sites, then devices */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AssignmentList"];
-                };
-            };
-            /** @description No such policy */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     setDefaultPolicy: {
         parameters: {
             query?: never;
@@ -8828,6 +8941,15 @@ export interface operations {
             };
             /** @description No such policy */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not an Endpoint policy */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9313,19 +9435,48 @@ export interface operations {
             };
         };
     };
-    assignSitePolicy: {
+    listSitePackages: {
+        parameters: {
+            query?: {
+                /** @description Only the sites of this company. */
+                company_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sites, by company */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitePackageList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    assignPackage: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description Site id */
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AssignPolicy"];
+                "application/json": components["schemas"]["AssignPackage"];
             };
         };
         responses: {
@@ -9354,7 +9505,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No such policy */
+            /** @description Invalid input, or no such package */
             422: {
                 headers: {
                     [name: string]: unknown;

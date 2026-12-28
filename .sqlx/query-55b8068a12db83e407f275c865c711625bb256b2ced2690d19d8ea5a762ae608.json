@@ -1,0 +1,536 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,\n                      e.package_is_default as \"package_is_default!\", w.id as \"update_policy_id?\",\n                      w.short_id as \"update_policy_short_id?\", w.name as \"update_policy_name?\",\n                      n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               join rmm_packages g on g.id = e.package_id\n               left join rmm_policies w on w.id = e.update_policy_id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = any($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "company_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "site_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "friendly_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "os_family",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_family"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "os_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "os_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_version"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "arch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "arch"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "device_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "device_type"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "is_virtual",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "is_virtual"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "last_user",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "last_user"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "last_restart_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "last_restart_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "rmm_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_version"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "rmm_first_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_first_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "rmm_last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "remote_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_version"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "remote_first_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_first_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "remote_last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "last_ip",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "clock_offset",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "clock_offset"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "rmm_policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "remote_policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "remote_access",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_access"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "policy_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "policy_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "policy_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "terminal!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
+        "name": "package_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "package_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "package_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 36,
+        "name": "package_is_default!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_policies",
+            "name": "package_is_default"
+          }
+        }
+      },
+      {
+        "ordinal": 37,
+        "name": "update_policy_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 38,
+        "name": "update_policy_short_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 39,
+        "name": "update_policy_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 40,
+        "name": "open_alerts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 41,
+        "name": "worst_alert",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 42,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 43,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 44,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "55b8068a12db83e407f275c865c711625bb256b2ced2690d19d8ea5a762ae608"
+}

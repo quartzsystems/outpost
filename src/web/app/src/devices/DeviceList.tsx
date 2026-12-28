@@ -25,7 +25,6 @@ import {
   IconFilter,
   IconListCheck,
   IconSearch,
-  IconShieldCheck,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -33,7 +32,6 @@ import { useCan } from "../auth/guards";
 import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
 import { RunModal } from "../jobs/RunModal";
-import { AssignPolicyModal } from "../policies/AssignPolicyModal";
 import { DevicesTable } from "./DevicesTable";
 import { DownloadAgentModal } from "./DownloadAgentModal";
 import { devicePageQueryOptions, type DeviceSort } from "./queries";
@@ -48,7 +46,6 @@ const PAGE_SIZE = 50;
 export function DeviceList({ companyId }: { companyId?: string }) {
   useDeviceEvents();
   const canManage = useCan("devices.manage");
-  const canAssign = useCan("policies.manage");
   const canRun = useCan("scripts.run");
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 250);
@@ -56,7 +53,6 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
-  const [assigning, setAssigning] = useState(false);
   const [running, setRunning] = useState(false);
 
   const list = useQuery(
@@ -116,7 +112,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
             </Menu.Dropdown>
           </Menu>
         )}
-        {(canManage || canAssign) && (
+        {canManage && (
           <Menu position="bottom-start">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
@@ -124,8 +120,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              {canManage && (
-                <Menu.Item
+              <Menu.Item
                   leftSection={<IconDownload aria-hidden size="1rem" stroke={1.75} />}
                   onClick={() => {
                     setDownloading(true);
@@ -133,18 +128,6 @@ export function DeviceList({ companyId }: { companyId?: string }) {
                 >
                   Download Agent
                 </Menu.Item>
-              )}
-              {canAssign && (
-                <Menu.Item
-                  leftSection={<IconShieldCheck aria-hidden size="1rem" stroke={1.75} />}
-                  disabled={chosen.length === 0}
-                  onClick={() => {
-                    setAssigning(true);
-                  }}
-                >
-                  Assign Policy
-                </Menu.Item>
-              )}
             </Menu.Dropdown>
           </Menu>
         )}
@@ -227,12 +210,6 @@ export function DeviceList({ companyId }: { companyId?: string }) {
         devices={chosen}
         onClose={() => {
           setRunning(false);
-        }}
-      />
-      <AssignPolicyModal
-        devices={assigning ? chosen : []}
-        onClose={() => {
-          setAssigning(false);
         }}
       />
       <DownloadAgentModal

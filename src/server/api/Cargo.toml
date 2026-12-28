@@ -40,6 +40,7 @@ futures-util = "0.3.34"
 http-body-util = "0.1.5"
 link = { path = "../../agent/link" }
 model = { path = "../../core/model" }
+patching = { path = "../../core/patching" }
 release = { path = "../../core/release" }
 rmm = { path = "../../rmm/rmm" }
 serde_json = "1.0.157"

@@ -96,7 +96,7 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
       {
         key: "policies.manage",
         label: "Manage Policies",
-        description: "Create policies and assign them. Changing one needs access to all companies.",
+        description: "Assign packages of policies to sites. Changing policies and packages needs access to all companies.",
       },
       {
         key: "alerts.manage",

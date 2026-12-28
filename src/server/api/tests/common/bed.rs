@@ -18,6 +18,14 @@ use super::{Session, TestApp};
 pub const PW: &str = "correct horse battery staple";
 pub const SITE_URL: &str = "https://outpost.example.com";
 
+/// What a package's request says.
+pub fn package(name: &str, [endpoint, desktop, server]: [Option<&str>; 3]) -> Value {
+    json!({
+        "name": name, "description": "", "endpoint_policy_id": endpoint,
+        "desktop_policy_id": desktop, "server_policy_id": server,
+    })
+}
+
 /// A served app with an administrator, the site URL and one company.
 pub struct Bed {
     pub app: TestApp,
@@ -158,6 +166,19 @@ impl Bed {
             .await;
         assert_eq!(res.status, StatusCode::OK, "{}", res.json());
         self.app.login(email, PW).await
+    }
+
+    /// Creates a package of an Endpoint, a Desktop Updates and a Server
+    /// Updates policy.
+    pub async fn package(&self, name: &str, policies: [Option<&str>; 3]) -> String {
+        let body = package(name, policies);
+        let created = self.ok(Method::POST, "/packages", Some(body)).await;
+        created["id"].as_str().unwrap().to_owned()
+    }
+
+    pub async fn assign(&self, sites: &[&str], package: Option<&str>) {
+        let body = json!({ "site_ids": sites, "package_id": package });
+        self.ok(Method::PUT, "/site-packages", Some(body)).await;
     }
 
     /// Sends a request that must succeed; its answer.

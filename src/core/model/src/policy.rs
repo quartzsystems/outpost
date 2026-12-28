@@ -2,10 +2,11 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Policies: what is checked on a device, and which features it has.
+//! Policies: what is checked on a device, which features it has, and how it is
+//! kept up to date.
 //!
-//! Exactly one policy applies to a device, the nearest one: its own, else its
-//! site's, else its company's, else the instance's default. They do not merge.
+//! A policy is of one kind. A [`Package`](crate::Package) bundles one of each,
+//! and a device takes its policies from its site's package.
 
 use std::{collections::HashSet, fmt, str::FromStr};
 
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{CheckId, PolicyId, ValidationError, device::text_enum};
+use crate::{CheckId, PackageId, PolicyId, ValidationError, device::text_enum};
 
 const MAX_NAME_CHARS: usize = 100;
 const MAX_DESCRIPTION_CHARS: usize = 500;
@@ -35,12 +36,15 @@ text_enum!(
     Severity("severity") { Warning = "warning", Critical = "critical" }
 );
 text_enum!(
-    /// Where the policy that applies to a device comes from.
-    PolicySource("source") {
-        Device = "device",
-        Site = "site",
-        Company = "company",
-        Default = "default",
+    /// What a policy is about.
+    #[derive(PartialOrd, Ord)]
+    PolicyKind("kind") {
+        /// Checks and features, for every device.
+        Endpoint = "endpoint",
+        /// Updates, for devices whose type is Desktop.
+        DesktopUpdates = "desktop_updates",
+        /// Updates, for devices whose type is Server.
+        ServerUpdates = "server_updates",
     }
 );
 
@@ -111,7 +115,7 @@ pub struct Check {
     pub kind: CheckKind,
 }
 
-/// What a policy says, stored as one JSON document.
+/// What an Endpoint policy says, stored as one JSON document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicySettings {
     /// Of the document's form.
@@ -120,7 +124,6 @@ pub struct PolicySettings {
     /// Alerts of these checks may send e-mail.
     pub email: bool,
     pub remote_access: bool,
-    pub patching: bool,
     /// Whether tasks run.
     pub scripts: bool,
     /// Whether terminals open.
@@ -131,7 +134,6 @@ pub struct PolicySettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PolicyFeatures {
     pub remote_access: bool,
-    pub patching: bool,
     pub scripts: bool,
     pub terminal: bool,
 }
@@ -261,7 +263,6 @@ impl PolicySettings {
             checks,
             email,
             remote_access: features.remote_access,
-            patching: features.patching,
             scripts: features.scripts,
             terminal: features.terminal,
         })
@@ -273,31 +274,96 @@ impl PolicySettings {
     }
 }
 
+impl From<patching::Wrong> for ValidationError {
+    fn from(w: patching::Wrong) -> Self {
+        Self::new(w.field, w.detail)
+    }
+}
+
+/// What a policy says, by its kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PolicyContent {
+    Endpoint(PolicySettings),
+    DesktopUpdates(patching::Settings),
+    ServerUpdates(patching::Settings),
+}
+
+impl PolicyContent {
+    pub const fn kind(&self) -> PolicyKind {
+        match self {
+            Self::Endpoint(_) => PolicyKind::Endpoint,
+            Self::DesktopUpdates(_) => PolicyKind::DesktopUpdates,
+            Self::ServerUpdates(_) => PolicyKind::ServerUpdates,
+        }
+    }
+
+    /// Of an Endpoint policy.
+    pub const fn endpoint(&self) -> Option<&PolicySettings> {
+        match self {
+            Self::Endpoint(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Of an update policy.
+    pub const fn updates(&self) -> Option<&patching::Settings> {
+        match self {
+            Self::DesktopUpdates(s) | Self::ServerUpdates(s) => Some(s),
+            Self::Endpoint(_) => None,
+        }
+    }
+
+    /// The document that is stored.
+    pub fn to_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        match self {
+            Self::Endpoint(s) => serde_json::to_value(s),
+            Self::DesktopUpdates(s) | Self::ServerUpdates(s) => serde_json::to_value(s),
+        }
+    }
+
+    pub fn from_json(
+        kind: PolicyKind,
+        value: serde_json::Value,
+    ) -> Result<Self, serde_json::Error> {
+        Ok(match kind {
+            PolicyKind::Endpoint => Self::Endpoint(serde_json::from_value(value)?),
+            PolicyKind::DesktopUpdates => Self::DesktopUpdates(serde_json::from_value(value)?),
+            PolicyKind::ServerUpdates => Self::ServerUpdates(serde_json::from_value(value)?),
+        })
+    }
+}
+
+/// A name and a description, as policies, packages and groups have them.
+pub(crate) fn labels(name: &str, description: &str) -> Result<(String, String), ValidationError> {
+    let description = description.trim();
+    if description.chars().count() > MAX_DESCRIPTION_CHARS || description.contains('\0') {
+        return Err(ValidationError::new(
+            "description",
+            format!("must be at most {MAX_DESCRIPTION_CHARS} characters"),
+        ));
+    }
+    Ok((text("name", name, MAX_NAME_CHARS)?, description.to_owned()))
+}
+
 /// Validated input for a policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyInput {
     pub name: String,
     pub description: String,
-    pub settings: PolicySettings,
+    pub content: PolicyContent,
 }
 
 impl PolicyInput {
     pub fn new(
         name: &str,
         description: &str,
-        settings: PolicySettings,
+        content: PolicyContent,
     ) -> Result<Self, ValidationError> {
-        let description = description.trim();
-        if description.chars().count() > MAX_DESCRIPTION_CHARS {
-            return Err(ValidationError::new(
-                "description",
-                format!("must be at most {MAX_DESCRIPTION_CHARS} characters"),
-            ));
-        }
+        let (name, description) = labels(name, description)?;
         Ok(Self {
-            name: text("name", name, MAX_NAME_CHARS)?,
-            description: description.to_owned(),
-            settings,
+            name,
+            description,
+            content,
         })
     }
 }
@@ -308,10 +374,10 @@ pub struct Policy {
     pub short_id: i64,
     pub name: String,
     pub description: String,
-    pub settings: PolicySettings,
+    pub content: PolicyContent,
     /// Different for every edit of every policy, and larger than before.
     pub version: i64,
-    /// Applies where nothing nearer is assigned.
+    /// The Endpoint policy of packages that name none.
     pub is_default: bool,
     /// The one every instance has. It cannot be deleted.
     pub is_built_in: bool,
@@ -319,14 +385,26 @@ pub struct Policy {
     pub updated_at: OffsetDateTime,
 }
 
-/// The policy that applies to a device, and what its agents say of it.
+/// A policy or package, for whoever wants to look at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DevicePolicy {
-    pub id: PolicyId,
+pub struct Named<Id> {
+    pub id: Id,
     pub short_id: i64,
     pub name: String,
+}
+
+/// The package and policies that apply to a device, and what its agents say
+/// of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevicePolicy {
+    /// The Endpoint policy.
+    pub policy: Named<PolicyId>,
     pub version: i64,
-    pub source: PolicySource,
+    /// The update policy for its type, if the package has one.
+    pub updates: Option<Named<PolicyId>>,
+    pub package: Named<PackageId>,
+    /// Its site has none of its own: this is the instance's default.
+    pub package_is_default: bool,
     /// The version `outpost-agent` runs.
     pub rmm_version: Option<i64>,
     /// The version `outpost-remote-agent` runs.
@@ -335,6 +413,65 @@ pub struct DevicePolicy {
     pub remote_access: Option<bool>,
     /// Whether the policy lets terminals open.
     pub terminal: bool,
+}
+
+/// Validated input for a package. A slot without a policy: the default
+/// Endpoint policy applies, or devices of that type are not patched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageInput {
+    pub name: String,
+    pub description: String,
+    pub endpoint: Option<PolicyId>,
+    pub desktop_updates: Option<PolicyId>,
+    pub server_updates: Option<PolicyId>,
+}
+
+impl PackageInput {
+    pub fn new(
+        name: &str,
+        description: &str,
+        endpoint: Option<PolicyId>,
+        desktop_updates: Option<PolicyId>,
+        server_updates: Option<PolicyId>,
+    ) -> Result<Self, ValidationError> {
+        let (name, description) = labels(name, description)?;
+        Ok(Self {
+            name,
+            description,
+            endpoint,
+            desktop_updates,
+            server_updates,
+        })
+    }
+
+    /// The slots that hold a policy, by the kind each must be of.
+    pub fn slots(&self) -> impl Iterator<Item = (PolicyKind, PolicyId)> {
+        [
+            (PolicyKind::Endpoint, self.endpoint),
+            (PolicyKind::DesktopUpdates, self.desktop_updates),
+            (PolicyKind::ServerUpdates, self.server_updates),
+        ]
+        .into_iter()
+        .filter_map(|(kind, id)| Some((kind, id?)))
+    }
+}
+
+/// A policy of each kind, for the sites it is assigned to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    pub id: PackageId,
+    pub short_id: i64,
+    pub name: String,
+    pub description: String,
+    pub endpoint: Option<Named<PolicyId>>,
+    pub desktop_updates: Option<Named<PolicyId>>,
+    pub server_updates: Option<Named<PolicyId>>,
+    /// Applies to every site that has none of its own.
+    pub is_default: bool,
+    /// The one every instance has. It cannot be deleted.
+    pub is_built_in: bool,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
 }
 
 /// The most addresses alerts are mailed to.
@@ -435,7 +572,6 @@ mod tests {
 
     const FEATURES: PolicyFeatures = PolicyFeatures {
         remote_access: true,
-        patching: false,
         scripts: true,
         terminal: true,
     };

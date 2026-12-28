@@ -43,12 +43,14 @@ export const queryKeys = {
   metrics: ["metrics"],
   hardware: ["hardware"],
   software: ["software"],
-  /** Policies with their use: the prefix of the keys below. */
+  /** Policies with the packages that hold them: the prefix of the key below. */
   policies: ["policies"],
   policyDetails: ["policies", "detail"],
-  policyAssignments: ["policies", "assignments"],
-  /** Which policy a company and its sites have, by company id. */
-  companyPolicies: ["policies", "company"],
+  /** Packages: the prefix of the keys below. */
+  packages: ["packages"],
+  packageDetails: ["packages", "detail"],
+  /** Which package each site has, by company id or for all. */
+  sitePackages: ["packages", "sites"],
   alerts: ["alerts"],
   /** Tasks: the prefix of the list, one task, and its versions. */
   tasks: ["tasks"],

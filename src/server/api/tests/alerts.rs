@@ -236,13 +236,15 @@ async fn alerts_go_with_their_check_and_their_device(pool: PgPool) {
 
     let mut watch = Watch::open(&bed.app, &bed.admin).await;
     let quiet = json!({
-        "name": "Quiet", "description": "", "remote_access": true, "patching": false, "scripts": true, "terminal": true,
+        "name": "Quiet", "description": "", "remote_access": true, "kind": "endpoint", "scripts": true, "terminal": true,
         "monitoring": { "email": true, "checks": [] },
     });
     let quiet = bed.ok(Method::POST, "/policies", Some(quiet)).await;
-    let uri = format!("/devices/{}/policy", device.id);
-    let assign = |id: Value| Some(json!({ "policy_id": id }));
-    bed.ok(Method::PUT, &uri, assign(quiet["id"].clone())).await;
+    let package = bed
+        .package("Quiet", [quiet["id"].as_str(), None, None])
+        .await;
+    let site = [bed.company.site.as_str()];
+    bed.assign(&site, Some(&package)).await;
     let live = watch.next_of("alert").await;
     assert_eq!(live["alert"]["close_reason"], "check_removed");
 
@@ -250,7 +252,7 @@ async fn alerts_go_with_their_check_and_their_device(pool: PgPool) {
     report(&mut c, 2, vec![event(&policy, Kind::Opened, "D:")]).await;
     assert!(bed.alerts("").await.is_empty());
 
-    bed.ok(Method::PUT, &uri, assign(Value::Null)).await;
+    bed.assign(&site, None).await;
     report(&mut c, 3, vec![event(&policy, Kind::Opened, "C:")]).await;
     assert_eq!(bed.alerts("").await.len(), 1);
     let uri = format!("/devices/{}/archive", device.id);
@@ -438,7 +440,7 @@ async fn mail_that_fails_is_tried_again_and_a_quiet_policy_sends_none(pool: PgPo
     quiet["monitoring"]["email"] = json!(false);
     let quiet = json!({
         "name": quiet["name"], "description": quiet["description"],
-        "monitoring": quiet["monitoring"], "remote_access": true, "patching": false, "scripts": true, "terminal": true,
+        "monitoring": quiet["monitoring"], "remote_access": true, "kind": "endpoint", "scripts": true, "terminal": true,
     });
     bed.ok(Method::PUT, &uri, Some(quiet)).await;
     report(&mut c, 2, vec![event(&policy, Kind::Opened, "D:")]).await;

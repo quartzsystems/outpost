@@ -48,7 +48,6 @@ beforeEach(() => {
     watched.push([request.params?.path?.id, body]);
     return result(204);
   });
-  respond("GET", "/api/v1/rmm/policies", 200, { items: [] });
   respond("GET", "/api/v1/rmm/alerts", 200, {
     items: [],
     matching: 0,
@@ -99,7 +98,7 @@ describe("a device's measurements", () => {
     expect(watched.at(-1)).toEqual([WEB.id, { fast: true, replay: true }]);
     const facts = within(screen.getByRole("region", { name: "Device" }));
     expect(facts.getByText("5 minutes behind; its times are corrected")).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "Policy" })).getByText("The default"));
+    expect(within(screen.getByRole("region", { name: "Package and Policies" })).getByText("As the default"));
   });
 
   it("have a history, and say when there is none", async () => {

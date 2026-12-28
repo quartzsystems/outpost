@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from rmm_devices d\n           join rmm_device_policies e on e.device_id = d.id\n           join rmm_packages k on k.id = e.package_id\n           where d.archived_at is null\n             and ($1 in (e.policy_id, e.update_policy_id) or e.package_id = $2\n                  or d.site_id = any($3) or ($4 and k.endpoint_policy_id is null)\n                  or ($5 and e.package_is_default))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "30540d9dce4c4dd56e8c0b7884cdb55f32b5260a4e620c7af10372428bd3f510"
+}

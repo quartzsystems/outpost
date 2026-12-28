@@ -1,0 +1,120 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.id, s.name, c.id as company_id, c.short_id as company_short_id,\n                  c.name as company_name, k.id as package_id, k.short_id as package_short_id,\n                  k.name as package_name, own.package_id is null as \"is_default!\"\n           from company_sites s\n           join companies c on c.id = s.company_id\n           left join rmm_site_packages own on own.site_id = s.id\n           join rmm_packages k on case when own.package_id is null then k.is_default\n                                       else k.id = own.package_id end\n           where s.archived_at is null and c.archived_at is null\n             and ($1::uuid is null or c.id = $1) and ($2::uuid[] is null or c.id = any($2))\n           order by lower(c.name), c.id, not s.is_primary, lower(s.name), s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "company_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "package_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "package_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "package_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_packages",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_default!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "ff4efd3f70691c1e6c47d5970fd8717114386ed95a7d9fc872d37442bd93f993"
+}

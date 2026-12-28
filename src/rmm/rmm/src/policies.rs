@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Policies, and where they are assigned.
+//! Policies. Packages bring them to devices.
 
 use std::net::IpAddr;
 
@@ -12,31 +12,24 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use db::policies::{Affected, Assignment, Inherited, Target, Usage};
+use db::policies::Affected;
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
 };
 use model::{
-    AlertId, Check, CheckId, CheckKind, CompanyId, DeviceId, FreeSpace, OffsetDateTime, Policy,
-    PolicyFeatures, PolicyId, PolicyInput, PolicySettings, SiteId, Volumes,
+    AlertId, Check, CheckId, CheckKind, DeviceId, FreeSpace, Named, OffsetDateTime, PackageId,
+    Policy, PolicyContent, PolicyFeatures, PolicyId, PolicyInput, PolicySettings, Volumes,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{
-    Rmm,
-    devices::{authorize_in, no_such_device, view_enum},
-};
+use crate::{Rmm, devices::view_enum};
 
 view_enum!(
     /// How bad it is when a check fails.
     SeverityView from Severity { Warning, Critical }
-);
-view_enum!(
-    /// Where a policy comes from: assigned here, or inherited.
-    PolicySourceView from PolicySource { Device, Site, Company, Default }
 );
 view_enum!(
     /// The devices an Offline check is for.
@@ -190,13 +183,69 @@ impl From<CheckView> for Check {
     }
 }
 
-/// How many companies, sites and devices a policy is assigned to, of those
-/// you can access.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct PolicyUsage {
-    pub companies: i64,
-    pub sites: i64,
-    pub devices: i64,
+/// A policy or a package, to name it and link to it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct NamedView {
+    pub id: Uuid,
+    pub short_id: i64,
+    pub name: String,
+}
+
+impl From<Named<PolicyId>> for NamedView {
+    fn from(n: Named<PolicyId>) -> Self {
+        Self {
+            id: n.id.as_uuid(),
+            short_id: n.short_id,
+            name: n.name,
+        }
+    }
+}
+
+impl From<Named<PackageId>> for NamedView {
+    fn from(n: Named<PackageId>) -> Self {
+        Self {
+            id: n.id.as_uuid(),
+            short_id: n.short_id,
+            name: n.name,
+        }
+    }
+}
+
+/// What a policy says, by its kind.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PolicyContentView {
+    /// Checks and features, for every device.
+    Endpoint {
+        monitoring: MonitoringView,
+        remote_access: bool,
+        /// Whether tasks run on its devices.
+        scripts: bool,
+        /// Whether terminals open on its devices.
+        terminal: bool,
+    },
+    /// Updates, for devices whose type is Desktop.
+    DesktopUpdates { updates: patching::Settings },
+    /// Updates, for devices whose type is Server.
+    ServerUpdates { updates: patching::Settings },
+}
+
+impl From<PolicyContent> for PolicyContentView {
+    fn from(c: PolicyContent) -> Self {
+        match c {
+            PolicyContent::Endpoint(s) => Self::Endpoint {
+                remote_access: s.remote_access,
+                scripts: s.scripts,
+                terminal: s.terminal,
+                monitoring: MonitoringView {
+                    checks: s.checks.into_iter().map(Into::into).collect(),
+                    email: s.email,
+                },
+            },
+            PolicyContent::DesktopUpdates(updates) => Self::DesktopUpdates { updates },
+            PolicyContent::ServerUpdates(updates) => Self::ServerUpdates { updates },
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -208,18 +257,14 @@ pub struct PolicyView {
     pub description: String,
     /// Another after every change.
     pub version: i64,
-    /// Applies to every device with no assignment nearer.
+    /// The Endpoint policy of packages that name none.
     pub is_default: bool,
     /// The one every instance has. It cannot be deleted.
     pub is_built_in: bool,
-    pub monitoring: MonitoringView,
-    pub remote_access: bool,
-    pub patching: bool,
-    /// Whether tasks run on its devices.
-    pub scripts: bool,
-    /// Whether terminals open on its devices.
-    pub terminal: bool,
-    pub usage: PolicyUsage,
+    #[serde(flatten)]
+    pub content: PolicyContentView,
+    /// The packages that hold it.
+    pub packages: Vec<NamedView>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -227,7 +272,7 @@ pub struct PolicyView {
 }
 
 impl PolicyView {
-    fn new(p: Policy, usage: Usage) -> Self {
+    fn new(p: Policy, packages: Vec<Named<PackageId>>) -> Self {
         Self {
             id: p.id.as_uuid(),
             short_id: p.short_id,
@@ -236,19 +281,8 @@ impl PolicyView {
             version: p.version,
             is_default: p.is_default,
             is_built_in: p.is_built_in,
-            monitoring: MonitoringView {
-                checks: p.settings.checks.into_iter().map(Into::into).collect(),
-                email: p.settings.email,
-            },
-            remote_access: p.settings.remote_access,
-            patching: p.settings.patching,
-            scripts: p.settings.scripts,
-            terminal: p.settings.terminal,
-            usage: PolicyUsage {
-                companies: usage.companies,
-                sites: usage.sites,
-                devices: usage.devices,
-            },
+            content: p.content.into(),
+            packages: packages.into_iter().map(Into::into).collect(),
             created_at: p.created_at,
             updated_at: p.updated_at,
         }
@@ -262,33 +296,40 @@ pub struct PolicyList {
 
 /// A policy as it should be.
 #[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
 pub struct SavePolicy {
     pub name: String,
     pub description: String,
-    pub monitoring: MonitoringView,
-    pub remote_access: bool,
-    pub patching: bool,
-    /// Whether tasks run on its devices.
-    pub scripts: bool,
-    /// Whether terminals open on its devices.
-    pub terminal: bool,
+    /// The kind of a policy never changes.
+    #[serde(flatten)]
+    pub content: PolicyContentView,
 }
 
 impl SavePolicy {
     fn validate(self) -> ApiResult<PolicyInput> {
-        let checks = self.monitoring.checks.into_iter().map(Into::into).collect();
-        let settings = PolicySettings::new(
-            checks,
-            self.monitoring.email,
-            PolicyFeatures {
-                remote_access: self.remote_access,
-                patching: self.patching,
-                scripts: self.scripts,
-                terminal: self.terminal,
-            },
-        )?;
-        Ok(PolicyInput::new(&self.name, &self.description, settings)?)
+        let checked = |s: patching::Settings| s.check().map_err(model::ValidationError::from);
+        let content = match self.content {
+            PolicyContentView::Endpoint {
+                monitoring,
+                remote_access,
+                scripts,
+                terminal,
+            } => PolicyContent::Endpoint(PolicySettings::new(
+                monitoring.checks.into_iter().map(Into::into).collect(),
+                monitoring.email,
+                PolicyFeatures {
+                    remote_access,
+                    scripts,
+                    terminal,
+                },
+            )?),
+            PolicyContentView::DesktopUpdates { updates } => {
+                PolicyContent::DesktopUpdates(checked(updates)?)
+            }
+            PolicyContentView::ServerUpdates { updates } => {
+                PolicyContent::ServerUpdates(checked(updates)?)
+            }
+        };
+        Ok(PolicyInput::new(&self.name, &self.description, content)?)
     }
 }
 
@@ -314,6 +355,10 @@ async fn resolve(conn: &mut db::PgConnection, id: &str) -> ApiResult<PolicyId> {
         .map_err(missing)
 }
 
+fn document(content: &PolicyContent) -> ApiResult<serde_json::Value> {
+    content.to_json().map_err(ApiError::internal)
+}
+
 fn entry<'a>(
     current: &CurrentSession,
     ip: Option<IpAddr>,
@@ -332,19 +377,13 @@ fn entry<'a>(
     }
 }
 
-/// The policy with its use as the actor sees it.
-async fn view(
-    conn: &mut db::PgConnection,
-    current: &CurrentSession,
-    id: PolicyId,
-) -> ApiResult<PolicyView> {
-    let only = current.companies();
-    db::policies::list(conn, only.as_deref())
-        .await?
-        .into_iter()
-        .find(|(p, _)| p.id == id)
-        .map(|(p, usage)| PolicyView::new(p, usage))
-        .ok_or_else(no_such_policy)
+async fn view(conn: &mut db::PgConnection, id: PolicyId) -> ApiResult<PolicyView> {
+    let policy = db::policies::get(&mut *conn, id).await.map_err(missing)?;
+    let mut packages = db::policies::packages(conn, Some(id)).await?;
+    Ok(PolicyView::new(
+        policy,
+        packages.remove(&id).unwrap_or_default(),
+    ))
 }
 
 /// List the instance's policies by name.
@@ -365,13 +404,15 @@ pub async fn list(
     current: CurrentSession,
 ) -> ApiResult<axum::Json<PolicyList>> {
     current.authorize(Action::PolicyList, Resource::Instance)?;
-    let only = current.companies();
-    let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
-    let policies = db::policies::list(&mut conn, only.as_deref()).await?;
+    let policies = db::policies::list(&rmm.pool).await?;
+    let mut packages = db::policies::packages(&rmm.pool, None).await?;
     Ok(axum::Json(PolicyList {
         items: policies
             .into_iter()
-            .map(|(p, usage)| PolicyView::new(p, usage))
+            .map(|p| {
+                let packages = packages.remove(&p.id).unwrap_or_default();
+                PolicyView::new(p, packages)
+            })
             .collect(),
     }))
 }
@@ -398,10 +439,10 @@ pub async fn get(
     current.authorize(Action::PolicyList, Resource::Instance)?;
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
     let id = resolve(&mut conn, &id).await?;
-    Ok(axum::Json(view(&mut conn, &current, id).await?))
+    Ok(axum::Json(view(&mut conn, id).await?))
 }
 
-/// Create a policy. It applies nowhere until it is assigned.
+/// Create a policy. It applies nowhere until a package holds it.
 #[utoipa::path(
     post,
     path = "/rmm/policies",
@@ -431,19 +472,23 @@ pub async fn create(
     let policy = db::policies::create(&mut tx, &input)
         .await
         .map_err(missing)?;
-    let detail = serde_json::json!({ "name": policy.name, "settings": policy.settings });
+    let detail = serde_json::json!({
+        "name": policy.name,
+        "kind": policy.content.kind().as_str(),
+        "settings": document(&policy.content)?,
+    });
     db::audit::record(
         &mut *tx,
         &entry(&current, ip, "policy.create", policy.id, detail),
     )
     .await?;
     tx.commit().await.map_err(ApiError::internal)?;
-    let view = PolicyView::new(policy, Usage::default());
+    let view = PolicyView::new(policy, Vec::new());
     Ok((StatusCode::CREATED, axum::Json(view)).into_response())
 }
 
-/// Replace a policy's name, description and all three parts. Every device it
-/// applies to gets the change within seconds.
+/// Replace a policy's name, description and settings. Every device it applies
+/// to gets the change within seconds.
 #[utoipa::path(
     put,
     path = "/rmm/policies/{id}",
@@ -478,6 +523,9 @@ pub async fn update(
     let before = db::policies::get_for_update(&mut tx, id)
         .await
         .map_err(missing)?;
+    if before.content.kind() != input.content.kind() {
+        return Err(ApiError::validation("kind: a policy keeps its kind"));
+    }
     let mut changes = serde_json::Map::new();
     let mut note = |what: &str, from: serde_json::Value, to: serde_json::Value| {
         if from != to {
@@ -492,11 +540,11 @@ pub async fn update(
     );
     note(
         "settings",
-        serde_json::json!(before.settings),
-        serde_json::json!(input.settings),
+        document(&before.content)?,
+        document(&input.content)?,
     );
     if changes.is_empty() {
-        return Ok(axum::Json(view(&mut tx, &current, id).await?));
+        return Ok(axum::Json(view(&mut tx, id).await?));
     }
     db::policies::update(&mut tx, id, &input)
         .await
@@ -506,15 +554,20 @@ pub async fn update(
     changes.insert("policy".into(), input.name.into());
     let detail = serde_json::Value::Object(changes);
     db::audit::record(&mut *tx, &entry(&current, ip, "policy.update", id, detail)).await?;
-    let view = view(&mut tx, &current, id).await?;
+    let view = view(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     rmm.policies_changed(&affected, &closed).await?;
     Ok(axum::Json(view))
 }
 
-/// "1 site", "2 sites".
-fn count(n: i64, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+/// "Desktops, Servers and 3 more".
+pub(crate) fn some_of(names: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    match names.len().saturating_sub(SHOWN) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
 }
 
 /// Delete a policy that is not in use.
@@ -560,26 +613,25 @@ pub async fn delete(
             "This is the default policy. Choose another default first.",
         ));
     }
-    let usage = db::policies::usage(&mut tx, id).await?;
-    if !usage.is_none() {
+    if let Some(held) = db::policies::packages(&mut *tx, Some(id))
+        .await?
+        .remove(&id)
+    {
+        let names: Vec<_> = held.into_iter().map(|p| p.name).collect();
         return Err(ApiError::conflict(
             "policy_in_use",
-            format!(
-                "This policy is used by {}, {} and {}.",
-                count(usage.companies, "company", "companies"),
-                count(usage.sites, "site", "sites"),
-                count(usage.devices, "device", "devices"),
-            ),
+            format!("This policy is in use in packages: {}.", some_of(&names)),
         ));
     }
-    db::policies::archive(&mut tx, id).await?;
+    db::policies::archive(&mut *tx, id).await?;
     let detail = serde_json::json!({ "name": policy.name });
     db::audit::record(&mut *tx, &entry(&current, ip, "policy.delete", id, detail)).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Make a policy the instance's default: it applies wherever none is assigned.
+/// Make an Endpoint policy the instance's default: it applies wherever a
+/// package names none.
 #[utoipa::path(
     post,
     path = "/rmm/policies/{id}/default",
@@ -592,6 +644,8 @@ pub async fn delete(
         (status = FORBIDDEN, description = "Needs policies.manage and access to all companies",
             body = Problem, content_type = "application/problem+json"),
         (status = NOT_FOUND, description = "No such policy",
+            body = Problem, content_type = "application/problem+json"),
+        (status = UNPROCESSABLE_ENTITY, description = "It is not an Endpoint policy",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
@@ -607,11 +661,16 @@ pub async fn set_default(
     let policy = db::policies::get_for_update(&mut tx, id)
         .await
         .map_err(missing)?;
+    if policy.content.endpoint().is_none() {
+        return Err(ApiError::validation(
+            "id: only an Endpoint policy can be the default",
+        ));
+    }
     if policy.is_default {
-        return Ok(axum::Json(view(&mut tx, &current, id).await?));
+        return Ok(axum::Json(view(&mut tx, id).await?));
     }
     db::policies::set_default(&mut tx, id).await?;
-    let affected = db::policies::affected(&mut *tx, Affected::Default).await?;
+    let affected = db::policies::affected(&mut *tx, Affected::DefaultPolicy).await?;
     let closed = db::alerts::close_removed(&mut tx).await?;
     let detail = serde_json::json!({ "name": policy.name });
     db::audit::record(
@@ -619,252 +678,13 @@ pub async fn set_default(
         &entry(&current, ip, "policy.set_default", id, detail),
     )
     .await?;
-    let view = view(&mut tx, &current, id).await?;
+    let view = view(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     rmm.policies_changed(&affected, &closed).await?;
     Ok(axum::Json(view))
 }
 
-// Assignments.
-
-/// What a policy is assigned to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum AssignmentTarget {
-    Company,
-    Site,
-    Device,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct AssignmentView {
-    pub target: AssignmentTarget,
-    /// Of the company, site or device.
-    pub id: Uuid,
-    pub name: String,
-    pub company_id: Uuid,
-    pub company_short_id: i64,
-    pub company_name: String,
-    /// Of the device, for one.
-    #[schema(required = true)]
-    pub device_short_id: Option<i64>,
-}
-
-impl From<Assignment> for AssignmentView {
-    fn from(a: Assignment) -> Self {
-        let (target, id) = match a.target {
-            Target::Company(id) => (AssignmentTarget::Company, id.as_uuid()),
-            Target::Site(id) => (AssignmentTarget::Site, id.as_uuid()),
-            Target::Device(id) => (AssignmentTarget::Device, id.as_uuid()),
-        };
-        Self {
-            target,
-            id,
-            name: a.name,
-            company_id: a.company_id.as_uuid(),
-            company_short_id: a.company_short_id,
-            company_name: a.company_name,
-            device_short_id: a.device_short_id,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct AssignmentList {
-    pub items: Vec<AssignmentView>,
-}
-
-/// Where a policy is assigned, in the companies you can access.
-#[utoipa::path(
-    get,
-    path = "/rmm/policies/{id}/assignments",
-    tag = "rmm",
-    operation_id = "listPolicyAssignments",
-    params(("id" = String, Path, description = "Policy id or short id")),
-    security(("session" = [])),
-    responses(
-        (status = OK, description = "Companies, then sites, then devices", body = AssignmentList),
-        (status = NOT_FOUND, description = "No such policy",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn assignments(
-    State(rmm): State<Rmm>,
-    current: CurrentSession,
-    Path(id): Path<String>,
-) -> ApiResult<axum::Json<AssignmentList>> {
-    current.authorize(Action::PolicyList, Resource::Instance)?;
-    let only = current.companies();
-    let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
-    let id = resolve(&mut conn, &id).await?;
-    db::policies::get(&mut *conn, id).await.map_err(missing)?;
-    let items = db::policies::assignments(&mut *conn, id, only.as_deref()).await?;
-    Ok(axum::Json(AssignmentList {
-        items: items.into_iter().map(Into::into).collect(),
-    }))
-}
-
-/// Which policy applies to a company's devices, or a site's.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct InheritedPolicyView {
-    pub id: Uuid,
-    pub short_id: i64,
-    pub name: String,
-    pub source: PolicySourceView,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SitePolicyView {
-    pub site_id: Uuid,
-    pub policy: InheritedPolicyView,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct CompanyPolicies {
-    /// For the company's devices, where their site has none of its own.
-    pub company: InheritedPolicyView,
-    pub sites: Vec<SitePolicyView>,
-}
-
-fn no_such_company() -> ApiError {
-    ApiError::not_found("No such company.")
-}
-
-fn no_such_site() -> ApiError {
-    ApiError::not_found("No such site.")
-}
-
-/// The policies of a company and of each of its sites.
-#[utoipa::path(
-    get,
-    path = "/rmm/companies/{id}/policies",
-    tag = "rmm",
-    operation_id = "getCompanyPolicies",
-    params(("id" = Uuid, Path, description = "Company id")),
-    security(("session" = [])),
-    responses(
-        (status = OK, description = "The policies", body = CompanyPolicies),
-        (status = NOT_FOUND, description = "No such company",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn of_company(
-    State(rmm): State<Rmm>,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-) -> ApiResult<axum::Json<CompanyPolicies>> {
-    let id = CompanyId::from_uuid(id);
-    authorize_in(&current, Action::DeviceRead, id, no_such_company)?;
-    let mut company = None;
-    let mut sites = Vec::new();
-    for i in db::policies::of_company(&rmm.pool, id).await? {
-        let Inherited {
-            site,
-            policy_id,
-            policy_short_id,
-            policy_name,
-            source,
-        } = i;
-        let policy = InheritedPolicyView {
-            id: policy_id.as_uuid(),
-            short_id: policy_short_id,
-            name: policy_name,
-            source: source.into(),
-        };
-        match site {
-            Some(site) => sites.push(SitePolicyView {
-                site_id: site.as_uuid(),
-                policy,
-            }),
-            None => company = Some(policy),
-        }
-    }
-    let company = company.ok_or_else(|| ApiError::internal("there is no default policy"))?;
-    Ok(axum::Json(CompanyPolicies { company, sites }))
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AssignPolicy {
-    /// Null: none of its own, it inherits.
-    #[schema(required = true)]
-    pub policy_id: Option<Uuid>,
-}
-
-/// The most devices one request assigns a policy to.
-const MAX_AT_ONCE: usize = 1000;
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AssignPolicyToDevices {
-    /// 1 to 1000 devices.
-    pub device_ids: Vec<Uuid>,
-    /// Null: none of their own, they inherit.
-    #[schema(required = true)]
-    pub policy_id: Option<Uuid>,
-}
-
-/// Assigns a policy and notes it in the audit log, if it is a change.
-async fn assign(
-    tx: &mut db::PgConnection,
-    current: &CurrentSession,
-    ip: Option<IpAddr>,
-    target: Target,
-    company: CompanyId,
-    policy: Option<PolicyId>,
-) -> ApiResult<bool> {
-    let before = db::policies::assigned(&mut *tx, target).await?;
-    if before.as_ref().map(|(id, _)| *id) == policy {
-        return Ok(false);
-    }
-    db::policies::assign(&mut *tx, target, policy)
-        .await
-        .map_err(|e| match e {
-            db::Error::Invalid(_) => ApiError::validation("policy_id: no such policy"),
-            db::Error::Conflict(m) => ApiError::conflict("changed", m),
-            other => other.into(),
-        })?;
-    let after = db::policies::assigned(&mut *tx, target).await?;
-    let (resource_type, id) = match target {
-        Target::Company(id) => ("company", id.as_uuid()),
-        Target::Site(id) => ("site", id.as_uuid()),
-        Target::Device(id) => ("device", id.as_uuid()),
-    };
-    db::audit::record(
-        &mut *tx,
-        &db::audit::Entry {
-            actor_id: Some(current.user().id),
-            company_id: Some(company),
-            action: "policy.assign",
-            resource_type,
-            resource_id: Some(id),
-            ip,
-            detail: serde_json::json!({
-                "from": before.map(|(_, name)| name),
-                "to": after.map(|(_, name)| name),
-            }),
-        },
-    )
-    .await?;
-    Ok(true)
-}
-
 impl Rmm {
-    /// Finishes a transaction that assigned policies.
-    async fn assigned(
-        &self,
-        mut tx: db::Transaction<'_, db::Postgres>,
-        targets: &[Target],
-    ) -> ApiResult<()> {
-        let mut affected = Vec::new();
-        for target in targets {
-            affected.extend(db::policies::affected(&mut *tx, Affected::Target(*target)).await?);
-        }
-        let closed = db::alerts::close_removed(&mut tx).await?;
-        tx.commit().await.map_err(ApiError::internal)?;
-        self.policies_changed(&affected, &closed).await
-    }
-
     /// Sends these devices the policy they have now, and tells whoever is
     /// watching, also of the alerts that closed for it. Call it once the
     /// change is committed.
@@ -878,189 +698,4 @@ impl Rmm {
         self.devices_changed(devices).await?;
         Ok(())
     }
-}
-
-/// Assign a policy to a company, or have it inherit the default again.
-#[utoipa::path(
-    put,
-    path = "/rmm/companies/{id}/policy",
-    tag = "rmm",
-    operation_id = "assignCompanyPolicy",
-    params(("id" = Uuid, Path, description = "Company id")),
-    request_body = AssignPolicy,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Assigned"),
-        (status = FORBIDDEN, description = "Needs policies.manage",
-            body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such company",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "No such policy",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn assign_company(
-    State(rmm): State<Rmm>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-    Json(body): Json<AssignPolicy>,
-) -> ApiResult<StatusCode> {
-    let company = CompanyId::from_uuid(id);
-    authorize_in(&current, Action::PolicyAssign, company, no_such_company)?;
-    let mut tx = rmm.pool.begin().await.map_err(ApiError::internal)?;
-    if !db::companies::is_active(&mut *tx, company).await? {
-        return Err(no_such_company());
-    }
-    let target = Target::Company(company);
-    let policy = body.policy_id.map(PolicyId::from_uuid);
-    if assign(&mut tx, &current, ip, target, company, policy).await? {
-        rmm.assigned(tx, &[target]).await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Assign a policy to a site, or have it inherit its company's again.
-#[utoipa::path(
-    put,
-    path = "/rmm/sites/{id}/policy",
-    tag = "rmm",
-    operation_id = "assignSitePolicy",
-    params(("id" = Uuid, Path, description = "Site id")),
-    request_body = AssignPolicy,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Assigned"),
-        (status = FORBIDDEN, description = "Needs policies.manage",
-            body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such site",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "No such policy",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn assign_site(
-    State(rmm): State<Rmm>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-    Json(body): Json<AssignPolicy>,
-) -> ApiResult<StatusCode> {
-    let site = SiteId::from_uuid(id);
-    let mut tx = rmm.pool.begin().await.map_err(ApiError::internal)?;
-    let company = db::sites::company_of(&mut *tx, site)
-        .await?
-        .ok_or_else(no_such_site)?;
-    authorize_in(&current, Action::PolicyAssign, company, no_such_site)?;
-    let target = Target::Site(site);
-    let policy = body.policy_id.map(PolicyId::from_uuid);
-    if assign(&mut tx, &current, ip, target, company, policy).await? {
-        rmm.assigned(tx, &[target]).await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn assign_to_devices(
-    rmm: &Rmm,
-    current: &CurrentSession,
-    ip: Option<IpAddr>,
-    devices: &[DeviceId],
-    policy: Option<PolicyId>,
-) -> ApiResult<()> {
-    let mut tx = rmm.pool.begin().await.map_err(ApiError::internal)?;
-    let mut targets = Vec::new();
-    for id in devices {
-        let device = db::devices::get(&mut *tx, *id).await.map_err(|e| match e {
-            db::Error::NotFound => no_such_device(),
-            other => other.into(),
-        })?;
-        let company = device.company_id;
-        authorize_in(current, Action::PolicyAssign, company, no_such_device)?;
-        crate::devices::not_archived(&device)?;
-        let target = Target::Device(*id);
-        if assign(&mut tx, current, ip, target, company, policy).await? {
-            targets.push(target);
-        }
-    }
-    if !targets.is_empty() {
-        rmm.assigned(tx, &targets).await?;
-    }
-    Ok(())
-}
-
-/// Assign a policy to a device, or have it inherit its site's again.
-#[utoipa::path(
-    put,
-    path = "/rmm/devices/{id}/policy",
-    tag = "rmm",
-    operation_id = "assignDevicePolicy",
-    params(("id" = Uuid, Path, description = "Device id")),
-    request_body = AssignPolicy,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Assigned"),
-        (status = FORBIDDEN, description = "Needs policies.manage",
-            body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such device",
-            body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "The device is archived",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "No such policy",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn assign_device(
-    State(rmm): State<Rmm>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-    Json(body): Json<AssignPolicy>,
-) -> ApiResult<StatusCode> {
-    let policy = body.policy_id.map(PolicyId::from_uuid);
-    assign_to_devices(&rmm, &current, ip, &[DeviceId::from_uuid(id)], policy).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Assign a policy to many devices at once, or have them inherit again: all
-/// of them, or none if one is refused.
-#[utoipa::path(
-    post,
-    path = "/rmm/devices/policy",
-    tag = "rmm",
-    operation_id = "assignDevicesPolicy",
-    request_body = AssignPolicyToDevices,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Assigned"),
-        (status = FORBIDDEN, description = "Needs policies.manage",
-            body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such device",
-            body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "A device is archived",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid input, or no such policy",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn assign_devices(
-    State(rmm): State<Rmm>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Json(body): Json<AssignPolicyToDevices>,
-) -> ApiResult<StatusCode> {
-    let mut devices: Vec<DeviceId> = body
-        .device_ids
-        .into_iter()
-        .map(DeviceId::from_uuid)
-        .collect();
-    devices.sort_unstable();
-    devices.dedup();
-    if devices.is_empty() || devices.len() > MAX_AT_ONCE {
-        return Err(ApiError::validation(format!(
-            "device_ids: must be 1 to {MAX_AT_ONCE}"
-        )));
-    }
-    let policy = body.policy_id.map(PolicyId::from_uuid);
-    assign_to_devices(&rmm, &current, ip, &devices, policy).await?;
-    Ok(StatusCode::NO_CONTENT)
 }

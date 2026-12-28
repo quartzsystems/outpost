@@ -4,7 +4,13 @@
 
 import { createFileRoute } from "@tanstack/react-router";
 import { PoliciesPage } from "../../../policies/PoliciesPage";
+import type { PolicyKind } from "../../../policies/queries";
+import { POLICY_KINDS } from "../../../policies/words";
 
 export const Route = createFileRoute("/_app/policies/")({
+  /** Which tab is open; Endpoint if not given. */
+  validateSearch: (search: Record<string, unknown>): { kind?: PolicyKind } => ({
+    kind: POLICY_KINDS.find((k) => k.value === search.kind)?.value,
+  }),
   component: PoliciesPage,
 });

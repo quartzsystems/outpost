@@ -54,14 +54,15 @@ fn check(c: &Check) -> Option<wire::Check> {
     })
 }
 
-pub fn to_wire(p: &Policy) -> wire::Policy {
-    wire::Policy {
+/// An Endpoint policy; `None` for one of another kind.
+pub fn to_wire(p: &Policy) -> Option<wire::Policy> {
+    let settings = p.content.endpoint()?;
+    Some(wire::Policy {
         id: p.id.to_string(),
         version: p.version.unsigned_abs(),
-        checks: p.settings.enabled().filter_map(check).collect(),
-        remote_access: p.settings.remote_access,
-        patching: p.settings.patching,
-        scripts: p.settings.scripts,
-        terminal: p.settings.terminal,
-    }
+        checks: settings.enabled().filter_map(check).collect(),
+        remote_access: settings.remote_access,
+        scripts: settings.scripts,
+        terminal: settings.terminal,
+    })
 }

@@ -341,7 +341,7 @@ async fn devices_that_cannot_run_it_are_skipped_or_expired(pool: PgPool) {
         "description",
         "monitoring",
         "remote_access",
-        "patching",
+        "kind",
         "terminal",
     ] {
         body[key] = default[key].clone();

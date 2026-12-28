@@ -307,15 +307,23 @@ free() {
   rm -f /outpost-filler /Users/Shared/outpost-filler /c/outpost-filler
 }
 
-# Creates a policy named $1 with the checks $2, for $3 such as devices/ID, with
-# tasks and terminals unless $4 is false.
+# Has the site use the package $1, or with null the default.
+use_package() {
+  call PUT /rmm/site-packages "{\"site_ids\":[\"$site\"],\"package_id\":$1}" > /dev/null
+}
+
+# Creates a policy and a package named $1 with the checks $2, for the site, with
+# tasks and terminals unless $3 is false.
 assign() {
-  local policy
-  policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" --argjson run "${4:-true}" '{ name: $name,
-    description: "", monitoring: { email: false, checks: $checks }, remote_access: true, patching: false,
+  local policy package
+  policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" --argjson run "${3:-true}" '{ kind: "endpoint", name: $name,
+    description: "", monitoring: { email: false, checks: $checks }, remote_access: true,
     scripts: $run, terminal: $run }')" |
     jq -r .id)"
-  call PUT "/rmm/$3/policy" "{\"policy_id\":\"$policy\"}" > /dev/null
+  package="$(call POST /rmm/packages "$(jq -nc --arg name "$1" --arg policy "$policy" '{ name: $name,
+    description: "", endpoint_policy_id: $policy, desktop_policy_id: null, server_policy_id: null }')" |
+    jq .id)"
+  use_package "$package"
 }
 
 # The device runs the current version of the policy named $1.
@@ -376,17 +384,15 @@ live_samples() {
 
 monitoring() {
   say "what the device has"
-  wait_for 30 "/rmm/devices/$id" '.policy | .source == "default" and .rmm_version == .version
+  wait_for 30 "/rmm/devices/$id" '.policy | .package_is_default and .rmm_version == .version
     and .remote_version == .version and .remote_access' "both agents run the default policy"
   compare_inventory
 
   say "how it is doing, live"
   live_samples
 
-  say "the nearest policy applies"
-  assign "For the company" "[]" "companies/$company"
-  runs_policy "For the company"
-  assign "For the site" "[]" "sites/$site"
+  say "the policy of the site's package applies"
+  assign "For the site" "[]"
   runs_policy "For the site"
   local volume=/ space
   if [ "$system" = windows ]; then volume=C:; fi
@@ -396,12 +402,12 @@ monitoring() {
     (.[] | select(.kind == "used").points[-1].value) as $used | ($total - $used) / 1073741824 | floor')"
   echo "$volume has $space GB free"
   [ "$space" -ge 8 ] || fail "too little is free for this test"
-  assign "For the device" '[
+  assign "With checks" '[
     { "id": "0192f0c4-0000-7000-8000-000000000001", "name": "Filled", "severity": "critical", "enabled": true,
       "kind": "disk", "free": '$((space - 2))', "unit": "gigabytes", "volumes": "system", "names": [] },
     { "id": "0192f0c4-0000-7000-8000-000000000002", "name": "Away", "severity": "warning", "enabled": true,
-      "kind": "offline", "minutes": 1, "devices": "all" }]' "devices/$id"
-  runs_policy "For the device"
+      "kind": "offline", "minutes": 1, "devices": "all" }]'
+  runs_policy "With checks"
 
   say "a volume that fills up, and what the agent needs meanwhile"
   local cpu_before cpu kb began=$SECONDS
@@ -449,13 +455,8 @@ monitoring() {
     ([range(1; $at | length) | $at[.] - $at[. - 1]] | all(. == 60))' "every minute of the outage is there, once"
   alerts 170 closed Away 'length == 1' "the alert for being away closes"
 
-  say "without assignments the default applies again"
-  local none='{"policy_id":null}'
-  call PUT "/rmm/devices/$id/policy" "$none" > /dev/null
-  runs_policy "For the site"
-  call PUT "/rmm/sites/$site/policy" "$none" > /dev/null
-  runs_policy "For the company"
-  call PUT "/rmm/companies/$company/policy" "$none" > /dev/null
+  say "without a package of its own the site uses the default again"
+  use_package null
   runs_policy "Default"
 }
 
@@ -650,7 +651,7 @@ tasks() {
   wait_for 5 "/rmm/devices/$id/terminal-sessions" '.items | length == 1 and .[0].ended_at != null' "the session is recorded"
 
   say "with the switches off, the agent itself says no"
-  assign "Nothing runs" "[]" "devices/$id" false
+  assign "Nothing runs" "[]" false
   runs_policy "Nothing runs"
   # As if the server had been taken over: it would send them now.
   sql "update rmm_policies set settings = settings || '{\"scripts\": true, \"terminal\": true}' where name = 'Nothing runs'"
@@ -658,7 +659,7 @@ tasks() {
   until_run 20 '.status == "skipped" and (.reason | contains("Scripts off"))' "it does not run the task"
   OUTPOST_COOKIE="$cookie" "$bin/terminal$suffix" "http://127.0.0.1:$PORT" "$(open_terminal)" refused "Terminal off" ||
     fail "the terminal was not refused"
-  call PUT "/rmm/devices/$id/policy" '{"policy_id":null}' > /dev/null
+  use_package null
   runs_policy "Default"
 
   local kb

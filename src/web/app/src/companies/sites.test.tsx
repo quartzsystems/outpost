@@ -33,6 +33,7 @@ beforeEach(() => {
   sites = [OFFICE];
   respond("GET", "/api/v1/companies/{id}", 200, { ...ACME, primary_site: null });
   respondWith("GET", "/api/v1/companies/{id}/sites", () => result(200, sites));
+  respond("GET", "/api/v1/rmm/site-packages", 200, { items: [] });
 });
 
 describe("Sites", () => {

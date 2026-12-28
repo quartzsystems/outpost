@@ -18,8 +18,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column } from "../components/DataTable";
-import { PolicyPicker } from "../policies/PolicyPicker";
-import { companyPoliciesQueryOptions } from "../policies/queries";
+import { PackagePicker } from "../packages/PackagePicker";
+import { sitePackagesQueryOptions } from "../packages/queries";
 import { CompanyPage, useCurrentCompany } from "./CompanyPage";
 import { DeleteSiteModal } from "./DeleteSiteModal";
 import type { CompanyDetail } from "./queries";
@@ -43,7 +43,7 @@ function Sites({ company }: { company: CompanyDetail }) {
   const mayEdit = useCan("companies.edit");
   const canEdit = mayEdit && company.archived_at === null;
   const sites = useQuery(sitesQueryOptions(company.id));
-  const policies = useQuery(companyPoliciesQueryOptions(company.id));
+  const packages = useQuery(sitePackagesQueryOptions(company.id));
   const [editing, setEditing] = useState<SiteView | "new" | null>(null);
   const [deleting, setDeleting] = useState<SiteView | null>(null);
 
@@ -74,17 +74,12 @@ function Sites({ company }: { company: CompanyDetail }) {
       render: (s) => s.device_count,
     },
     {
-      key: "policy",
-      header: "Policy",
+      key: "package",
+      header: "Package",
       render: (s) => {
-        const policy = policies.data?.sites.find((p) => p.site_id === s.id)?.policy;
-        return policy === undefined ? null : (
-          <PolicyPicker
-            target={{ kind: "site", id: s.id }}
-            policy={policy}
-            label={`Policy of ${s.name}`}
-            disabled={company.archived_at !== null}
-          />
+        const site = packages.data?.find((p) => p.site_id === s.id);
+        return site === undefined ? null : (
+          <PackagePicker site={site} disabled={company.archived_at !== null} />
         );
       },
     },

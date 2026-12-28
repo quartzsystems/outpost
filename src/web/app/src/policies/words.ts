@@ -4,7 +4,7 @@
 
 // Policies and their checks in words.
 
-import type { CheckView, PolicySource } from "./queries";
+import type { CheckView, PolicyKind } from "./queries";
 
 export type CheckKind = CheckView["kind"];
 
@@ -56,13 +56,24 @@ export function describeCheck(c: CheckView): string {
   }
 }
 
-/** Where a policy comes from. */
-export const SOURCE: Record<PolicySource, string> = {
-  device: "Assigned to this device",
-  site: "From its site",
-  company: "From its company",
-  default: "The default",
-};
+/** The kinds of policy, in the order people see them. */
+export const POLICY_KINDS: readonly { value: PolicyKind; label: string; about: string }[] = [
+  {
+    value: "endpoint",
+    label: "Endpoint",
+    about: "What Outpost checks on a device and which features it has. For every device.",
+  },
+  {
+    value: "desktop_updates",
+    label: "Desktop Updates",
+    about: "How devices of the type Desktop are kept up to date. For Windows.",
+  },
+  {
+    value: "server_updates",
+    label: "Server Updates",
+    about: "How devices of the type Server are kept up to date. For Windows.",
+  },
+];
 
 /** A new id for a check. `randomUUID` is missing where the page is not served
  * over HTTPS, so this makes its own. */

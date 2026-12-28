@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_site_packages (site_id, package_id) values ($1, $2)\n         on conflict (site_id) do update set package_id = excluded.package_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3594a5a5a495f72105666471d89ec2ac1359c190f57e7ed511913ebe5c070241"
+}

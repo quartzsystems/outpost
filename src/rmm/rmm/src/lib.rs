@@ -27,6 +27,7 @@ mod jobs;
 mod live;
 mod mail;
 mod metrics;
+mod packages;
 mod policies;
 mod runs;
 mod schedule;
@@ -195,15 +196,13 @@ where
         .routes(routes!(mail::settings, mail::update_settings))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
-        .routes(routes!(policies::assign_devices))
-        .routes(routes!(policies::assign_device))
-        .routes(routes!(policies::assign_site))
-        .routes(routes!(policies::assign_company))
-        .routes(routes!(policies::of_company))
+        .routes(routes!(packages::list, packages::create))
+        .routes(routes!(packages::get, packages::update, packages::delete))
+        .routes(routes!(packages::set_default))
+        .routes(routes!(packages::sites, packages::assign))
         .routes(routes!(policies::list, policies::create))
         .routes(routes!(policies::get, policies::update, policies::delete))
         .routes(routes!(policies::set_default))
-        .routes(routes!(policies::assignments))
         .routes(routes!(tokens::list, tokens::create))
         .routes(routes!(tokens::revoke))
         .routes(routes!(jobs::list, jobs::create))

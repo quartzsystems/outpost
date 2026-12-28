@@ -30,8 +30,8 @@ import { useCan } from "../auth/guards";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { usePageTitle } from "../components/usePageTitle";
 import { DeviceTasks } from "../jobs/DeviceTasks";
-import { PolicyPicker } from "../policies/PolicyPicker";
-import { SOURCE } from "../policies/words";
+import { PackageLink } from "../packages/PackagePicker";
+import { PolicyLink } from "../policies/PolicyLink";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
 import { useCurrentDevice } from "./currentDevice";
 import { DeviceCharts } from "./DeviceCharts";
@@ -230,7 +230,7 @@ function Overview({
               : [["Archived", dateTime(device.archived_at)] as [string, ReactNode]]),
           ]}
         />
-        <Facts title="Policy" rows={policyRows(device)} />
+        <Facts title="Package and Policies" rows={policyRows(device)} />
         <Facts title="Outpost Agent" rows={agentRows(device.agents.rmm)} />
         <Facts title="Outpost Remote Agent" rows={agentRows(device.agents.remote)} />
       </SimpleGrid>
@@ -293,17 +293,13 @@ function runs(version: number | null, current: number): string {
 function policyRows(device: DeviceView): [string, ReactNode][] {
   const { policy } = device;
   return [
+    ["Package", <PackageLink key="package" of={policy.package} />],
+    ["Assigned", policy.package_is_default ? "As the default" : `To the site ${device.site.name}`],
+    ["Endpoint policy", <PolicyLink key="endpoint" policy={policy} />],
     [
-      "Policy",
-      <PolicyPicker
-        key="policy"
-        target={{ kind: "device", id: device.id }}
-        policy={policy}
-        label="Policy"
-        disabled={device.archived_at !== null}
-      />,
+      "Update policy",
+      policy.updates === null ? "None" : <PolicyLink key="updates" policy={policy.updates} />,
     ],
-    ["From", SOURCE[policy.source]],
     ["Version", String(policy.version)],
     ["Agent runs", runs(policy.rmm_version, policy.version)],
     ["Remote agent runs", runs(policy.remote_version, policy.version)],

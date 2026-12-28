@@ -2,7 +2,8 @@
 -- licensed under the terms of the MIT license which can be found in the
 -- root directory of this project.
 
--- Policies, what devices measure and have, and alerts (the RMM component).
+-- Policies and their packages, what devices measure and have, and alerts (the
+-- RMM component).
 
 -- Every edit of every policy takes the next one, so a version alone says which
 -- policy in which state a device runs.
@@ -10,13 +11,15 @@ create sequence rmm_policy_version_seq;
 
 create table rmm_policies (
     id          uuid primary key,
+    kind        text not null check (kind in ('endpoint', 'desktop_updates', 'server_updates')),
     short_id    bigint not null default next_short_id('rmm_policies'),
     name        text not null check (length(btrim(name)) between 1 and 100),
     description text not null default '' check (length(description) <= 500),
-    -- model::PolicySettings: the checks, and the features' switches.
-    settings    jsonb not null check (jsonb_typeof(settings -> 'checks') = 'array'),
+    -- Of an Endpoint policy, model::PolicySettings: the checks, and the
+    -- features' switches. Of the others, patching::Settings.
+    settings    jsonb not null,
     version     bigint not null default nextval('rmm_policy_version_seq'),
-    -- Applies to every device with no assignment nearer.
+    -- The Endpoint policy of packages that name none.
     is_default  boolean not null default false,
     -- The one every instance has.
     is_built_in boolean not null default false,
@@ -24,24 +27,26 @@ create table rmm_policies (
     updated_at  timestamptz not null default now(),
     -- Kept when deleted: alerts name the policy they came from.
     archived_at timestamptz null,
-    check (archived_at is null or not (is_default or is_built_in))
+    check (archived_at is null or not (is_default or is_built_in)),
+    check (kind = 'endpoint' or not (is_default or is_built_in)),
+    check (kind <> 'endpoint' or jsonb_typeof(settings -> 'checks') = 'array'),
+    unique (id, kind)
 );
 
 create unique index rmm_policies_short_id_key on rmm_policies (short_id);
-create unique index rmm_policies_name_key on rmm_policies (lower(name)) where archived_at is null;
+create unique index rmm_policies_name_key on rmm_policies (kind, lower(name)) where archived_at is null;
 create unique index rmm_policies_default_key on rmm_policies (is_default) where is_default;
 
 create trigger rmm_policies_set_updated_at before update on rmm_policies
     for each row execute function set_updated_at();
 
-insert into rmm_policies (id, name, description, is_default, is_built_in, settings) values (
-    '019b6500-0000-7000-8000-000000000000', 'Default',
-    'Applies to every device that has no other policy.', true, true,
+insert into rmm_policies (id, kind, name, description, is_default, is_built_in, settings) values (
+    '019b6500-0000-7000-8000-000000000000', 'endpoint', 'Default',
+    'Applies wherever a package names no other.', true, true,
     '{
       "format": 1,
       "email": true,
       "remote_access": true,
-      "patching": false,
       "checks": [
         {"id": "019b6500-0000-7000-8000-000000000001", "name": "High CPU usage",
          "severity": "warning", "enabled": true, "kind": "cpu", "percent": 90, "minutes": 15},
@@ -60,39 +65,68 @@ insert into rmm_policies (id, name, description, is_default, is_built_in, settin
     }'
 );
 
--- One policy for a company, a site or a device: at most one for each.
-create table rmm_policy_assignments (
-    id         uuid primary key,
-    policy_id  uuid not null references rmm_policies (id),
-    company_id uuid null references companies (id),
-    site_id    uuid null references company_sites (id),
-    device_id  uuid null references rmm_devices (id),
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now(),
-    check (num_nonnulls(company_id, site_id, device_id) = 1)
+-- A policy of each kind, for the sites it is assigned to.
+create table rmm_packages (
+    id                     uuid primary key,
+    short_id               bigint not null default next_short_id('rmm_packages'),
+    name                   text not null check (length(btrim(name)) between 1 and 100),
+    description            text not null default '' check (length(description) <= 500),
+    -- Null: the default Endpoint policy.
+    endpoint_policy_id     uuid null,
+    -- Null: devices of that type are not patched.
+    desktop_policy_id      uuid null,
+    server_policy_id       uuid null,
+    -- A slot holds a policy of its kind.
+    endpoint_kind          text not null generated always as ('endpoint') stored,
+    desktop_kind           text not null generated always as ('desktop_updates') stored,
+    server_kind            text not null generated always as ('server_updates') stored,
+    -- Applies to every site that has none of its own.
+    is_default             boolean not null default false,
+    -- The one every instance has.
+    is_built_in            boolean not null default false,
+    created_at             timestamptz not null default now(),
+    updated_at             timestamptz not null default now(),
+    archived_at            timestamptz null,
+    check (archived_at is null or not (is_default or is_built_in)),
+    foreign key (endpoint_policy_id, endpoint_kind) references rmm_policies (id, kind),
+    foreign key (desktop_policy_id, desktop_kind) references rmm_policies (id, kind),
+    foreign key (server_policy_id, server_kind) references rmm_policies (id, kind)
 );
 
-create index rmm_policy_assignments_policy_id_idx on rmm_policy_assignments (policy_id);
-create unique index rmm_policy_assignments_company_key on rmm_policy_assignments (company_id);
-create unique index rmm_policy_assignments_site_key on rmm_policy_assignments (site_id);
-create unique index rmm_policy_assignments_device_key on rmm_policy_assignments (device_id);
+create unique index rmm_packages_short_id_key on rmm_packages (short_id);
+create unique index rmm_packages_name_key on rmm_packages (lower(name)) where archived_at is null;
+create unique index rmm_packages_default_key on rmm_packages (is_default) where is_default;
 
-create trigger rmm_policy_assignments_set_updated_at before update on rmm_policy_assignments
+create trigger rmm_packages_set_updated_at before update on rmm_packages
     for each row execute function set_updated_at();
 
--- The policy that applies to each device: the nearest.
+insert into rmm_packages (id, name, description, endpoint_policy_id, is_default, is_built_in)
+values ('019b6500-0000-7000-8000-000000000010', 'Default',
+        'Applies to every site that has no other package.',
+        '019b6500-0000-7000-8000-000000000000', true, true);
+
+-- The sites with a package of their own.
+create table rmm_site_packages (
+    site_id    uuid primary key references company_sites (id) on delete cascade,
+    package_id uuid not null references rmm_packages (id),
+    created_at timestamptz not null default now()
+);
+
+create index rmm_site_packages_package_id_idx on rmm_site_packages (package_id);
+
+-- The package and policies that apply to each device: those of its site.
 create view rmm_device_policies as
 select d.id as device_id,
-       coalesce(own.policy_id, of_site.policy_id, of_company.policy_id, usual.id) as policy_id,
-       case when own.policy_id is not null then 'device'
-            when of_site.policy_id is not null then 'site'
-            when of_company.policy_id is not null then 'company'
-            else 'default' end as source
+       k.id as package_id,
+       own.package_id is null as package_is_default,
+       coalesce(k.endpoint_policy_id, usual.id) as policy_id,
+       case d.device_type when 'server' then k.server_policy_id
+                          else k.desktop_policy_id end as update_policy_id
 from rmm_devices d
-left join rmm_policy_assignments own on own.device_id = d.id
-left join rmm_policy_assignments of_site on of_site.site_id = d.site_id
-left join rmm_policy_assignments of_company on of_company.company_id = d.company_id
-left join rmm_policies usual on usual.is_default;
+left join rmm_site_packages own on own.site_id = d.site_id
+join rmm_packages k on case when own.package_id is null then k.is_default
+                            else k.id = own.package_id end
+join rmm_policies usual on usual.is_default;
 
 alter table rmm_devices
     -- The versions of the policy its agents say they run.

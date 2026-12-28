@@ -10,9 +10,13 @@ import { unwrap } from "../api/unwrap";
 
 export type PolicyView = Schemas["PolicyView"];
 export type SavePolicy = Schemas["SavePolicy"];
+export type PolicyKind = PolicyView["kind"];
+export type EndpointPolicy = Extract<PolicyView, { kind: "endpoint" }>;
+export type UpdatePolicy = Exclude<PolicyView, { kind: "endpoint" }>;
+export type UpdateSettings = Schemas["UpdateSettings"];
+export type UpdateSchedule = Schemas["UpdateSchedule"];
+export type UpdateRule = Schemas["UpdateRule"];
 export type CheckView = Schemas["CheckView"];
-export type PolicySource = Schemas["PolicySourceView"];
-export type InheritedPolicy = Schemas["InheritedPolicyView"];
 
 export const policiesQueryOptions = queryOptions({
   queryKey: queryKeys.policies,
@@ -31,43 +35,20 @@ export const policyQueryOptions = (shortId: string) =>
       ),
   });
 
-/** Where a policy is assigned. */
-export const assignmentsQueryOptions = (id: string) =>
-  queryOptions({
-    queryKey: [...queryKeys.policyAssignments, id],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/rmm/policies/{id}/assignments", {
-          params: { path: { id } },
-        }),
-      ).items,
-  });
-
-/** The policy of a company and of each of its sites. */
-export const companyPoliciesQueryOptions = (company: string) =>
-  queryOptions({
-    queryKey: [...queryKeys.companyPolicies, company],
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/rmm/companies/{id}/policies", {
-          params: { path: { id: company } },
-        }),
-      ),
-  });
-
-/** After any change: policies, their use, and the policy each device shows. */
-function useReload() {
+/** After any change: policies, the packages that name them, and what each device shows. */
+export function useReloadPolicies() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.policies }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.packages }),
       queryClient.invalidateQueries({ queryKey: queryKeys.devices }),
     ]);
 }
 
 /** Creates a policy, or saves the one with `id`. */
 export function useSavePolicy() {
-  const onSuccess = useReload();
+  const onSuccess = useReloadPolicies();
   return useMutation({
     mutationFn: async ({ id, body }: { id?: string; body: SavePolicy }): Promise<PolicyView> =>
       unwrap(
@@ -101,7 +82,7 @@ export function useDeletePolicy() {
 }
 
 export function useSetDefaultPolicy() {
-  const onSuccess = useReload();
+  const onSuccess = useReloadPolicies();
   return useMutation({
     mutationFn: async (id: string) => {
       const { error, response } = await api.POST("/api/v1/rmm/policies/{id}/default", {
@@ -111,44 +92,4 @@ export function useSetDefaultPolicy() {
     },
     onSuccess,
   });
-}
-
-export type AssignTarget =
-  { kind: "company" | "site" | "device"; id: string } | { kind: "devices"; ids: string[] };
-
-/** Gives something a policy of its own, or with null lets it inherit. */
-export function useAssignPolicy() {
-  const onSuccess = useReload();
-  return useMutation({
-    mutationFn: async ({ target, policy }: { target: AssignTarget; policy: string | null }) => {
-      const { error, response } = await assign(target, policy);
-      if (!response.ok) throw new ApiProblem(response.status, error);
-    },
-    onSuccess,
-  });
-}
-
-function assign(target: AssignTarget, policy: string | null) {
-  const body = { policy_id: policy };
-  switch (target.kind) {
-    case "devices":
-      return api.POST("/api/v1/rmm/devices/policy", {
-        body: { ...body, device_ids: target.ids },
-      });
-    case "company":
-      return api.PUT("/api/v1/rmm/companies/{id}/policy", {
-        params: { path: { id: target.id } },
-        body,
-      });
-    case "site":
-      return api.PUT("/api/v1/rmm/sites/{id}/policy", {
-        params: { path: { id: target.id } },
-        body,
-      });
-    case "device":
-      return api.PUT("/api/v1/rmm/devices/{id}/policy", {
-        params: { path: { id: target.id } },
-        body,
-      });
-  }
 }

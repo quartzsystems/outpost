@@ -154,6 +154,10 @@ id_type!(
     PolicyId
 );
 id_type!(
+    /// Identifies a package of policies.
+    PackageId
+);
+id_type!(
     /// Identifies a check of a policy.
     CheckId
 );

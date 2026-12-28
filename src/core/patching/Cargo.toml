@@ -1,0 +1,26 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "patching"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[features]
+# Schemas for the server's OpenAPI document; agents have no use for them.
+openapi = ["dep:utoipa"]
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+utoipa = { version = "6.0.0", optional = true }
+
+[dev-dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+serde_json = "1.0.157"

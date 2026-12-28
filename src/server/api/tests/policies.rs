@@ -12,10 +12,10 @@ mod common;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::bed::{Bed, company, site};
+use common::bed::{Bed, company, package, site};
 use serde_json::{Value, json};
 use signing::Role;
-use sim::{Connection, Device, Machine};
+use sim::Connection;
 use sqlx::PgPool;
 use wire::server_message::Body;
 
@@ -27,7 +27,7 @@ fn policy(name: &str) -> Value {
         "description": "",
         "monitoring": { "email": true, "checks": [] },
         "remote_access": true,
-        "patching": false, "scripts": true, "terminal": true,
+        "kind": "endpoint", "scripts": true, "terminal": true,
     })
 }
 
@@ -36,6 +36,11 @@ fn cpu(id: &str, percent: u32) -> Value {
         "id": id, "name": "Busy", "severity": "warning", "enabled": true,
         "kind": "cpu", "percent": percent, "minutes": 10,
     })
+}
+
+fn updates(name: &str, kind: &str) -> Value {
+    let settings = patching::Settings::new(kind == "server_updates");
+    json!({ "name": name, "description": "", "kind": kind, "updates": settings })
 }
 
 const CHECK: &str = "0190a0a0-0000-7000-8000-000000000001";
@@ -51,12 +56,6 @@ impl Bed {
     async fn new_policy(&self, body: Value) -> String {
         let created = self.ok(Method::POST, "/policies", Some(body)).await;
         created["id"].as_str().unwrap().to_owned()
-    }
-
-    async fn assign(&self, target: &str, policy: Option<&str>) {
-        let uri = format!("/{target}/policy");
-        self.ok(Method::PUT, &uri, Some(json!({ "policy_id": policy })))
-            .await;
     }
 
     async fn code(&self, method: Method, uri: &str, body: Option<Value>) -> (u16, Value) {
@@ -77,7 +76,7 @@ async fn the_default_policy_is_there_and_stays(pool: PgPool) {
     assert_eq!(default["is_default"], true);
     assert_eq!(default["is_built_in"], true);
     assert_eq!(default["remote_access"], true);
-    assert_eq!(default["patching"], false);
+    assert_eq!(default["kind"], "endpoint");
     let checks = default["monitoring"]["checks"].as_array().unwrap();
     let kinds: Vec<_> = checks
         .iter()
@@ -144,7 +143,7 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
         "name",
         "monitoring",
         "remote_access",
-        "patching",
+        "kind",
         "scripts",
         "terminal",
     ] {
@@ -154,7 +153,7 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
     // Saving what is there changes nothing, not even the version.
     let same = bed.ok(Method::PUT, &uri, Some(body.clone())).await;
     assert_eq!(same["version"], saved["version"]);
-    body["patching"] = json!(true);
+    body["scripts"] = json!(false);
     let changed = bed.ok(Method::PUT, &uri, Some(body.clone())).await;
     assert_ne!(changed["version"], saved["version"]);
 
@@ -178,18 +177,15 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
     }
 
     // One in use stays, and says where it is used.
-    let target = format!("sites/{}", bed.company.site);
-    bed.assign(&target, Some(&id)).await;
+    let holder = bed.package("Holder", [Some(&id), None, None]).await;
     let (status, problem) = bed.code(Method::DELETE, &uri, None).await;
     assert_eq!((status, &problem["code"]), (409, &json!("policy_in_use")));
     let detail = problem["detail"].as_str().unwrap();
-    assert!(
-        detail.contains("0 companies, 1 site and 0 devices"),
-        "{detail}"
-    );
-    bed.assign(&target, None).await;
-    // Again changes nothing and is not noted.
-    bed.assign(&target, None).await;
+    assert!(detail.contains("Holder"), "{detail}");
+    let shown = bed.ok(Method::GET, &uri, None).await;
+    assert_eq!(shown["packages"][0]["name"], "Holder");
+    bed.ok(Method::DELETE, &format!("/packages/{holder}"), None)
+        .await;
     bed.ok(Method::DELETE, &uri, None).await;
     assert_eq!(bed.code(Method::GET, &uri, None).await.0, 404);
     // Its name is free again.
@@ -206,8 +202,6 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
         [
             "policy.create",
             "policy.update",
-            "policy.assign",
-            "policy.assign",
             "policy.delete",
             "policy.create"
         ]
@@ -215,178 +209,265 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn the_nearest_policy_applies_and_reaches_the_agents(pool: PgPool) {
+async fn update_policies_are_of_two_kinds_and_keep_theirs(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let id = bed.new_policy(updates("Both", "desktop_updates")).await;
+    // The same name again, for another kind.
+    bed.new_policy(updates("Both", "server_updates")).await;
+    let uri = format!("/policies/{id}");
+    let saved = bed.ok(Method::GET, &uri, None).await;
+    assert_eq!(saved["kind"], "desktop_updates");
+    assert_eq!(saved["updates"]["automation"], false);
+    assert_eq!(
+        saved["updates"]["rules"][7]["classification"],
+        "feature_updates"
+    );
+
+    let mut on = updates("Both", "desktop_updates");
+    on["updates"]["automation"] = json!(true);
+    let changed = bed.ok(Method::PUT, &uri, Some(on.clone())).await;
+    assert_eq!(changed["updates"]["automation"], true);
+    assert_ne!(changed["version"], saved["version"]);
+
+    let (status, _) = bed
+        .code(Method::PUT, &uri, Some(updates("Both", "server_updates")))
+        .await;
+    assert_eq!(status, 422);
+    let default = format!("{uri}/default");
+    assert_eq!(bed.code(Method::POST, &default, None).await.0, 422);
+    let mut wrong = on.clone();
+    wrong["updates"]["install"]["to"] = wrong["updates"]["install"]["from"].clone();
+    assert_eq!(bed.code(Method::PUT, &uri, Some(wrong)).await.0, 422);
+    let mut wrong = on.clone();
+    wrong["updates"]["rules"].as_array_mut().unwrap().pop();
+    assert_eq!(bed.code(Method::PUT, &uri, Some(wrong)).await.0, 422);
+    let mut wrong = on;
+    wrong["scripts"] = json!(true);
+    let (status, _) = bed.code(Method::PUT, &uri, Some(wrong)).await;
+    assert!((400..500).contains(&status), "{status}");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_sites_package_applies_and_reaches_the_agents(pool: PgPool) {
     let bed = Bed::new(pool).await;
     let device = bed.device(1).await;
-    let dev = format!("devices/{}", device.id);
+    let site_id = bed.company.site.clone();
     let mut rmm = device.connect(Role::Rmm).await.unwrap();
     let mut remote = device.connect(Role::Remote).await.unwrap();
     // The Offline check is the server's own.
     assert_eq!(rmm.policy.checks.len(), 4);
     assert!(remote.policy.remote_access);
+    let view = bed.view(&device.id).await;
+    assert_eq!(view["policy"]["package"]["name"], "Default");
+    assert_eq!(view["policy"]["package_is_default"], true);
+    assert_eq!(view["policy"]["updates"], Value::Null);
 
-    let mut ids = Vec::new();
-    for name in ["Of company", "Of site", "Of device"] {
-        ids.push(bed.new_policy(policy(name)).await);
-    }
-    let targets = [
-        (format!("companies/{}", bed.company.id), "company"),
-        (format!("sites/{}", bed.company.site), "site"),
-        (dev.clone(), "device"),
+    let first = bed.new_policy(policy("First")).await;
+    let second = bed.new_policy(policy("Second")).await;
+    let desktops = bed.new_policy(updates("D", "desktop_updates")).await;
+    let servers = bed.new_policy(updates("S", "server_updates")).await;
+    let full = [
+        Some(first.as_str()),
+        Some(desktops.as_str()),
+        Some(servers.as_str()),
     ];
-    for (id, (target, source)) in ids.iter().zip(&targets) {
-        bed.assign(target, Some(id)).await;
-        let sent = next_policy(&mut rmm).await;
-        assert_eq!(sent.id, *id);
-        assert_eq!(next_policy(&mut remote).await.version, sent.version);
+    let office = bed.package("Office", full).await;
+    bed.assign(&[&site_id], Some(&office)).await;
+    let sent = next_policy(&mut rmm).await;
+    assert_eq!(sent.id, first);
+    assert_eq!(next_policy(&mut remote).await.version, sent.version);
 
-        // The device page shows it, and what the agents say they run.
-        rmm.send(wire::PolicyApplied {
-            version: sent.version,
-            remote_access: false,
+    // The device page shows it, and what the agents say they run.
+    let applied = |remote_access| wire::PolicyApplied {
+        version: sent.version,
+        remote_access,
+    };
+    rmm.send(applied(false)).await.unwrap();
+    remote.send(applied(true)).await.unwrap();
+    let view = bed
+        .until(&device.id, "running it", |v| {
+            v["policy"]["rmm_version"] == json!(sent.version)
+                && v["policy"]["remote_version"] == json!(sent.version)
         })
-        .await
-        .unwrap();
-        remote
-            .send(wire::PolicyApplied {
-                version: sent.version,
-                remote_access: true,
-            })
-            .await
-            .unwrap();
-        let view = bed
-            .until(&device.id, "running it", |v| {
-                v["policy"]["rmm_version"] == json!(sent.version)
-                    && v["policy"]["remote_version"] == json!(sent.version)
-            })
-            .await;
-        assert_eq!(view["policy"]["id"], id.as_str());
-        assert_eq!(view["policy"]["source"], *source);
-        assert_eq!(view["policy"]["version"], json!(sent.version));
-        assert_eq!(view["policy"]["remote_access"], true);
-    }
-
-    let of_company = format!("/companies/{}/policies", bed.company.id);
-    let shown = bed.ok(Method::GET, &of_company, None).await;
-    assert_eq!(shown["company"]["name"], "Of company");
-    assert_eq!(shown["company"]["source"], "company");
-    assert_eq!(shown["sites"][0]["policy"]["name"], "Of site");
-    assert_eq!(shown["sites"][0]["policy"]["source"], "site");
-    let list = bed
-        .ok(
-            Method::GET,
-            &format!("/policies/{}/assignments", ids[2]),
-            None,
-        )
         .await;
-    assert_eq!(list["items"][0]["target"], "device");
-    assert_eq!(list["items"][0]["name"], "sim-00001");
+    assert_eq!(view["policy"]["id"], first.as_str());
+    assert_eq!(view["policy"]["version"], json!(sent.version));
+    assert_eq!(view["policy"]["remote_access"], true);
+    assert_eq!(view["policy"]["package"]["id"], office.as_str());
+    assert_eq!(view["policy"]["package_is_default"], false);
+    let expected = match view["device_type"].as_str().unwrap() {
+        "server" => "S",
+        _ => "D",
+    };
+    assert_eq!(view["policy"]["updates"]["name"], expected);
 
-    // An edit reaches it too; one of a policy further away does not.
-    let mut edited = policy("Of company");
-    edited["patching"] = json!(true);
-    bed.ok(Method::PUT, &format!("/policies/{}", ids[0]), Some(edited))
-        .await;
-    let mut edited = policy("Of device");
+    // An edit reaches it; one of a policy it does not have does not.
+    bed.ok(
+        Method::PUT,
+        &format!("/policies/{second}"),
+        Some(policy("Second one")),
+    )
+    .await;
+    let mut edited = policy("First");
     edited["monitoring"]["checks"] = json!([cpu(CHECK, 80)]);
     edited["remote_access"] = json!(false);
-    bed.ok(Method::PUT, &format!("/policies/{}", ids[2]), Some(edited))
+    bed.ok(Method::PUT, &format!("/policies/{first}"), Some(edited))
         .await;
     let sent = next_policy(&mut rmm).await;
-    assert_eq!(sent.id, ids[2]);
+    assert_eq!(sent.id, first);
     assert_eq!(sent.checks[0].id, CHECK);
     assert!(!next_policy(&mut remote).await.remote_access);
 
-    // Cleared, it falls back in order.
-    for (target, id) in [
-        (&targets[2].0, Some(&ids[1])),
-        (&targets[1].0, Some(&ids[0])),
-        (&targets[0].0, None),
-    ] {
-        bed.assign(target, None).await;
-        let sent = next_policy(&mut rmm).await;
-        match id {
-            Some(id) => assert_eq!(sent.id, *id),
-            None => assert_eq!(sent.checks.len(), 4),
-        }
-    }
-    assert_eq!(bed.view(&device.id).await["policy"]["source"], "default");
-
-    // So does another default, and another site.
-    bed.ok(Method::POST, &format!("/policies/{}/default", ids[0]), None)
+    // So does another policy in the package, and an empty slot.
+    let office_uri = format!("/packages/{office}");
+    let of = |policy| Some(package("Office", [policy, None, None]));
+    bed.ok(Method::PUT, &office_uri, of(Some(&second))).await;
+    assert_eq!(next_policy(&mut rmm).await.id, second);
+    bed.ok(Method::PUT, &office_uri, of(None)).await;
+    assert_eq!(next_policy(&mut rmm).await.checks.len(), 4);
+    assert_eq!(bed.view(&device.id).await["policy"]["updates"], Value::Null);
+    // And another default policy, which is what the empty slot means.
+    bed.ok(Method::POST, &format!("/policies/{first}/default"), None)
         .await;
-    assert_eq!(next_policy(&mut rmm).await.id, ids[0]);
+    assert_eq!(next_policy(&mut rmm).await.id, first);
+
+    // The site back on the default package, and another default package.
+    bed.ok(Method::PUT, &office_uri, of(Some(&second))).await;
+    assert_eq!(next_policy(&mut rmm).await.id, second);
+    bed.assign(&[&site_id], None).await;
+    assert_eq!(next_policy(&mut rmm).await.checks.len(), 4);
+    bed.ok(Method::POST, &format!("{office_uri}/default"), None)
+        .await;
+    assert_eq!(next_policy(&mut rmm).await.id, second);
+
+    // Another site.
     let branch = site(&bed.app, &bed.admin, &bed.company.id, "Branch").await;
-    bed.assign(&format!("sites/{branch}"), Some(&ids[1])).await;
-    bed.ok(
-        Method::PATCH,
-        &format!("/{dev}"),
-        Some(json!({ "site_id": branch })),
-    )
-    .await;
-    assert_eq!(next_policy(&mut rmm).await.id, ids[1]);
+    let small = bed.package("Small", [Some(&first), None, None]).await;
+    bed.assign(&[&branch], Some(&small)).await;
+    let moved = Some(json!({ "site_id": branch }));
+    bed.ok(Method::PATCH, &format!("/devices/{}", device.id), moved)
+        .await;
+    assert_eq!(next_policy(&mut rmm).await.id, first);
 
     // One that was away gets it on connecting.
     rmm.close().await;
-    bed.assign(&dev, Some(&ids[2])).await;
+    bed.assign(&[&branch], Some(&office)).await;
     let rmm = device.connect(Role::Rmm).await.unwrap();
-    assert_eq!(rmm.policy.id, ids[2]);
+    assert_eq!(rmm.policy.id, second);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn many_devices_are_assigned_at_once_or_none(pool: PgPool) {
+async fn packages_are_created_edited_and_deleted_with_an_audit_row_each(pool: PgPool) {
     let bed = Bed::new(pool).await;
-    let (a, b) = (bed.device(1).await, bed.device(2).await);
-    let id = bed.new_policy(policy("Many")).await;
-    let body = |ids: &[&str]| Some(json!({ "device_ids": ids, "policy_id": id }));
-    bed.ok(Method::POST, "/devices/policy", body(&[&a.id, &b.id]))
-        .await;
-    for d in [&a, &b] {
-        assert_eq!(bed.view(&d.id).await["policy"]["source"], "device");
-    }
-    bed.ok(
-        Method::POST,
-        "/devices/policy",
-        Some(json!({ "device_ids": [a.id, b.id], "policy_id": null })),
-    )
-    .await;
-    assert_eq!(bed.view(&b.id).await["policy"]["source"], "default");
+    let list = bed.ok(Method::GET, "/packages", None).await;
+    let default = list["items"][0].clone();
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(default["name"], "Default");
+    assert_eq!(default["endpoint_policy"]["name"], "Default");
+    assert_eq!(default["desktop_policy"], Value::Null);
+    assert_eq!(default["sites"], 1);
+    let default = format!("/packages/{}", default["short_id"]);
+    let (status, problem) = bed.code(Method::DELETE, &default, None).await;
+    assert_eq!(
+        (status, &problem["code"]),
+        (409, &json!("package_built_in"))
+    );
 
-    bed.ok(Method::POST, &format!("/devices/{}/archive", b.id), None)
+    let servers = bed.new_policy(updates("S", "server_updates")).await;
+    // A slot takes its kind only.
+    let wrong = Some(package("P", [None, Some(&servers), None]));
+    assert_eq!(bed.code(Method::POST, "/packages", wrong).await.0, 422);
+    let id = bed.package("P", [None, None, Some(&servers)]).await;
+    let taken = Some(package("p", [None; 3]));
+    let (status, problem) = bed.code(Method::POST, "/packages", taken).await;
+    assert_eq!((status, &problem["code"]), (409, &json!("name_taken")));
+    let uri = format!("/packages/{id}");
+    // Saving what is there is no change.
+    let same = Some(package("P", [None, None, Some(&servers)]));
+    bed.ok(Method::PUT, &uri, same).await;
+    let saved = bed
+        .ok(Method::PUT, &uri, Some(package("Q", [None; 3])))
         .await;
-    let refused = body(&[&a.id, &b.id]);
+    assert_eq!(saved["server_policy"], Value::Null);
+
+    let branch = site(&bed.app, &bed.admin, &bed.company.id, "Branch").await;
+    let both = [bed.company.site.as_str(), branch.as_str()];
+    bed.assign(&both, Some(&id)).await;
+    bed.assign(&both, Some(&id)).await;
+    assert_eq!(bed.ok(Method::GET, &uri, None).await["sites"], 2);
+    let (status, problem) = bed.code(Method::DELETE, &uri, None).await;
+    assert_eq!((status, &problem["code"]), (409, &json!("package_in_use")));
+    let detail = problem["detail"].as_str().unwrap();
+    assert!(detail.contains("Branch (Acme)"), "{detail}");
+    bed.assign(&[&branch], None).await;
+    let of = format!("/site-packages?company_id={}", bed.company.id);
+    let sites = bed.ok(Method::GET, &of, None).await;
+    let shown: Vec<_> = sites["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["package"]["name"].as_str().unwrap(),
+                s["is_default"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(shown, [("Q", false), ("Default", true)]);
+
+    // All or none.
+    for (sites, package, expected) in [
+        (vec![branch.as_str(), CHECK], Some(id.as_str()), 404),
+        (vec![branch.as_str()], Some(CHECK), 422),
+        (vec![], None, 422),
+    ] {
+        let body = Some(json!({ "site_ids": sites, "package_id": package }));
+        let (status, _) = bed.code(Method::PUT, "/site-packages", body).await;
+        assert_eq!(status, expected);
+    }
+    assert_eq!(bed.ok(Method::GET, &uri, None).await["sites"], 1);
+
+    bed.ok(Method::POST, &format!("{uri}/default"), None).await;
+    let (status, problem) = bed.code(Method::DELETE, &uri, None).await;
     assert_eq!(
-        bed.code(Method::POST, "/devices/policy", refused).await.0,
-        409
+        (status, &problem["code"]),
+        (409, &json!("package_is_default"))
     );
-    let refused = body(&[&a.id, CHECK]);
+    bed.ok(Method::POST, &format!("{default}/default"), None)
+        .await;
+    bed.assign(&[&bed.company.site], None).await;
+    bed.ok(Method::DELETE, &uri, None).await;
+    assert_eq!(bed.code(Method::GET, &uri, None).await.0, 404);
+
+    let noted: Vec<String> = bed
+        .actions()
+        .await
+        .into_iter()
+        .filter_map(|a| a.strip_prefix("package.").map(str::to_owned))
+        .collect();
     assert_eq!(
-        bed.code(Method::POST, "/devices/policy", refused).await.0,
-        404
+        noted,
+        [
+            "create",
+            "update",
+            "assign",
+            "assign",
+            "assign",
+            "set_default",
+            "set_default",
+            "assign",
+            "delete"
+        ]
     );
-    assert_eq!(
-        bed.code(Method::POST, "/devices/policy", body(&[])).await.0,
-        422
-    );
-    assert_eq!(bed.view(&a.id).await["policy"]["source"], "default");
-    let none = Some(json!({ "policy_id": CHECK }));
-    let uri = format!("/devices/{}/policy", a.id);
-    assert_eq!(bed.code(Method::PUT, &uri, none).await.0, 422);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
 async fn policies_need_policies_manage_and_stay_within_companies(pool: PgPool) {
     let bed = Bed::new(pool).await;
     let globex = company(&bed.app, &bed.admin, "Globex").await;
-    let (_, token) = bed.token_with(&globex, json!({})).await;
-    let mine = bed.device(1).await;
-    let theirs = Device::enroll(&bed.server, &token, &Machine::number(2))
-        .await
-        .unwrap();
     let id = bed.new_policy(policy("Shared")).await;
-    bed.assign(&format!("companies/{}", bed.company.id), Some(&id))
-        .await;
-    bed.assign(&format!("companies/{}", globex.id), Some(&id))
+    let shared = bed.package("Shared", [Some(&id), None, None]).await;
+    bed.assign(&[&bed.company.site, &globex.site], Some(&shared))
         .await;
 
     let only = [bed.company.id.as_str()];
@@ -397,72 +478,65 @@ async fn policies_need_policies_manage_and_stay_within_companies(pool: PgPool) {
         .limited("manager@example.com", model::Role::Manager, &only)
         .await;
 
-    // Both see the policies, and their use in what they can access.
+    // Both see policies and packages, and their use in what they can access.
     let one = format!("/api/v1/rmm/policies/{id}");
+    let pack = format!("/api/v1/rmm/packages/{shared}");
     for s in [&reader, &manager] {
-        let (status, seen) = bed.app.get_as(&one, s).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(seen["usage"]["companies"], 1);
-        let (_, list) = bed.app.get_as(&format!("{one}/assignments"), s).await;
+        assert_eq!(bed.app.get_as(&one, s).await.0, StatusCode::OK);
+        assert_eq!(bed.app.get_as(&pack, s).await.1["sites"], 1);
+        let uri = "/api/v1/rmm/site-packages";
+        let (_, list) = bed.app.get_as(uri, s).await;
         assert_eq!(list["items"].as_array().unwrap().len(), 1);
-        assert_eq!(list["items"][0]["name"], "Acme");
-        let uri = format!("/api/v1/rmm/companies/{}/policies", globex.id);
-        assert_eq!(bed.app.get_as(&uri, s).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(list["items"][0]["company_name"], "Acme");
+        let uri = format!("{uri}?company_id={}", globex.id);
+        let (_, list) = bed.app.get_as(&uri, s).await;
+        assert_eq!(list["items"], json!([]));
     }
 
-    // A policy is the whole instance's: a manager of one company assigns it
-    // there and does not change it.
+    // They are the whole instance's: a manager of one company assigns a
+    // package there and does not change it.
     let all = bed
         .app
         .create_user("all@example.com", common::bed::PW, model::Role::Manager)
         .await;
     assert!(all.all_companies);
     let all = bed.app.login("all@example.com", common::bed::PW).await;
+    let post = |uri: &str, body| (Method::POST, uri.to_owned(), body);
     let requests = [
-        (
-            Method::POST,
-            "/api/v1/rmm/policies".to_owned(),
-            Some(policy("New")),
-        ),
+        post("/api/v1/rmm/policies", Some(policy("New"))),
         (Method::PUT, one.clone(), Some(policy("Renamed"))),
-        (Method::POST, format!("{one}/default"), None),
+        post(&format!("{one}/default"), None),
+        post("/api/v1/rmm/packages", Some(package("New", [None; 3]))),
+        (
+            Method::PUT,
+            pack.clone(),
+            Some(package("Renamed", [None; 3])),
+        ),
+        post(&format!("{pack}/default"), None),
     ];
     for (method, uri, body) in &requests {
-        for (s, status) in [
-            (&reader, StatusCode::FORBIDDEN),
-            (&manager, StatusCode::FORBIDDEN),
-        ] {
+        for s in [&reader, &manager] {
             let res = bed.app.send(method.clone(), uri, body.clone(), s).await;
-            assert_eq!(res.status, status, "{uri}");
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{uri}");
         }
         let res = bed.app.send(method.clone(), uri, body.clone(), &all).await;
         assert!(res.status.is_success(), "{uri}: {}", res.json());
     }
-    let res = bed.app.send(Method::DELETE, &one, None, &manager).await;
-    assert_eq!(res.status, StatusCode::FORBIDDEN);
-
-    let body = Some(json!({ "policy_id": id }));
-    let of = |company: &str, site: &str, device: &str| {
-        [
-            format!("/api/v1/rmm/companies/{company}/policy"),
-            format!("/api/v1/rmm/sites/{site}/policy"),
-            format!("/api/v1/rmm/devices/{device}/policy"),
-        ]
-    };
-    for uri in of(&bed.company.id, &bed.company.site, &mine.id) {
-        for (s, status) in [
-            (&reader, StatusCode::FORBIDDEN),
-            (&manager, StatusCode::NO_CONTENT),
-        ] {
-            let res = bed.app.send(Method::PUT, &uri, body.clone(), s).await;
-            assert_eq!(res.status, status, "{uri}");
-        }
+    for uri in [&one, &pack] {
+        let res = bed.app.send(Method::DELETE, uri, None, &manager).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
     }
-    for uri in of(&globex.id, &globex.site, &theirs.id) {
-        for s in [&reader, &manager] {
-            let res = bed.app.send(Method::PUT, &uri, body.clone(), s).await;
-            assert_eq!(res.status, StatusCode::NOT_FOUND, "{uri}");
-        }
+
+    for (site, s, status) in [
+        (&bed.company.site, &reader, StatusCode::FORBIDDEN),
+        (&bed.company.site, &manager, StatusCode::NO_CONTENT),
+        (&globex.site, &reader, StatusCode::NOT_FOUND),
+        (&globex.site, &manager, StatusCode::NOT_FOUND),
+    ] {
+        let body = Some(json!({ "site_ids": [site], "package_id": null }));
+        let uri = "/api/v1/rmm/site-packages";
+        let res = bed.app.send(Method::PUT, uri, body, s).await;
+        assert_eq!(res.status, status);
     }
 }
 

@@ -67,6 +67,8 @@ logos or their UI assets anywhere in code, docs or UI.
 src/core/model       domain types, ids, validation (no I/O)
 src/core/task        the Script Editor's document, its checks and its interpreter, for
                      the server and the agents
+src/core/patching    what an update policy says, when it is due and how an update stands, for
+                     the server and the agents
 src/core/release     VERSION and build id, read at build time
 src/security/authn   argon2id, session and CSRF tokens, TOTP, recovery codes
 src/security/authz   authorize(actor, action, resource)

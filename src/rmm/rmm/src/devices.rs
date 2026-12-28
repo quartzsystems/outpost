@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{
     Rmm,
-    policies::{PolicySourceView, SeverityView},
+    policies::{NamedView, SeverityView},
 };
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -95,15 +95,21 @@ pub struct DeviceAgents {
     pub remote: AgentState,
 }
 
-/// The policy that applies to a device, and what its agents say of it.
+/// The package and policies that apply to a device, and what its agents say of
+/// them. The id, name and version are of the Endpoint policy.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DevicePolicyView {
     pub id: Uuid,
     pub short_id: i64,
     pub name: String,
     pub version: i64,
-    /// Assigned to the device itself, or inherited.
-    pub source: PolicySourceView,
+    /// The update policy for its type; null when its package has none.
+    #[schema(required = true)]
+    pub updates: Option<NamedView>,
+    /// The package of its site.
+    pub package: NamedView,
+    /// The site has none of its own: this is the default.
+    pub package_is_default: bool,
     /// The version `outpost-agent` runs; null until it has said.
     #[schema(required = true)]
     pub rmm_version: Option<i64>,
@@ -208,11 +214,13 @@ impl DeviceView {
             last_ip: d.last_ip,
             clock_offset: d.clock_offset,
             policy: DevicePolicyView {
-                id: d.policy.id.as_uuid(),
-                short_id: d.policy.short_id,
-                name: d.policy.name,
+                id: d.policy.policy.id.as_uuid(),
+                short_id: d.policy.policy.short_id,
+                name: d.policy.policy.name,
                 version: d.policy.version,
-                source: d.policy.source.into(),
+                updates: d.policy.updates.map(Into::into),
+                package: d.policy.package.into(),
+                package_is_default: d.policy.package_is_default,
                 rmm_version: d.policy.rmm_version,
                 remote_version: d.policy.remote_version,
                 remote_access: d.policy.remote_access,

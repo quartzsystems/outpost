@@ -23,13 +23,14 @@ export const sitesQueryOptions = (company: string) =>
     },
   });
 
-/** After a change: the company's sites, home and activity, and the devices that name one. */
+/** After a change: the company's sites, home and activity, the devices that name one, and their packages. */
 function useRefresh() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.companies }),
       queryClient.invalidateQueries({ queryKey: queryKeys.devices }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.packages }),
     ]);
 }
 

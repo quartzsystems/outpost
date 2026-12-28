@@ -181,7 +181,7 @@ message Policy {
   // Those the agent runs: neither switched-off ones nor the server's own.
   repeated Check checks = 3;
   bool remote_access = 4;
-  bool patching = 5;
+  reserved 5;
   // Whether the device runs tasks, and opens terminals.
   bool scripts = 6;
   bool terminal = 7;

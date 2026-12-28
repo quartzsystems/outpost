@@ -7,7 +7,8 @@
 use std::net::IpAddr;
 
 use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePolicy, PolicyId, SiteId,
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePolicy, Named, PackageId,
+    PolicyId, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -28,13 +29,18 @@ macro_rules! devices {
                       d.remote_access, p.id as policy_id, p.short_id as policy_short_id,
                       p.name as policy_name, p.version as policy_version,
                       (p.settings ->> 'terminal')::boolean as "terminal!",
-                      e.source as "policy_source!", n.open as "open_alerts!",
+                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,
+                      e.package_is_default as "package_is_default!", w.id as "update_policy_id?",
+                      w.short_id as "update_policy_short_id?", w.name as "update_policy_name?",
+                      n.open as "open_alerts!",
                       n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at
                from rmm_devices d
                join companies c on c.id = d.company_id
                join company_sites s on s.id = d.site_id
                join rmm_device_policies e on e.device_id = d.id
                join rmm_policies p on p.id = e.policy_id
+               join rmm_packages g on g.id = e.package_id
+               left join rmm_policies w on w.id = e.update_policy_id
                cross join lateral (select count(*) as open, min(a.severity) as worst
                                    from rmm_alerts a
                                    where a.device_id = d.id and a.closed_at is null) n "# + $rest
@@ -77,11 +83,27 @@ macro_rules! devices {
                 last_ip: r.last_ip,
                 clock_offset: r.clock_offset,
                 policy: DevicePolicy {
-                    id: PolicyId::from_uuid(r.policy_id),
-                    short_id: r.policy_short_id,
-                    name: r.policy_name,
+                    policy: Named {
+                        id: PolicyId::from_uuid(r.policy_id),
+                        short_id: r.policy_short_id,
+                        name: r.policy_name,
+                    },
                     version: r.policy_version,
-                    source: stored(&r.policy_source)?,
+                    updates: r
+                        .update_policy_id
+                        .zip(r.update_policy_short_id)
+                        .zip(r.update_policy_name)
+                        .map(|((id, short_id), name)| Named {
+                            id: PolicyId::from_uuid(id),
+                            short_id,
+                            name,
+                        }),
+                    package: Named {
+                        id: PackageId::from_uuid(r.package_id),
+                        short_id: r.package_short_id,
+                        name: r.package_name,
+                    },
+                    package_is_default: r.package_is_default,
                     rmm_version: r.rmm_policy_version,
                     remote_version: r.remote_policy_version,
                     remote_access: r.remote_access,

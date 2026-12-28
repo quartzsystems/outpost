@@ -26,6 +26,7 @@ pub mod maintenance;
 pub mod metrics;
 pub mod mfa;
 pub mod migrate;
+pub mod packages;
 pub mod password_resets;
 pub mod policies;
 pub mod roles;

@@ -405,7 +405,7 @@ async fn it_ends_when_the_policy_or_the_user_changes(pool: PgPool) {
         "description",
         "monitoring",
         "remote_access",
-        "patching",
+        "kind",
         "scripts",
     ] {
         body[field] = policy[field].clone();

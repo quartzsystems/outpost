@@ -211,7 +211,7 @@ impl Agents {
         let (of, policies) = db::policies::effective(&mut conn, &connected).await?;
         let messages: HashMap<_, _> = policies
             .iter()
-            .map(|p| (p.id, crate::policies::to_wire(p)))
+            .filter_map(|p| Some((p.id, crate::policies::to_wire(p)?)))
             .collect();
         for (device, policy) in of {
             if let Some(message) = messages.get(&policy) {
@@ -516,8 +516,8 @@ impl Agents {
         let mut conn = self.0.pool.acquire().await.map_err(db::Error::from)?;
         let (_, policies) = db::policies::effective(&mut conn, &[device]).await?;
         drop(conn);
-        if let Some(policy) = policies.first() {
-            send(socket, crate::policies::to_wire(policy)).await?;
+        if let Some(policy) = policies.first().and_then(crate::policies::to_wire) {
+            send(socket, policy).await?;
         }
         Ok(open)
     }

@@ -12,6 +12,7 @@ import {
   IconHistory,
   IconLayoutDashboard,
   IconListCheck,
+  IconPackages,
   IconRefresh,
   IconRobot,
   IconSettings,
@@ -51,6 +52,7 @@ export function MainSidebar() {
         {page("Devices", "/devices", IconDeviceDesktop)}
         {page("Groups", "/groups", IconStack2)}
         {page("Policies", "/policies", IconShieldCheck)}
+        {page("Packages", "/packages", IconPackages)}
       </SidebarDropdown>
       {page("Alerts", "/alerts", IconBell)}
       <SidebarDropdown id="main.automations" label="Automations" icon={IconRobot}>

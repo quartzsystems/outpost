@@ -13,6 +13,7 @@ import {
   Modal,
   Select,
   Stack,
+  Tabs,
   Text,
   Textarea,
   TextInput,
@@ -21,13 +22,20 @@ import {
 import { useForm } from "@mantine/form";
 import { IconAlertCircle, IconPlus } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import type { Schemas } from "../api/client";
 import { DataTable, type Column } from "../components/DataTable";
 import { usePageTitle } from "../components/usePageTitle";
-import { policiesQueryOptions, useSavePolicy, type PolicyView } from "./queries";
+import {
+  policiesQueryOptions,
+  useSavePolicy,
+  type PolicyKind,
+  type PolicyView,
+} from "./queries";
+import { newUpdateSettings } from "./updateWords";
 import { useCanEditPolicies } from "./useCanEditPolicies";
-import { newId } from "./words";
+import { newId, POLICY_KINDS } from "./words";
 
 const COLUMNS: Column<PolicyView>[] = [
   {
@@ -65,21 +73,30 @@ const COLUMNS: Column<PolicyView>[] = [
       </Text>
     ),
   },
-  ...(["companies", "sites", "devices"] as const).map((key): Column<PolicyView> => ({
-    key,
-    header: { companies: "Companies", sites: "Sites", devices: "Devices" }[key],
-    width: "8rem",
-    sortValue: (p) => p.usage[key],
-    render: (p) => p.usage[key],
-  })),
+  {
+    key: "packages",
+    header: "Packages",
+    sortValue: (p) => p.packages.length,
+    render: (p) => (
+      <Text size="sm" truncate>
+        {p.packages.map((k) => k.name).join(", ")}
+      </Text>
+    ),
+  },
 ];
 
-/** Every policy, and how much uses each. */
+const route = getRouteApi("/_app/policies/");
+
+/** Every policy, by kind, and the packages that hold each. */
 export function PoliciesPage() {
   usePageTitle("Policies");
   const canEdit = useCanEditPolicies();
   const policies = useQuery(policiesQueryOptions);
+  const { kind = "endpoint" } = route.useSearch();
+  const navigate = route.useNavigate();
   const [creating, setCreating] = useState(false);
+  const ofKind = (policies.data ?? []).filter((p) => p.kind === kind);
+  const shown = POLICY_KINDS.find((k) => k.value === kind);
   return (
     <Stack gap="md">
       <Group justify="space-between">
@@ -92,13 +109,29 @@ export function PoliciesPage() {
               setCreating(true);
             }}
           >
-            New Policy
+            Add
           </Button>
         )}
       </Group>
+      <Tabs
+        value={kind}
+        onChange={(next) => {
+          const found = POLICY_KINDS.find((k) => k.value === next)?.value;
+          void navigate({
+            search: found === undefined || found === "endpoint" ? {} : { kind: found },
+          });
+        }}
+      >
+        <Tabs.List>
+          {POLICY_KINDS.map((k) => (
+            <Tabs.Tab key={k.value} value={k.value}>
+              {k.label}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+      </Tabs>
       <Text size="sm" c="dimmed">
-        What Outpost checks on a device and which features it has. A device has one policy, the
-        nearest: its own, else its site&rsquo;s, else its company&rsquo;s, else the default.
+        {shown?.about} A package holds one policy of each kind and is assigned to sites.
       </Text>
       {policies.isPending && (
         <Center py="xl">
@@ -110,12 +143,15 @@ export function PoliciesPage() {
           The policies could not be loaded. {policies.error.message}
         </Alert>
       )}
-      {policies.data !== undefined && (
+      {policies.data !== undefined && ofKind.length === 0 && (
+        <Text size="sm">There are no {shown?.label} policies yet.</Text>
+      )}
+      {ofKind.length > 0 && (
         <DataTable
           id="policies"
-          label="Policies"
+          label={`${shown?.label ?? ""} Policies`}
           columns={COLUMNS}
-          rows={policies.data}
+          rows={ofKind}
           rowKey={(p) => p.id}
           defaultSort={{ key: "name", direction: "asc" }}
         />
@@ -125,17 +161,41 @@ export function PoliciesPage() {
         onClose={() => {
           setCreating(false);
         }}
-        title="New Policy"
+        title={`Add ${shown?.label ?? ""} Policy`}
         centered
       >
-        {creating && <NewPolicy policies={policies.data ?? []} />}
+        {creating && <NewPolicy kind={kind} policies={ofKind} />}
       </Modal>
     </Stack>
   );
 }
 
-/** A new policy begins as a copy of another. */
-function NewPolicy({ policies }: { policies: PolicyView[] }) {
+/** What a new policy says: a copy of another, or what is usual for its kind. */
+function startWith(kind: PolicyKind, from: PolicyView | undefined): Schemas["PolicyContentView"] {
+  if (kind !== "endpoint") {
+    const updates =
+      from !== undefined && from.kind !== "endpoint"
+        ? from.updates
+        : newUpdateSettings(kind === "server_updates");
+    return { kind, updates };
+  }
+  const copy = from?.kind === "endpoint" ? from : undefined;
+  return {
+    kind,
+    monitoring: {
+      email: copy?.monitoring.email ?? true,
+      checks: (copy?.monitoring.checks ?? []).map((c) => ({ ...c, id: newId() })),
+    },
+    remote_access: copy?.remote_access ?? true,
+    scripts: copy?.scripts ?? true,
+    terminal: copy?.terminal ?? true,
+  };
+}
+
+const USUAL = "usual";
+
+/** A new policy begins as a copy of another, or an update policy with the usual settings. */
+function NewPolicy({ kind, policies }: { kind: PolicyKind; policies: PolicyView[] }) {
   const create = useSavePolicy();
   const navigate = useNavigate();
   const form = useForm({
@@ -143,7 +203,7 @@ function NewPolicy({ policies }: { policies: PolicyView[] }) {
     initialValues: {
       name: "",
       description: "",
-      copy: policies.find((p) => p.is_default)?.id ?? "",
+      copy: policies.find((p) => p.is_default)?.id ?? USUAL,
     },
     validate: { name: (v) => (v.trim() === "" ? "Enter a name." : null) },
   });
@@ -154,17 +214,7 @@ function NewPolicy({ policies }: { policies: PolicyView[] }) {
         body: {
           name: name.trim(),
           description: description.trim(),
-          monitoring: {
-            email: from?.monitoring.email ?? true,
-            checks: (from?.monitoring.checks ?? []).map((c) => ({
-              ...c,
-              id: newId(),
-            })),
-          },
-          remote_access: from?.remote_access ?? true,
-          patching: from?.patching ?? false,
-          scripts: from?.scripts ?? true,
-          terminal: from?.terminal ?? true,
+          ...startWith(kind, from),
         },
       },
       {
@@ -200,8 +250,11 @@ function NewPolicy({ policies }: { policies: PolicyView[] }) {
           {...form.getInputProps("description")}
         />
         <Select
-          label="Start With a Copy Of"
-          data={policies.map((p) => ({ value: p.id, label: p.name }))}
+          label="Start With"
+          data={[
+            ...(kind === "endpoint" ? [] : [{ value: USUAL, label: "The usual settings" }]),
+            ...policies.map((p) => ({ value: p.id, label: p.name })),
+          ]}
           allowDeselect={false}
           key={form.key("copy")}
           {...form.getInputProps("copy")}

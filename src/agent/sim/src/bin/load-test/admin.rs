@@ -98,7 +98,7 @@ impl Admin {
             "description": usual["description"],
             "monitoring": monitoring,
             "remote_access": usual["remote_access"],
-            "patching": usual["patching"],
+            "kind": usual["kind"],
             "scripts": usual["scripts"],
             "terminal": usual["terminal"],
         });
