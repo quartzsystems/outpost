@@ -1,0 +1,17 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! `outpost-agent`: the agent behind monitoring and management. It tells the
+//! server what the device is and who uses it.
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    agent::Agent {
+        service: service::AGENT,
+        role: signing::Role::Rmm,
+        facts: Some(facts::look),
+    }
+    .main()
+}

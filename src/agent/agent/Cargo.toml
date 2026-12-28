@@ -1,0 +1,27 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "agent"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+link = { path = "../link" }
+release = { path = "../../core/release" }
+service = { path = "../../platform/service" }
+signing = { path = "../../security/signing" }
+tokio = { version = "1.55.1", features = ["rt", "macros", "process", "io-util", "time", "sync"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std"] }
+update = { path = "../update" }
+wire = { path = "../../protocol/wire" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

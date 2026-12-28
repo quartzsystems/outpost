@@ -1,0 +1,90 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What both agents' processes are made of.
+//!
+//! The service manager starts an agent's program, which then is a supervisor:
+//! it starts the same program again as a **worker**, which does everything
+//! else. The supervisor only keeps a worker running, tries out new versions
+//! and goes back to the old one if they do not connect
+//! ([`supervisor`]). A worker asks for an update by saying so on its standard
+//! output, and ends when its standard input does ([`worker`]).
+
+mod log;
+mod supervisor;
+mod worker;
+
+use std::process::ExitCode;
+
+use service::{Places, Service};
+use signing::Role;
+
+/// What makes an agent this one and not the other.
+#[derive(Clone, Copy)]
+pub struct Agent {
+    pub service: Service,
+    pub role: Role,
+    /// Looks up what it reports about the device, if it does: when it
+    /// connects, and once a minute after that.
+    pub facts: Option<fn() -> wire::Facts>,
+}
+
+/// Exits with this to be started again, as the new version.
+const RESTART: u8 = 3;
+
+impl Agent {
+    /// The agent's `main`.
+    pub fn main(self) -> ExitCode {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            [] => match self.supervise() {
+                Ok(code) => ExitCode::from(code),
+                Err(e) => {
+                    eprintln!("{}: {e}", self.service.program);
+                    ExitCode::FAILURE
+                }
+            },
+            ["worker"] => {
+                log::to_stderr();
+                match worker::run(self, &Places::standard()) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => {
+                        tracing::error!(error = %e, "the agent cannot run");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            ["--version"] => {
+                println!("{} {}", self.service.program, release::LONG_VERSION);
+                ExitCode::SUCCESS
+            }
+            _ => {
+                eprintln!(
+                    "{} runs as a service; outpost-setup installs it.\n\
+                     Its only option is --version.",
+                    self.service.program
+                );
+                ExitCode::from(2)
+            }
+        }
+    }
+
+    fn supervise(self) -> Result<u8, service::Error> {
+        let places = Places::standard();
+        let program = std::env::current_exe()?;
+        self.service.run(move |stop| async move {
+            let log = log::Log::open(&places, self.service.program);
+            log.receive_ours();
+            tracing::info!(version = release::LONG_VERSION, "starting");
+            let supervisor = supervisor::Supervisor {
+                program,
+                arguments: vec!["worker".into()],
+                memory: worker::memory(&places, self.service.program),
+                log,
+                limits: supervisor::Limits::default(),
+            };
+            supervisor.run(stop).await
+        })
+    }
+}

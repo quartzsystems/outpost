@@ -1,0 +1,51 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[Unit]
+Description=Outpost remote desktop agent
+Documentation=https://github.com/quartzsystems/outpost
+After=network-online.target
+Wants=network-online.target
+# Never give up on it.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/opt/outpost-agent/outpost-remote-agent
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+
+StateDirectory=outpost-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/outpost-agent
+# Its own updates, and the address of a server that moved.
+ReadWritePaths=/opt/outpost-agent /etc/outpost-agent
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+# Not ProtectHostname: it would hide a change of the host name.
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
