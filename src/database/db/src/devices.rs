@@ -1,0 +1,557 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Managed devices.
+
+use std::net::IpAddr;
+
+use model::{
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, OffsetDateTime, SiteId,
+};
+use sqlx::{PgConnection, PgExecutor};
+use uuid::Uuid;
+
+use crate::{Error, companies::patterns};
+
+/// Builds a [`Device`] from a query record with its columns.
+macro_rules! to_device {
+    ($r:expr) => {
+        Device {
+            id: DeviceId::from_uuid($r.id),
+            short_id: $r.short_id,
+            company_id: CompanyId::from_uuid($r.company_id),
+            company_short_id: $r.company_short_id,
+            company_name: $r.company_name,
+            site_id: SiteId::from_uuid($r.site_id),
+            site_name: $r.site_name,
+            friendly_name: $r.friendly_name,
+            facts: DeviceFacts {
+                host_name: $r.name,
+                os_family: stored(&$r.os_family)?,
+                os_name: $r.os_name,
+                os_version: $r.os_version,
+                arch: $r.arch,
+                device_type: stored(&$r.device_type)?,
+                is_virtual: $r.is_virtual,
+                last_user: $r.last_user,
+                last_restart: $r.last_restart_at,
+            },
+            rmm: AgentSeen {
+                version: $r.rmm_version,
+                first_seen_at: $r.rmm_first_seen_at,
+                last_seen_at: $r.rmm_last_seen_at,
+            },
+            remote: AgentSeen {
+                version: $r.remote_version,
+                first_seen_at: $r.remote_first_seen_at,
+                last_seen_at: $r.remote_last_seen_at,
+            },
+            last_ip: $r.last_ip,
+            created_at: $r.created_at,
+            updated_at: $r.updated_at,
+            archived_at: $r.archived_at,
+        }
+    };
+}
+
+fn stored<T: std::str::FromStr<Err = model::ValidationError>>(text: &str) -> Result<T, Error> {
+    text.parse()
+        .map_err(|e: model::ValidationError| Error::Corrupt(e.to_string()))
+}
+
+pub async fn get<'e>(ex: impl PgExecutor<'e>, id: DeviceId) -> Result<Device, Error> {
+    let r = sqlx::query!(
+        r#"select d.id, d.short_id, d.company_id, c.short_id as company_short_id,
+                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,
+                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,
+                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,
+                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,
+                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,
+                  d.archived_at
+           from rmm_devices d
+           join companies c on c.id = d.company_id
+           join company_sites s on s.id = d.site_id
+           where d.id = $1"#,
+        id.as_uuid(),
+    )
+    .fetch_optional(ex)
+    .await?
+    .ok_or(Error::NotFound)?;
+    Ok(to_device!(r))
+}
+
+/// [`get`], locking the device's row until the transaction ends.
+pub async fn get_for_update(conn: &mut PgConnection, id: DeviceId) -> Result<Device, Error> {
+    sqlx::query!(
+        "select id from rmm_devices where id = $1 for update",
+        id.as_uuid()
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::NotFound)?;
+    get(conn, id).await
+}
+
+/// The id of the device with this short id.
+pub async fn id_for_short_id<'e>(
+    ex: impl PgExecutor<'e>,
+    short_id: i64,
+) -> Result<DeviceId, Error> {
+    sqlx::query_scalar!("select id from rmm_devices where short_id = $1", short_id)
+        .fetch_optional(ex)
+        .await?
+        .map(DeviceId::from_uuid)
+        .ok_or(Error::NotFound)
+}
+
+/// The column a list is sorted by. Ties go by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    #[default]
+    Name,
+    FriendlyName,
+    DeviceType,
+    Company,
+    Site,
+    LastUser,
+    LastRestart,
+    Os,
+}
+
+impl Sort {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::FriendlyName => "friendly_name",
+            Self::DeviceType => "device_type",
+            Self::Company => "company",
+            Self::Site => "site",
+            Self::LastUser => "last_user",
+            Self::LastRestart => "last_restart",
+            Self::Os => "os",
+        }
+    }
+}
+
+/// A page of devices that are not archived.
+#[derive(Debug, Clone)]
+pub struct ListQuery<'a> {
+    /// Only devices of these companies; `None` for every company.
+    pub only: Option<&'a [CompanyId]>,
+    /// Only devices of this company.
+    pub company: Option<CompanyId>,
+    /// Words that must each appear in the name or friendly name.
+    pub search: &'a str,
+    pub sort: Sort,
+    pub descending: bool,
+    pub offset: i64,
+    pub limit: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ListPage {
+    pub devices: Vec<Device>,
+    /// How many match the search.
+    pub matching: i64,
+    /// How many there are without it.
+    pub total: i64,
+}
+
+pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage, Error> {
+    let only: Option<Vec<Uuid>> = q.only.map(|o| o.iter().map(|id| id.as_uuid()).collect());
+    let company = q.company.map(|c| c.as_uuid());
+    let words = patterns(q.search);
+    let rows = sqlx::query!(
+        r#"select d.id, d.short_id, d.company_id, c.short_id as company_short_id,
+                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,
+                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,
+                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,
+                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,
+                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,
+                  d.archived_at
+           from rmm_devices d
+           join companies c on c.id = d.company_id
+           join company_sites s on s.id = d.site_id
+           cross join lateral (select case $4::text
+                   when 'name' then lower(d.name)
+                   when 'friendly_name' then lower(d.friendly_name)
+                   when 'device_type' then d.device_type || case when d.is_virtual then ' v' else '' end
+                   when 'company' then lower(c.name)
+                   when 'site' then lower(s.name)
+                   when 'last_user' then lower(d.last_user)
+                   when 'os' then lower(d.os_name || ' ' || d.os_version)
+               end as word,
+               case $4::text when 'last_restart' then d.last_restart_at end as moment) k
+           where d.archived_at is null
+             and ($1::uuid[] is null or d.company_id = any($1))
+             and ($2::uuid is null or d.company_id = $2)
+             and not exists (select 1 from unnest($3::text[]) w
+                             where not (d.name ilike w or d.friendly_name ilike w))
+           order by case when not $5 then k.word end asc nulls last,
+                    case when $5 then k.word end desc nulls last,
+                    case when not $5 then k.moment end asc nulls last,
+                    case when $5 then k.moment end desc nulls last,
+                    lower(d.name), d.id
+           offset $6 limit $7"#,
+        only.as_deref(),
+        company,
+        &words,
+        q.sort.as_str(),
+        q.descending,
+        q.offset,
+        q.limit,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let counts = sqlx::query!(
+        r#"select count(*) as "total!",
+                  count(*) filter (where not exists (
+                      select 1 from unnest($3::text[]) w
+                      where not (d.name ilike w or d.friendly_name ilike w))) as "matching!"
+           from rmm_devices d
+           where d.archived_at is null
+             and ($1::uuid[] is null or d.company_id = any($1))
+             and ($2::uuid is null or d.company_id = $2)"#,
+        only.as_deref(),
+        company,
+        &words,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(ListPage {
+        devices: rows
+            .into_iter()
+            .map(|r| Ok(to_device!(r)))
+            .collect::<Result<_, Error>>()?,
+        matching: counts.matching,
+        total: counts.total,
+    })
+}
+
+/// Changes the friendly name, which must already be checked.
+pub async fn set_friendly_name<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    name: &str,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "update rmm_devices set friendly_name = $2 where id = $1",
+        id.as_uuid(),
+        name
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// Moves the device to another site of its company. A site of another
+/// company, or an archived one, is `Invalid`.
+pub async fn set_site(
+    conn: &mut PgConnection,
+    id: DeviceId,
+    company: CompanyId,
+    site: SiteId,
+) -> Result<(), Error> {
+    // Locked, so that it cannot be deleted meanwhile.
+    sqlx::query!(
+        "select id from company_sites
+         where id = $1 and company_id = $2 and archived_at is null for share",
+        site.as_uuid(),
+        company.as_uuid(),
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::Invalid("unknown site"))?;
+    sqlx::query!(
+        "update rmm_devices set site_id = $2 where id = $1",
+        id.as_uuid(),
+        site.as_uuid()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Archives the device; an archived one is `Conflict`.
+pub async fn archive<'e>(ex: impl PgExecutor<'e>, id: DeviceId) -> Result<(), Error> {
+    let done = sqlx::query!(
+        "update rmm_devices set archived_at = now() where id = $1 and archived_at is null",
+        id.as_uuid()
+    )
+    .execute(ex)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(Error::Conflict("the device is already archived"));
+    }
+    Ok(())
+}
+
+// What the agents' connections need.
+
+/// What a handshake is checked against.
+#[derive(Debug, Clone)]
+pub struct Credentials {
+    pub company_id: CompanyId,
+    pub public_key: Vec<u8>,
+    /// The host name it last reached this instance by.
+    pub server_host: String,
+    pub archived: bool,
+}
+
+pub async fn credentials<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+) -> Result<Option<Credentials>, Error> {
+    Ok(sqlx::query!(
+        r#"select company_id, public_key, server_host, archived_at is not null as "archived!"
+           from rmm_devices where id = $1"#,
+        id.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?
+    .map(|r| Credentials {
+        company_id: CompanyId::from_uuid(r.company_id),
+        public_key: r.public_key,
+        server_host: r.server_host,
+        archived: r.archived,
+    }))
+}
+
+/// Notes that an agent completed its handshake.
+pub async fn connected<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    agent: AgentKind,
+    version: &str,
+    server_host: &str,
+    ip: Option<IpAddr>,
+) -> Result<(), Error> {
+    sqlx::query!(
+        r#"update rmm_devices set
+               server_host = $4,
+               last_ip = coalesce($5::text::inet, last_ip),
+               rmm_version = case when $2 then $3 else rmm_version end,
+               rmm_first_seen_at = case when $2 then coalesce(rmm_first_seen_at, now())
+                                   else rmm_first_seen_at end,
+               rmm_last_seen_at = case when $2 then now() else rmm_last_seen_at end,
+               remote_version = case when $2 then remote_version else $3 end,
+               remote_first_seen_at = case when $2 then remote_first_seen_at
+                                      else coalesce(remote_first_seen_at, now()) end,
+               remote_last_seen_at = case when $2 then remote_last_seen_at else now() end
+           where id = $1"#,
+        id.as_uuid(),
+        agent == AgentKind::Rmm,
+        version,
+        server_host,
+        ip.map(|ip| ip.to_string()),
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// Moves an agent's "last seen" to now, or to `ago` before now.
+pub async fn seen<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    agent: AgentKind,
+    ago: std::time::Duration,
+) -> Result<(), Error> {
+    sqlx::query!(
+        r#"update rmm_devices set
+               rmm_last_seen_at = case when $2 then now() - make_interval(secs => $3)
+                                  else rmm_last_seen_at end,
+               remote_last_seen_at = case when $2 then remote_last_seen_at
+                                     else now() - make_interval(secs => $3) end
+           where id = $1"#,
+        id.as_uuid(),
+        agent == AgentKind::Rmm,
+        ago.as_secs_f64(),
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// Stores what the agent reports; whether any of it was new.
+pub async fn set_facts<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    f: &DeviceFacts,
+) -> Result<bool, Error> {
+    let done = sqlx::query!(
+        r#"update rmm_devices set
+               name = $2, os_family = $3, os_name = $4, os_version = $5, arch = $6,
+               device_type = $7, is_virtual = $8, last_user = $9, last_restart_at = $10
+           where id = $1
+             and (name, os_family, os_name, os_version, arch, device_type, is_virtual,
+                  last_user, last_restart_at)
+                 is distinct from ($2, $3, $4, $5, $6, $7, $8, $9, $10)"#,
+        id.as_uuid(),
+        f.host_name,
+        f.os_family.as_str(),
+        f.os_name,
+        f.os_version,
+        f.arch,
+        f.device_type.as_str(),
+        f.is_virtual,
+        f.last_user,
+        f.last_restart,
+    )
+    .execute(ex)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// When an agent was last seen.
+pub async fn last_seen<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    agent: AgentKind,
+) -> Result<Option<OffsetDateTime>, Error> {
+    Ok(sqlx::query_scalar!(
+        "select case when $2 then rmm_last_seen_at else remote_last_seen_at end
+         from rmm_devices where id = $1",
+        id.as_uuid(),
+        agent == AgentKind::Rmm,
+    )
+    .fetch_optional(ex)
+    .await?
+    .flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::enrollment::tests::{enroll, facts, site};
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn lists_search_sort_and_count(pool: PgPool) {
+        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+        let (acme, hq) = site(conn, "Acme", "HQ").await;
+        let (globex, main) = site(conn, "Globex", "Main").await;
+        let a = enroll(conn, acme, hq, 1, &facts("alpha")).await;
+        let b = enroll(conn, acme, hq, 2, &facts("bravo")).await;
+        let c = enroll(conn, globex, main, 3, &facts("charlie")).await;
+        set_friendly_name(&mut *conn, a, "Zulu 100%").await.unwrap();
+
+        let all = ListQuery {
+            only: None,
+            company: None,
+            search: "",
+            sort: Sort::Name,
+            descending: false,
+            offset: 0,
+            limit: 50,
+        };
+        let ids = |p: &ListPage| p.devices.iter().map(|d| d.id).collect::<Vec<_>>();
+        let page = list(conn, &all).await.unwrap();
+        assert_eq!(ids(&page), [a, b, c]);
+        assert_eq!((page.total, page.matching), (3, 3));
+        for (sort, descending, expected) in [
+            (Sort::Name, true, [c, b, a]),
+            (Sort::FriendlyName, false, [b, c, a]),
+            (Sort::Company, true, [c, a, b]),
+            (Sort::LastRestart, false, [a, b, c]),
+        ] {
+            let q = ListQuery {
+                sort,
+                descending,
+                ..all.clone()
+            };
+            assert_eq!(ids(&list(conn, &q).await.unwrap()), expected, "{sort:?}");
+        }
+
+        let q = ListQuery {
+            search: "100% zu",
+            ..all.clone()
+        };
+        let page = list(conn, &q).await.unwrap();
+        assert_eq!((ids(&page), page.total, page.matching), (vec![a], 3, 1));
+
+        let only = [acme];
+        let q = ListQuery {
+            only: Some(&only),
+            ..all.clone()
+        };
+        assert_eq!(list(conn, &q).await.unwrap().total, 2);
+        let q = ListQuery {
+            company: Some(globex),
+            ..q
+        };
+        assert_eq!(list(conn, &q).await.unwrap().total, 0);
+
+        archive(&mut *conn, b).await.unwrap();
+        assert!(matches!(
+            archive(&mut *conn, b).await,
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(ids(&list(conn, &all).await.unwrap()), [a, c]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn agents_are_seen_separately_and_facts_change_the_name_only(pool: PgPool) {
+        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+        let (acme, hq) = site(conn, "Acme", "HQ").await;
+        let id = enroll(conn, acme, hq, 1, &facts("alpha")).await;
+        let ip = Some("203.0.113.5".parse().unwrap());
+        connected(&mut *conn, id, AgentKind::Rmm, "1.0.0", "a.example", ip)
+            .await
+            .unwrap();
+        let d = get(&mut *conn, id).await.unwrap();
+        assert_eq!(d.rmm.version.as_deref(), Some("1.0.0"));
+        assert!(d.rmm.first_seen_at.is_some());
+        assert_eq!(d.remote, AgentSeen::default());
+        assert_eq!(d.last_ip.as_deref(), Some("203.0.113.5"));
+        let before = d.updated_at;
+        seen(
+            &mut *conn,
+            id,
+            AgentKind::Remote,
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+        let d = get(&mut *conn, id).await.unwrap();
+        assert!(d.remote.last_seen_at.unwrap() < d.rmm.last_seen_at.unwrap());
+        assert_eq!(d.updated_at, before, "being seen is no edit");
+
+        assert!(!set_facts(&mut *conn, id, &facts("alpha")).await.unwrap());
+        assert!(set_facts(&mut *conn, id, &facts("renamed")).await.unwrap());
+        let d = get(&mut *conn, id).await.unwrap();
+        assert_eq!(d.facts.host_name, "renamed");
+        assert_eq!(d.friendly_name, "alpha");
+        assert_eq!(id_for_short_id(&mut *conn, d.short_id).await.unwrap(), id);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_device_moves_only_within_its_company(pool: PgPool) {
+        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+        let (acme, hq) = site(conn, "Acme", "HQ").await;
+        let (_, other) = site(conn, "Globex", "Main").await;
+        let id = enroll(conn, acme, hq, 1, &facts("alpha")).await;
+        assert!(matches!(
+            set_site(conn, id, acme, other).await,
+            Err(Error::Invalid(_))
+        ));
+        let branch = crate::enrollment::tests::second_site(conn, acme, "Branch").await;
+        set_site(conn, id, acme, branch).await.unwrap();
+        assert_eq!(get(&mut *conn, id).await.unwrap().site_name, "Branch");
+        // A site with devices stays.
+        assert!(matches!(
+            crate::sites::archive(conn, acme, branch).await,
+            Err(Error::Conflict(_))
+        ));
+        set_site(conn, id, acme, hq).await.unwrap();
+        crate::sites::archive(conn, acme, branch).await.unwrap();
+        assert!(matches!(
+            set_site(conn, id, acme, branch).await,
+            Err(Error::Invalid(_))
+        ));
+    }
+}

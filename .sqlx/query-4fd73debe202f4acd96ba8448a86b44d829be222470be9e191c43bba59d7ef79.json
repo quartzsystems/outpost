@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update company_sites set archived_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4fd73debe202f4acd96ba8448a86b44d829be222470be9e191c43bba59d7ef79"
+}

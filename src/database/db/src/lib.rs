@@ -12,6 +12,8 @@
 pub mod audit;
 pub mod avatars;
 pub mod companies;
+pub mod devices;
+pub mod enrollment;
 mod error;
 pub mod groups;
 pub mod home;
@@ -24,6 +26,7 @@ pub mod roles;
 pub mod rotation;
 pub mod sessions;
 pub mod settings;
+pub mod sites;
 pub mod users;
 
 use std::time::Duration;

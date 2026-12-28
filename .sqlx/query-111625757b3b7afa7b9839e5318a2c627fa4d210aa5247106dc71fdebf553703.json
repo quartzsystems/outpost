@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices\n                 set public_key = $2, server_host = $3, enrollment_token_id = $4\n                 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "111625757b3b7afa7b9839e5318a2c627fa4d210aa5247106dc71fdebf553703"
+}

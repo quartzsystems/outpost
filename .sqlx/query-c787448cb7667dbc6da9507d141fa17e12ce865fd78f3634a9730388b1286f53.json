@@ -1,0 +1,341 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,\n                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,\n                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,\n                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,\n                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,\n                  d.archived_at\n           from rmm_devices d\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           cross join lateral (select case $4::text\n                   when 'name' then lower(d.name)\n                   when 'friendly_name' then lower(d.friendly_name)\n                   when 'device_type' then d.device_type || case when d.is_virtual then ' v' else '' end\n                   when 'company' then lower(c.name)\n                   when 'site' then lower(s.name)\n                   when 'last_user' then lower(d.last_user)\n                   when 'os' then lower(d.os_name || ' ' || d.os_version)\n               end as word,\n               case $4::text when 'last_restart' then d.last_restart_at end as moment) k\n           where d.archived_at is null\n             and ($1::uuid[] is null or d.company_id = any($1))\n             and ($2::uuid is null or d.company_id = $2)\n             and not exists (select 1 from unnest($3::text[]) w\n                             where not (d.name ilike w or d.friendly_name ilike w))\n           order by case when not $5 then k.word end asc nulls last,\n                    case when $5 then k.word end desc nulls last,\n                    case when not $5 then k.moment end asc nulls last,\n                    case when $5 then k.moment end desc nulls last,\n                    lower(d.name), d.id\n           offset $6 limit $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "company_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "site_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "friendly_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "os_family",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_family"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "os_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "os_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_version"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "arch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "arch"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "device_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "device_type"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "is_virtual",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "is_virtual"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "last_user",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "last_user"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "last_restart_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "last_restart_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "rmm_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_version"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "rmm_first_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_first_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "rmm_last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "remote_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_version"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "remote_first_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_first_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "remote_last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "last_ip",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "c787448cb7667dbc6da9507d141fa17e12ce865fd78f3634a9730388b1286f53"
+}

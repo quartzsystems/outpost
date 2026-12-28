@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update company_sites\n           set name = $2, address_1 = $3, address_2 = $4, city = $5, region = $6,\n               postal_code = $7, country = $8\n           where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70673a4c619446b9682921dce075987cf0724f67fdd27f91971b162a41e7b973"
+}

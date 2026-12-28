@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_devices\n                     (id, company_id, site_id, name, friendly_name, machine_id_hash, public_key,\n                      server_host, os_family, os_name, os_version, arch, device_type, is_virtual,\n                      last_user, last_restart_at, enrollment_token_id)\n                   values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,\n                           $16, $17)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa940615cd1a544ded449b5ae28e63cac368e81dffd85a4b10d65c48b5f60741"
+}

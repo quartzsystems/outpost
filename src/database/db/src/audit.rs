@@ -153,10 +153,14 @@ pub async fn search<'e>(
                                                 tu.email)
                       when 'group' then g.name
                       when 'role' then r.name
+                      when 'site' then st.name
+                      when 'device' then d.friendly_name
+                      when 'enrollment_token' then et.name
                   end as resource_name,
                   case a.resource_type
                       when 'company' then ro.short_id
                       when 'user' then tu.short_id
+                      when 'device' then d.short_id
                   end as resource_short_id,
                   count(*) over () as "total!"
            from audit_log a
@@ -167,6 +171,10 @@ pub async fn search<'e>(
            left join users tu on a.resource_type = 'user' and tu.id = a.resource_id
            left join groups g on a.resource_type = 'group' and g.id = a.resource_id
            left join roles r on a.resource_type = 'role' and r.id = a.resource_id
+           left join company_sites st on a.resource_type = 'site' and st.id = a.resource_id
+           left join rmm_devices d on a.resource_type = 'device' and d.id = a.resource_id
+           left join rmm_enrollment_tokens et
+                  on a.resource_type = 'enrollment_token' and et.id = a.resource_id
            where ($1::uuid is null or a.actor_id = $1)
              and ($2::uuid is null or a.company_id = $2)
              and ($3::text is null or split_part(a.action, '.', 1) = $3)

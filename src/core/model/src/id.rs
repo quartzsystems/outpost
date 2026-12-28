@@ -117,3 +117,11 @@ id_type!(
     /// Identifies one of a company's sites.
     SiteId
 );
+id_type!(
+    /// Identifies a managed device.
+    DeviceId
+);
+id_type!(
+    /// Identifies an enrollment token (not the token itself).
+    EnrollmentTokenId
+);

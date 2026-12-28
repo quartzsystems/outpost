@@ -87,6 +87,19 @@ pub enum Action {
     CompanyLabelManage,
     /// Add a company to, or take it from, one's own favorites.
     CompanyFavorite,
+    /// List the devices of the companies one can access.
+    DeviceList,
+    /// See a device of the company.
+    DeviceRead,
+    /// Change a device's friendly name, or move it to another site.
+    DeviceUpdate,
+    /// Archive a device: its agents are refused from then on.
+    DeviceArchive,
+    /// List the enrollment tokens of the companies one can access.
+    EnrollmentTokenList,
+    /// Create an enrollment token for a site of the company.
+    EnrollmentTokenCreate,
+    EnrollmentTokenRevoke,
     /// See one's own second-factor status.
     MfaRead,
     /// Set up, confirm or turn off one's own second factor, or get new
@@ -181,6 +194,14 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (CompanyLabelCreate, Resource::Instance) => actor.can(P::CompaniesCreate),
         (CompanyLabelManage, Resource::Instance) => actor.can(P::SettingsManage),
         (CompanyFavorite, Resource::Company(company)) => actor.in_company(company),
+        // Everyone sees the devices of their companies.
+        (DeviceList, Resource::Instance) => true,
+        (DeviceRead, Resource::Company(company)) => actor.in_company(company),
+        (EnrollmentTokenList, Resource::Instance) => actor.can(P::DevicesManage),
+        (
+            DeviceUpdate | DeviceArchive | EnrollmentTokenCreate | EnrollmentTokenRevoke,
+            Resource::Company(company),
+        ) => actor.can(P::DevicesManage) && actor.in_company(company),
         (MfaRead | MfaManage, Resource::User(user)) => user == actor.user_id,
         (UserMfaReset, Resource::User(_)) => actor.can(P::UsersManage),
         (PasswordChangeOwn, Resource::User(user)) => user == actor.user_id,
@@ -307,6 +328,50 @@ mod tests {
             Action::CompanyLabelManage,
             Resource::Instance
         ));
+    }
+
+    #[test]
+    fn devices_are_seen_by_all_and_managed_with_the_permission() {
+        let acme = CompanyId::new();
+        let other = CompanyId::new();
+        let only_acme = CompanyAccess::Only([acme].into());
+        let manage = [
+            Action::DeviceUpdate,
+            Action::DeviceArchive,
+            Action::EnrollmentTokenCreate,
+            Action::EnrollmentTokenRevoke,
+        ];
+
+        let t = access(Role::Technician, only_acme.clone());
+        let technician = actor(Role::Technician, &t);
+        let r = access(Role::ReadOnly, only_acme);
+        let reader = actor(Role::ReadOnly, &r);
+        for a in [&technician, &reader] {
+            assert!(ok(a, Action::DeviceList, Resource::Instance));
+            assert!(ok(a, Action::DeviceRead, Resource::Company(acme)));
+            assert!(!ok(a, Action::DeviceRead, Resource::Company(other)));
+        }
+        assert!(ok(
+            &technician,
+            Action::EnrollmentTokenList,
+            Resource::Instance
+        ));
+        assert!(!ok(
+            &reader,
+            Action::EnrollmentTokenList,
+            Resource::Instance
+        ));
+        for action in manage {
+            assert!(
+                ok(&technician, action, Resource::Company(acme)),
+                "{action:?}"
+            );
+            assert!(
+                !ok(&technician, action, Resource::Company(other)),
+                "{action:?}"
+            );
+            assert!(!ok(&reader, action, Resource::Company(acme)), "{action:?}");
+        }
     }
 
     #[test]

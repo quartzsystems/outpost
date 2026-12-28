@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_enrollment_tokens set revoked_at = now()\n         where id = $1 and revoked_at is null and (not $2 or uses = 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d39cb2013da77e1765e662fa2ed04d55768d4a94a552d972e7d80dd874875f50"
+}

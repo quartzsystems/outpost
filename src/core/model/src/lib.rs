@@ -7,6 +7,7 @@
 mod access;
 mod avatar;
 mod company;
+mod device;
 mod error;
 mod id;
 mod instance;
@@ -23,9 +24,14 @@ pub use company::{
     Address, AddressInput, Company, CompanyLabel, CompanyPatch, CompanyStatus, CompanyType,
     MAX_COMPANY_DESCRIPTION_CHARS, MAX_COMPANY_LABEL_CHARS, NewCompany, Site, company_label_name,
 };
+pub use device::{
+    AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DeviceType, EnrollmentToken,
+    MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken, OsFamily, friendly_name,
+};
 pub use error::ValidationError;
 pub use id::{
-    AuditId, CompanyId, CompanyStatusId, CompanyTypeId, GroupId, RoleId, SessionId, SiteId, UserId,
+    AuditId, CompanyId, CompanyStatusId, CompanyTypeId, DeviceId, EnrollmentTokenId, GroupId,
+    RoleId, SessionId, SiteId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,

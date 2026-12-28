@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices set\n               name = $2, os_family = $3, os_name = $4, os_version = $5, arch = $6,\n               device_type = $7, is_virtual = $8, last_user = $9, last_restart_at = $10\n           where id = $1\n             and (name, os_family, os_name, os_version, arch, device_type, is_virtual,\n                  last_user, last_restart_at)\n                 is distinct from ($2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f7e35249b887e8165498d70677519dca1a567040169e0a5d131a83840f28601f"
+}

@@ -205,7 +205,7 @@ pub struct ListPage {
 }
 
 /// `%word%` patterns for ILIKE, with the wildcards in the words escaped.
-fn patterns(search: &str) -> Vec<String> {
+pub(crate) fn patterns(search: &str) -> Vec<String> {
     search
         .split_whitespace()
         .map(|w| {

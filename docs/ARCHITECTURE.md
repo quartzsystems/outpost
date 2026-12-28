@@ -120,8 +120,9 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
   have no prefix.
 
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
-`0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log` and
-`0007_instance` (instance keys and settings).
+`0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
+`0007_instance` (instance keys and settings) and `0008_devices` (enrollment tokens and
+devices).
 
 ## Signing in
 
