@@ -59,6 +59,9 @@ src/core/release     VERSION and build id, read at build time
 src/security/authn   argon2id, session and CSRF tokens, TOTP, recovery codes
 src/security/authz   authorize(actor, action, resource)
 src/security/vault   envelope encryption (master key, seal/open)
+src/security/signing Ed25519: device keys, the handshake, signed agent manifests;
+                     bins agent-keygen and agent-manifest
+src/protocol/wire    Protobuf messages between agents and the server (proto/)
 src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
 src/server/http      what api, rmm and remote share: Problem errors, extractors,

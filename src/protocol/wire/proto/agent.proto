@@ -1,0 +1,110 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+// What an agent and the server say to each other over the WebSocket. Every
+// binary frame is one ServerMessage or one AgentMessage. Both sides ignore
+// bodies and fields they do not know, so either may be the newer one: add
+// fields and messages freely, and never reuse or renumber one.
+
+syntax = "proto3";
+
+package outpost.agent.v1;
+
+message ServerMessage {
+  oneof body {
+    Challenge challenge = 1;
+    Welcome welcome = 2;
+    Heartbeat heartbeat = 3;
+    ServerUrlChanged server_url_changed = 4;
+  }
+}
+
+message AgentMessage {
+  oneof body {
+    Hello hello = 1;
+    Heartbeat heartbeat = 2;
+    Facts facts = 3;
+    UpdateProblem update_problem = 4;
+  }
+}
+
+// First on every connection: what the agent has to sign.
+message Challenge {
+  // 32 random bytes.
+  bytes nonce = 1;
+}
+
+// The agent's answer: who it is, and the proof.
+message Hello {
+  string device_id = 1;
+  // The agent's own version, MAJOR.MINOR.PATCH.
+  string version = 2;
+  // The host name it connected to, as signed.
+  string host = 3;
+  // Ed25519 over the context, nonce, device id, role and host; see
+  // signing::Handshake.
+  bytes signature = 4;
+}
+
+// The handshake is complete.
+message Welcome {
+  // The agent version the server offers; empty when it offers none.
+  string agent_version = 1;
+  // An agent waits a random part of this many seconds before updating.
+  uint32 update_spread_seconds = 2;
+  // The address agents should use; empty when the server has none set.
+  string server_url = 3;
+}
+
+// Sent by either side after 10 seconds of saying nothing else.
+message Heartbeat {}
+
+// The instance's address was changed while the agent is connected.
+message ServerUrlChanged {
+  string server_url = 1;
+}
+
+// What outpost-agent knows about the device; sent whole when it connects and
+// whenever any of it changes.
+message Facts {
+  string host_name = 1;
+  OsFamily os_family = 2;
+  string os_name = 3;
+  string os_version = 4;
+  string arch = 5;
+  DeviceType device_type = 6;
+  bool is_virtual = 7;
+  // Empty when unknown.
+  string last_user = 8;
+  // When the system started, in seconds since 1970; 0 when unknown.
+  int64 last_restart = 9;
+}
+
+enum OsFamily {
+  OS_FAMILY_UNSPECIFIED = 0;
+  OS_FAMILY_WINDOWS = 1;
+  OS_FAMILY_MACOS = 2;
+  OS_FAMILY_LINUX = 3;
+}
+
+enum DeviceType {
+  DEVICE_TYPE_UNSPECIFIED = 0;
+  DEVICE_TYPE_DESKTOP = 1;
+  DEVICE_TYPE_SERVER = 2;
+}
+
+// An update that was not applied, or was undone.
+message UpdateProblem {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The new version did not come up; the old one runs again.
+    KIND_ROLLED_BACK = 1;
+    // The manifest or a binary did not verify, or was older; nothing changed.
+    KIND_REFUSED = 2;
+  }
+  Kind kind = 1;
+  // The version offered.
+  string version = 2;
+  string reason = 3;
+}

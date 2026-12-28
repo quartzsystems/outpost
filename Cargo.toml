@@ -10,6 +10,8 @@ members = [
     "src/security/authn",
     "src/security/authz",
     "src/security/vault",
+    "src/security/signing",
+    "src/protocol/wire",
     "src/database/db",
     "src/rmm/rmm",
     "src/remote/remote",
