@@ -6,9 +6,7 @@
 
 use std::net::IpAddr;
 
-use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, OffsetDateTime, SiteId,
-};
+use model::{AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, SiteId};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
@@ -318,16 +316,25 @@ pub async fn credentials<'e>(
     }))
 }
 
-/// Notes that an agent completed its handshake.
+/// An agent that completed its handshake.
+#[derive(Debug, Clone, Copy)]
+pub struct Connected<'a> {
+    pub agent: AgentKind,
+    pub version: &'a str,
+    /// The key it proved to hold, and the host name it signed.
+    pub public_key: &'a [u8],
+    pub server_host: &'a str,
+    pub ip: Option<IpAddr>,
+}
+
+/// Notes that an agent connected. False, and nothing is noted, if the device
+/// was archived or got another key since the handshake was checked.
 pub async fn connected<'e>(
     ex: impl PgExecutor<'e>,
     id: DeviceId,
-    agent: AgentKind,
-    version: &str,
-    server_host: &str,
-    ip: Option<IpAddr>,
-) -> Result<(), Error> {
-    sqlx::query!(
+    c: &Connected<'_>,
+) -> Result<bool, Error> {
+    let done = sqlx::query!(
         r#"update rmm_devices set
                server_host = $4,
                last_ip = coalesce($5::text::inet, last_ip),
@@ -339,16 +346,17 @@ pub async fn connected<'e>(
                remote_first_seen_at = case when $2 then remote_first_seen_at
                                       else coalesce(remote_first_seen_at, now()) end,
                remote_last_seen_at = case when $2 then remote_last_seen_at else now() end
-           where id = $1"#,
+           where id = $1 and archived_at is null and public_key = $6"#,
         id.as_uuid(),
-        agent == AgentKind::Rmm,
-        version,
-        server_host,
-        ip.map(|ip| ip.to_string()),
+        c.agent == AgentKind::Rmm,
+        c.version,
+        c.server_host,
+        c.ip.map(|ip| ip.to_string()),
+        c.public_key,
     )
     .execute(ex)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() > 0)
 }
 
 /// Moves an agent's "last seen" to now, or to `ago` before now.
@@ -402,23 +410,6 @@ pub async fn set_facts<'e>(
     .execute(ex)
     .await?;
     Ok(done.rows_affected() > 0)
-}
-
-/// When an agent was last seen.
-pub async fn last_seen<'e>(
-    ex: impl PgExecutor<'e>,
-    id: DeviceId,
-    agent: AgentKind,
-) -> Result<Option<OffsetDateTime>, Error> {
-    Ok(sqlx::query_scalar!(
-        "select case when $2 then rmm_last_seen_at else remote_last_seen_at end
-         from rmm_devices where id = $1",
-        id.as_uuid(),
-        agent == AgentKind::Rmm,
-    )
-    .fetch_optional(ex)
-    .await?
-    .flatten())
 }
 
 #[cfg(test)]
@@ -500,9 +491,19 @@ mod tests {
         let (acme, hq) = site(conn, "Acme", "HQ").await;
         let id = enroll(conn, acme, hq, 1, &facts("alpha")).await;
         let ip = Some("203.0.113.5".parse().unwrap());
-        connected(&mut *conn, id, AgentKind::Rmm, "1.0.0", "a.example", ip)
-            .await
-            .unwrap();
+        let c = Connected {
+            agent: AgentKind::Rmm,
+            version: "1.0.0",
+            public_key: &[1; 32],
+            server_host: "a.example",
+            ip,
+        };
+        assert!(connected(&mut *conn, id, &c).await.unwrap());
+        let other_key = Connected {
+            public_key: &[2; 32],
+            ..c
+        };
+        assert!(!connected(&mut *conn, id, &other_key).await.unwrap());
         let d = get(&mut *conn, id).await.unwrap();
         assert_eq!(d.rmm.version.as_deref(), Some("1.0.0"));
         assert!(d.rmm.first_seen_at.is_some());

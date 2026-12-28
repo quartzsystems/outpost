@@ -15,6 +15,7 @@ members = [
     "src/database/db",
     "src/rmm/rmm",
     "src/remote/remote",
+    "src/agent/sim",
     "src/server/http",
     "src/server/api",
     "src/server/outpost",

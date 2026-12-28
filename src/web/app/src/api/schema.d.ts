@@ -417,6 +417,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/companies/{id}/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a company's sites: the primary one first, then by name. */
+        get: operations["listSites"];
+        put?: never;
+        /** Add a site to a company. Its first becomes the primary one. */
+        post: operations["createSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a site's name and address. */
+        put: operations["updateSite"];
+        post?: never;
+        /**
+         * Delete a site and revoke its enrollment tokens. Refused with
+         *     `site_has_devices` while it has devices.
+         */
+        delete: operations["deleteSite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/company-statuses": {
         parameters: {
             query?: never;
@@ -825,6 +864,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote/agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The WebSocket `outpost-remote-agent` keeps open. Binary Protobuf messages,
+         *     as in `src/protocol/wire/proto/agent.proto`.
+         */
+        get: operations["connectRemoteAgent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/remote/status": {
         parameters: {
             query?: never;
@@ -834,6 +893,162 @@ export interface paths {
         };
         /** The state of the remote desktop component. */
         get: operations["remoteStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The WebSocket `outpost-agent` keeps open. Binary Protobuf messages, as in
+         *     `src/protocol/wire/proto/agent.proto`.
+         */
+        get: operations["connectAgent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List devices across every company you can access, a page at a time.
+         *     Archived ones are left out.
+         */
+        get: operations["listDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one device, by id or short id. */
+        get: operations["getDevice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change a device's friendly name, or move it to another site. */
+        patch: operations["updateDevice"];
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a device. Its agents are disconnected and refused from then on. */
+        post: operations["archiveDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enroll a device into the token's site. A machine the company already has
+         *     gets the new key and keeps everything else.
+         */
+        post: operations["enrollDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/enrollment-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the enrollment tokens you may manage, newest first. Revoked ones, and
+         *     ones that expired over a month ago, are left out.
+         */
+        get: operations["listEnrollmentTokens"];
+        put?: never;
+        /**
+         * Create an enrollment token for one site. Refused with `site_url_required`
+         *     until the instance has an https:// site URL: installers carry it.
+         */
+        post: operations["createEnrollmentToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/enrollment-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an enrollment token. Devices it enrolled stay. */
+        delete: operations["revokeEnrollmentToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changes to the devices you may see, as Server-Sent Events. Ends when the
+         *     session does.
+         */
+        get: operations["deviceEvents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1155,6 +1370,21 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /** @description One of a device's two agents. */
+        AgentState: {
+            /** Format: date-time */
+            first_seen_at: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            /** @description Connected and heard from within the last 30 seconds. */
+            online: boolean;
+            version: string | null;
+        };
+        /**
+         * @description `rmm` is `outpost-agent`, `remote` is `outpost-remote-agent`.
+         * @enum {string}
+         */
+        AgentView: "rmm" | "remote";
         /** @description The branding settings, as an administrator edits them. */
         BrandingSettingsView: {
             accent: string | null;
@@ -1289,6 +1519,26 @@ export interface components {
             /** Format: uuid */
             type_id?: string | null;
         };
+        CreateEnrollmentToken: {
+            /** Format: uuid */
+            company_id: string;
+            /**
+             * Format: int32
+             * @description 1 to 365 (default 7).
+             */
+            expires_in_days?: number | null;
+            /**
+             * Format: int32
+             * @description Omit for any number of uses.
+             */
+            max_uses?: number | null;
+            name?: string | null;
+            /**
+             * Format: uuid
+             * @description Devices enroll into this site.
+             */
+            site_id: string;
+        };
         CreateUser: {
             /**
              * @description Work in every company (default true). Only someone who does can
@@ -1323,6 +1573,15 @@ export interface components {
             /** @description Only administrators can make administrators. */
             role: components["schemas"]["RoleView"];
         };
+        /**
+         * @description A new enrollment token, with everything made from it. None of it can be
+         *     shown again.
+         */
+        CreatedEnrollmentToken: {
+            /** @description Windows, macOS, Linux. */
+            installers: components["schemas"]["Installer"][];
+            token: components["schemas"]["EnrollmentTokenView"];
+        };
         /** @description A custom role. */
         CustomRoleView: {
             /** Format: date-time */
@@ -1346,6 +1605,106 @@ export interface components {
              */
             user_count: number;
         };
+        DeviceAgents: {
+            /** @description `outpost-remote-agent`. */
+            remote: components["schemas"]["AgentState"];
+            /** @description `outpost-agent`: whether it is online is whether the device is. */
+            rmm: components["schemas"]["AgentState"];
+        };
+        /** @description The company a device belongs to. */
+        DeviceCompany: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
+        /** @description One page of devices. */
+        DevicePage: {
+            items: components["schemas"]["DeviceView"][];
+            /**
+             * Format: int64
+             * @description How many devices match the search.
+             */
+            matching: number;
+            /**
+             * Format: int64
+             * @description How many there are without it.
+             */
+            total: number;
+        };
+        /** @description The site a device belongs to. */
+        DeviceSite: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description One message of the stream. */
+        DeviceStreamEvent: {
+            /** @enum {string} */
+            type: "reset";
+        } | {
+            agent: components["schemas"]["AgentView"];
+            /** Format: uuid */
+            device_id: string;
+            /**
+             * Format: date-time
+             * @description When it was last seen.
+             */
+            last_seen_at: string;
+            online: boolean;
+            /** @enum {string} */
+            type: "status";
+        } | {
+            device: components["schemas"]["DeviceView"];
+            /** @enum {string} */
+            type: "updated";
+        } | {
+            /** Format: uuid */
+            device_id: string;
+            /** @enum {string} */
+            type: "removed";
+        };
+        /** @enum {string} */
+        DeviceTypeView: "desktop" | "server";
+        /** @description A managed device. */
+        DeviceView: {
+            agents: components["schemas"]["DeviceAgents"];
+            arch: string;
+            /**
+             * Format: date-time
+             * @description Set when the device is archived: its agents are refused.
+             */
+            archived_at: string | null;
+            company: components["schemas"]["DeviceCompany"];
+            /** Format: date-time */
+            created_at: string;
+            device_type: components["schemas"]["DeviceTypeView"];
+            /** @description What people call it; changing it never changes `name`. */
+            friendly_name: string;
+            /** Format: uuid */
+            id: string;
+            is_virtual: boolean;
+            /** @description The address its agents last connected from. */
+            last_ip: string | null;
+            /** Format: date-time */
+            last_restart: string | null;
+            /** @description The user at the console, or the last one there; null when unknown. */
+            last_user: string | null;
+            /** @description Its own host name. */
+            name: string;
+            os_family: components["schemas"]["OsFamilyView"];
+            os_name: string;
+            os_version: string;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/devices/123456789`.
+             */
+            short_id: number;
+            site: components["schemas"]["DeviceSite"];
+            /** Format: date-time */
+            updated_at: string;
+        };
         /**
          * @description The e-mail settings. The password is never sent back: `password_set` says
          *     whether there is one.
@@ -1366,9 +1725,64 @@ export interface components {
         EmailTest: {
             to: string;
         };
+        EnrollDevice: {
+            facts: components["schemas"]["EnrollFacts"];
+            /** @description SHA-256 of the operating system's own identifier, hexadecimal. */
+            machine_id: string;
+            /** @description The device's Ed25519 public key, base64. */
+            public_key: string;
+            /** @description The enrollment token. */
+            token: string;
+        };
+        /** @description What the installer knows about the device. */
+        EnrollFacts: {
+            arch?: string;
+            device_type: components["schemas"]["DeviceTypeView"];
+            host_name: string;
+            is_virtual?: boolean;
+            /**
+             * Format: int64
+             * @description When the system started, in seconds since 1970.
+             */
+            last_restart?: number | null;
+            last_user?: string | null;
+            os_family: components["schemas"]["OsFamilyView"];
+            os_name?: string;
+            os_version?: string;
+        };
         /** @description Your current password, to start setting up an authenticator. */
         EnrollRequest: {
             password: string;
+        };
+        EnrolledDevice: {
+            /** Format: uuid */
+            device_id: string;
+            /**
+             * @description The address the device's agents should use; null to keep the one the
+             *     installer was given.
+             */
+            server_url: string | null;
+        };
+        /** @description An enrollment token. The token itself is shown only when it is created. */
+        EnrollmentTokenView: {
+            /** Format: uuid */
+            company_id: string;
+            company_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description Null: any number of uses.
+             */
+            max_uses: number | null;
+            name: string;
+            site: components["schemas"]["DeviceSite"];
+            /** Format: int32 */
+            uses: number;
         };
         /** @description A group's fields; members and companies replace the old ones. */
         GroupBody: {
@@ -1418,6 +1832,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @description How to install the agents on one operating system. */
+        Installer: {
+            /** @description One line to paste into a terminal: installs without asking. */
+            command: string;
+            /** @description Where to download the installer to run by hand. */
+            download_url: string;
+            system: components["schemas"]["OsFamilyView"];
         };
         /** @description The name of a new company type or status, or a new name for one. */
         LabelName: {
@@ -1535,6 +1957,11 @@ export interface components {
             /** @description You sign in with an authenticator app. */
             totp_enabled: boolean;
         };
+        /**
+         * @description The operating system's family.
+         * @enum {string}
+         */
+        OsFamilyView: "windows" | "macos" | "linux";
         /** @description What a new password must contain. */
         PasswordPolicyView: {
             /**
@@ -1761,6 +2188,17 @@ export interface components {
             /** @description State, province or region. */
             region?: string;
         };
+        /** @description One of a company's sites. */
+        SiteView: components["schemas"]["SiteBody"] & {
+            /**
+             * Format: int64
+             * @description How many devices it has.
+             */
+            device_count: number;
+            /** Format: uuid */
+            id: string;
+            is_primary: boolean;
+        };
         /**
          * @description How Outpost signs in to the mail server.
          * @enum {string}
@@ -1804,6 +2242,15 @@ export interface components {
             status_id?: string | null;
             /** Format: uuid */
             type_id?: string | null;
+        };
+        /** @description Partial update: omitted fields are unchanged. */
+        UpdateDevice: {
+            friendly_name?: string | null;
+            /**
+             * Format: uuid
+             * @description Another site of the same company.
+             */
+            site_id?: string | null;
         };
         /** @description New e-mail settings. */
         UpdateEmailSettings: {
@@ -3012,6 +3459,214 @@ export interface operations {
             };
         };
     };
+    listSites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteView"][];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteView"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+                /** @description Site id */
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteBody"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+                /** @description Site id */
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The site has devices, or the company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCompanyStatuss: {
         parameters: {
             query?: never;
@@ -4060,6 +4715,42 @@ export interface operations {
             };
         };
     };
+    connectRemoteAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected; the server speaks first */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     remoteStatus: {
         parameters: {
             query?: never;
@@ -4089,6 +4780,458 @@ export interface operations {
             };
             /** @description The user may not use administration */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected; the server speaks first */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: {
+                /** @description Only devices of this company. */
+                company_id?: string;
+                /** @description Words that must each appear in the name or friendly name. */
+                q?: string;
+                /** @description Sort column (default name). */
+                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os";
+                /** @description Sort order (default asc). */
+                order?: "asc" | "desc";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceView"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDevice"];
+            };
+        };
+        responses: {
+            /** @description The device as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceView"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The device is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    archiveDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archived device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceView"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enrollDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollDevice"];
+            };
+        };
+        responses: {
+            /** @description Enrolled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolledDevice"];
+                };
+            };
+            /** @description The token is not valid (`token_invalid`), has expired (`token_expired`), was revoked (`token_revoked`) or is used up (`token_used_up`), or the key is refused (`device_revoked`, `key_in_use`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listEnrollmentTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentTokenView"][];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createEnrollmentToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEnrollmentToken"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedEnrollmentToken"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The site URL is not set, or not an https:// one */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeEnrollmentToken: {
+        parameters: {
+            query?: {
+                /** @description Leave the token alone if a device has used it (default false). */
+                if_unused?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Token id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked, or left alone as asked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such token */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deviceEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["DeviceStreamEvent"];
+                };
+            };
+            /** @description No valid session */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

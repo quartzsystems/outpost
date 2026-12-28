@@ -6,6 +6,7 @@
 //! extractors that reject with them, the signed-in session a handler reads,
 //! the client's address and the rate limits.
 
+pub mod agents;
 pub mod client_ip;
 pub mod error;
 pub mod extract;

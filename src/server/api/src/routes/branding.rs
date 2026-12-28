@@ -261,8 +261,12 @@ pub async fn update_settings(
         )
         .await?;
     }
+    let moved = (before.site_url != after.site_url).then(|| after.site_url.clone());
     let view = settings_view(&mut tx, after).await?;
     tx.commit().await.map_err(ApiError::internal)?;
+    if let Some(site_url) = moved {
+        state.agents.server_url_changed(site_url.as_deref());
+    }
     Ok(axum::Json(view))
 }
 

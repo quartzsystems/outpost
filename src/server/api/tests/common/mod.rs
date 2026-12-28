@@ -266,3 +266,32 @@ impl TestApp {
         .await
     }
 }
+
+/// Agents need a real connection: serves the app on a local port until the
+/// test ends. The address, such as `http://127.0.0.1:50000`.
+impl TestApp {
+    pub async fn serve(&self) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = self
+            .router
+            .clone()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        format!("http://{address}")
+    }
+
+    /// Sets the site URL, which agents' tokens need.
+    pub async fn set_site_url(&self, url: &str, session: &Session) {
+        let body = serde_json::json!({ "radius": "md", "site_url": url });
+        let res = self
+            .send(
+                Method::PUT,
+                "/api/v1/settings/branding",
+                Some(body),
+                session,
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.json());
+    }
+}

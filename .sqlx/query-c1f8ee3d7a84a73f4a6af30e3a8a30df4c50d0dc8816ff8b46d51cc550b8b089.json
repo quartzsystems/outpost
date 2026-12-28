@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices set\n               server_host = $4,\n               last_ip = coalesce($5::text::inet, last_ip),\n               rmm_version = case when $2 then $3 else rmm_version end,\n               rmm_first_seen_at = case when $2 then coalesce(rmm_first_seen_at, now())\n                                   else rmm_first_seen_at end,\n               rmm_last_seen_at = case when $2 then now() else rmm_last_seen_at end,\n               remote_version = case when $2 then remote_version else $3 end,\n               remote_first_seen_at = case when $2 then remote_first_seen_at\n                                      else coalesce(remote_first_seen_at, now()) end,\n               remote_last_seen_at = case when $2 then remote_last_seen_at else now() end\n           where id = $1 and archived_at is null and public_key = $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c1f8ee3d7a84a73f4a6af30e3a8a30df4c50d0dc8816ff8b46d51cc550b8b089"
+}

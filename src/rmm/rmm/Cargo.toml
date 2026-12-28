@@ -13,9 +13,21 @@ publish = false
 workspace = true
 
 [dependencies]
+authn = { path = "../../security/authn" }
 authz = { path = "../../security/authz" }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["macros", "ws"] }
 http = { path = "../../server/http" }
+model = { path = "../../core/model" }
+signing = { path = "../../security/signing" }
+wire = { path = "../../protocol/wire" }
+db = { path = "../../database/db" }
 serde = { version = "1.0.230", features = ["derive"] }
-utoipa = { version = "6.0.0", features = ["axum_extras"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "time", "uuid"] }
 utoipa-axum = "0.3.0"
+serde_json = "1.0.157"
+base64 = "0.23.1"
+futures-util = "0.3.34"
+tracing = "0.1.45"
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
+uuid = { version = "1.30.0", features = ["serde"] }
+tokio = { version = "1.55.1", features = ["sync", "time", "macros"] }

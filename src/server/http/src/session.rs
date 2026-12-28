@@ -25,6 +25,14 @@ impl CurrentSession {
         &self.0.access
     }
 
+    /// The companies the user may access; `None` for all of them.
+    pub fn companies(&self) -> Option<Vec<model::CompanyId>> {
+        match &self.access().companies {
+            model::CompanyAccess::All => None,
+            model::CompanyAccess::Only(companies) => Some(companies.iter().copied().collect()),
+        }
+    }
+
     /// The actor for authorization decisions.
     pub fn actor(&self) -> authz::Actor<'_> {
         authz::Actor {

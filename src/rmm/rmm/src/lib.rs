@@ -4,55 +4,74 @@
 
 //! The RMM component: everything about watching over and managing devices.
 //!
-//! It will own devices and their enrollment, inventory, checks, metrics and
-//! alerts, policies, scripts and the terminal, and patching. Its tables are
-//! prefixed `rmm_`.
+//! It owns devices and their enrollment, and the connection of
+//! `outpost-agent`. Later it will own inventory, checks, metrics and alerts,
+//! policies, scripts and the terminal, and patching. Its tables are prefixed
+//! `rmm_`.
 //!
 //! It never depends on `remote`, nor `remote` on it: what both need lives in
-//! `core/`, `security/` or `database/`. The `api` crate mounts [`router`]
-//! behind its session middleware.
+//! `core/`, `security/`, `database/` or `server/http`. The `api` crate mounts
+//! [`router`] behind its session middleware and [`public_router`] in front of
+//! it.
 
-use authz::{Action, Resource};
-use axum::Json;
-use http::{ApiResult, CurrentSession, Problem};
-use serde::Serialize;
-use utoipa::ToSchema;
+mod agent;
+mod devices;
+mod enroll;
+mod events;
+mod status;
+mod tokens;
+
+use std::sync::Arc;
+
+use axum::extract::FromRef;
+use http::{agents::Agents, rate_limit::FailureLimiter};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-/// The component's routes, for `api` to mount under `/api/v1`, behind its
-/// session middleware.
-pub fn router<S: Clone + Send + Sync + 'static>() -> OpenApiRouter<S> {
-    OpenApiRouter::new().routes(routes!(status))
+/// Refused enrollments and installer requests from one address in 15 minutes.
+const TOKEN_FAILURES: u32 = 30;
+
+/// What the component's handlers share.
+#[derive(Clone)]
+pub struct Rmm {
+    pool: db::PgPool,
+    agents: Agents,
+    /// Guesses at enrollment tokens.
+    token_failures: Arc<FailureLimiter>,
 }
 
-/// Whether the RMM component is running.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct RmmStatus {
-    /// Always `rmm`.
-    pub component: &'static str,
-    /// Always `ok`: a component that is not running does not answer.
-    pub status: &'static str,
+impl Rmm {
+    pub fn new(pool: db::PgPool, agents: Agents) -> Self {
+        Self {
+            pool,
+            agents,
+            token_failures: Arc::new(FailureLimiter::new(TOKEN_FAILURES)),
+        }
+    }
 }
 
-/// The state of the RMM component.
-#[utoipa::path(
-    get,
-    path = "/rmm/status",
-    tag = "rmm",
-    operation_id = "rmmStatus",
-    security(("session" = [])),
-    responses(
-        (status = OK, description = "The component is running", body = RmmStatus),
-        (status = UNAUTHORIZED, description = "No valid session",
-            body = Problem, content_type = "application/problem+json"),
-        (status = FORBIDDEN, description = "The user may not use administration",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-async fn status(current: CurrentSession) -> ApiResult<Json<RmmStatus>> {
-    current.authorize(Action::AdminAccess, Resource::Instance)?;
-    Ok(Json(RmmStatus {
-        component: "rmm",
-        status: "ok",
-    }))
+/// The routes that need a session, for `api` to mount under `/api/v1`.
+pub fn router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Rmm: FromRef<S>,
+{
+    OpenApiRouter::new()
+        .routes(routes!(status::status))
+        .routes(routes!(devices::list))
+        .routes(routes!(devices::get, devices::update))
+        .routes(routes!(devices::archive))
+        .routes(routes!(tokens::list, tokens::create))
+        .routes(routes!(tokens::revoke))
+        .routes(routes!(events::stream))
+}
+
+/// The routes devices use, which have no session: also under `/api/v1`.
+pub fn public_router<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Rmm: FromRef<S>,
+{
+    OpenApiRouter::new()
+        .routes(routes!(enroll::enroll))
+        .routes(routes!(agent::connect))
 }

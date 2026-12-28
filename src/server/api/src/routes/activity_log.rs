@@ -127,15 +127,11 @@ pub async fn list(
 ) -> ApiResult<axum::Json<LogPage>> {
     current.authorize(Action::ActivityLogRead, Resource::Instance)?;
     let (limit, offset) = per_page(&params)?;
-    let within = match &current.access().companies {
-        model::CompanyAccess::All => None,
-        model::CompanyAccess::Only(companies) => Some(companies.iter().copied().collect()),
-    };
     let query = db::audit::LogQuery {
         actor: params.user_id.map(UserId::from_uuid),
         company: params.company_id.map(CompanyId::from_uuid),
         category: params.category.filter(|c| !c.is_empty()),
-        within,
+        within: current.companies(),
         limit,
         offset,
     };

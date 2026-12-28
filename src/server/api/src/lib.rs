@@ -17,14 +17,17 @@ mod views;
 
 use std::sync::Arc;
 
-use axum::{Json, Router, middleware, routing::get};
+use axum::{Json, Router, extract::FromRef, middleware, routing::get};
 use utoipa::{
     Modify, OpenApi,
     openapi::security::{ApiKey, ApiKeyValue, SecurityScheme},
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use http::{client_ip, error, rate_limit};
+use http::{
+    agents::{Agents, Offer},
+    client_ip, error, rate_limit,
+};
 
 /// Shared state for every handler.
 #[derive(Clone)]
@@ -39,11 +42,24 @@ pub struct AppState {
     pub trusted_proxies: Arc<client_ip::TrustedProxies>,
     /// The `auth` instance key: seals users' TOTP secrets.
     pub auth_key: Arc<vault::DataKey>,
+    /// The devices' connections, shared by the two components.
+    pub agents: Agents,
+    pub rmm: rmm::Rmm,
+    pub remote: remote::Remote,
 }
 
 impl AppState {
     pub fn new(pool: db::PgPool, auth_key: vault::DataKey) -> Self {
+        Self::with_offer(pool, auth_key, Offer::default())
+    }
+
+    /// A state whose agents are offered an update.
+    pub fn with_offer(pool: db::PgPool, auth_key: vault::DataKey, offer: Offer) -> Self {
+        let agents = Agents::new(pool.clone(), offer);
         Self {
+            rmm: rmm::Rmm::new(pool.clone(), agents.clone()),
+            remote: remote::Remote::new(pool.clone(), agents.clone()),
+            agents,
             pool,
             login_limiter: Arc::new(rate_limit::LoginLimiter::new(rate_limit::Limits::default())),
             reset_limiter: Arc::new(rate_limit::LoginLimiter::new(rate_limit::Limits::RESETS)),
@@ -119,6 +135,8 @@ fn public() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::password_reset::check))
         .routes(routes!(routes::password_reset::complete))
         .routes(routes!(routes::branding::logo))
+        .merge(rmm::public_router())
+        .merge(remote::public_router())
 }
 
 /// Routes that require a session (and CSRF on mutating methods).
@@ -206,12 +224,22 @@ fn protected() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(routes::companies::rename_status))
         .routes(routes!(routes::companies::archive_status))
-        .merge(components())
+        .routes(routes!(routes::sites::list, routes::sites::create))
+        .routes(routes!(routes::sites::update, routes::sites::delete))
+        .merge(rmm::router())
+        .merge(remote::router())
 }
 
-/// The routes of the RMM and remote desktop components.
-fn components() -> OpenApiRouter<AppState> {
-    rmm::router().merge(remote::router())
+impl FromRef<AppState> for rmm::Rmm {
+    fn from_ref(state: &AppState) -> Self {
+        state.rmm.clone()
+    }
+}
+
+impl FromRef<AppState> for remote::Remote {
+    fn from_ref(state: &AppState) -> Self {
+        state.remote.clone()
+    }
 }
 
 struct Parts {

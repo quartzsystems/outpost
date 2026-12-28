@@ -14,8 +14,12 @@ workspace = true
 
 [dependencies]
 authz = { path = "../../security/authz" }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
+db = { path = "../../database/db" }
 http = { path = "../../server/http" }
+model = { path = "../../core/model" }
 serde = { version = "1.0.230", features = ["derive"] }
+tracing = "0.1.45"
 utoipa = { version = "6.0.0", features = ["axum_extras"] }
 utoipa-axum = "0.3.0"
+wire = { path = "../../protocol/wire" }

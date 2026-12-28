@@ -4,7 +4,7 @@
 
 //! `outpost serve`.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result};
 use axum::{
@@ -17,6 +17,9 @@ use axum::{
 use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 
 use crate::config::Config;
+
+/// How long agents have to be told that the server is stopping.
+const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 pub async fn run(config: Config) -> Result<()> {
     // Loaded and validated now so a missing or broken key stops startup. It
@@ -47,6 +50,7 @@ pub async fn run(config: Config) -> Result<()> {
 
     let state = api::AppState::new(pool.clone(), auth_key)
         .with_trusted_proxies(config.trusted_proxies.clone());
+    let agents = state.agents.clone();
     let app = router(state);
 
     let listener = tokio::net::TcpListener::bind(config.listen)
@@ -64,7 +68,11 @@ pub async fn run(config: Config) -> Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        // Agents and event streams stay connected for ever otherwise.
+        agents.close(CLOSE_LIMIT).await;
+    })
     .await?;
 
     tracing::info!("outpost stopped");
@@ -76,7 +84,10 @@ pub fn router(state: api::AppState) -> Router {
     crate::ui::attach(api::app(state))
         .layer(middleware::from_fn(security_headers))
         .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
+            // Without the query: installer links carry their token there.
+            tracing::debug_span!("request", method = %req.method(), path = req.uri().path())
+        }))
 }
 
 /// The policy for the web UI and the API. Styles may be inline because
@@ -124,7 +135,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
 /// Deletes expired sessions, sign-in challenges and password reset links once
 /// an hour.
 async fn purge_expired(pool: db::PgPool) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+    let mut tick = tokio::time::interval(Duration::from_secs(3600));
     loop {
         tick.tick().await;
         match db::sessions::delete_expired(&pool).await {

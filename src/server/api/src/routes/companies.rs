@@ -123,7 +123,7 @@ pub struct SiteBody {
 }
 
 impl SiteBody {
-    fn address(&self) -> Result<Address, model::ValidationError> {
+    pub(crate) fn address(&self) -> Result<Address, model::ValidationError> {
         Address::new(AddressInput {
             name: &self.name,
             address_1: &self.address_1,
@@ -133,7 +133,11 @@ impl SiteBody {
             postal_code: &self.postal_code,
             country: self.country.as_deref(),
         })
-        .map_err(|e| {
+    }
+
+    /// [`SiteBody::address`] of the primary site in a company's body.
+    fn primary(&self) -> Result<Address, model::ValidationError> {
+        self.address().map_err(|e| {
             model::ValidationError::new("primary_site", format!("{}: {}", e.field, e.message))
         })
     }
@@ -269,14 +273,6 @@ fn audit<'a>(
     }
 }
 
-/// The companies the user may access; `None` for all of them.
-fn accessible(current: &CurrentSession) -> Option<Vec<CompanyId>> {
-    match &current.access().companies {
-        model::CompanyAccess::All => None,
-        model::CompanyAccess::Only(companies) => Some(companies.iter().copied().collect()),
-    }
-}
-
 /// Reads a company id from the path: its id or its short id.
 pub(crate) async fn resolve(conn: &mut PgConnection, id: &str) -> ApiResult<CompanyId> {
     if let Ok(uuid) = id.parse::<Uuid>() {
@@ -359,7 +355,7 @@ pub async fn list(
             "limit must be between 1 and {MAX_LIMIT}"
         )));
     }
-    let only = accessible(&current);
+    let only = current.companies();
     let search = params.q.unwrap_or_default();
     let query = db::companies::ListQuery {
         viewer: current.user().id,
@@ -417,7 +413,7 @@ pub async fn create(
     let address = body
         .primary_site
         .as_ref()
-        .map(SiteBody::address)
+        .map(SiteBody::primary)
         .transpose()?;
 
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
@@ -533,7 +529,7 @@ pub async fn update(
     let address = body
         .primary_site
         .as_ref()
-        .map(SiteBody::address)
+        .map(SiteBody::primary)
         .transpose()?;
 
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
@@ -978,7 +974,7 @@ pub async fn shortcuts(
     current: CurrentSession,
 ) -> ApiResult<axum::Json<Shortcuts>> {
     current.authorize(Action::CompanyList, Resource::Instance)?;
-    let only = accessible(&current);
+    let only = current.companies();
     let mut conn = state.pool.acquire().await.map_err(ApiError::internal)?;
     let (recents, favorites) =
         db::companies::shortcuts(&mut conn, current.user().id, only.as_deref()).await?;

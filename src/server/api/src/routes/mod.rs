@@ -18,4 +18,5 @@ pub mod roles;
 pub mod sessions;
 pub mod settings;
 pub mod sidebar;
+pub mod sites;
 pub mod users;

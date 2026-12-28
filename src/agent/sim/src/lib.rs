@@ -1,0 +1,260 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Simulated agents: devices that enroll and connect as real ones do, without
+//! a machine behind them. For the server's tests and the load test, so they
+//! speak plain `http://` only and let their caller see, and break, each step.
+
+use std::{fmt, time::Duration};
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use signing::{Handshake, Key, Role};
+use tokio::{net::TcpStream, time::Instant};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
+use wire::{
+    AgentMessage, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello, ServerMessage, Welcome,
+    server_message::Body,
+};
+
+/// Why a simulated step failed.
+#[derive(Debug)]
+pub enum Error {
+    /// The server said no to an enrollment: its status and `code`.
+    Refused(u16, String),
+    /// The server closed the connection, with this code (0: without one).
+    Closed(u16),
+    Other(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(status, code) => write!(f, "refused with {status} {code}"),
+            Self::Closed(code) => write!(f, "closed with {code}"),
+            Self::Other(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn other(e: impl fmt::Display) -> Error {
+    Error::Other(e.to_string())
+}
+
+/// An enrolled device.
+pub struct Device {
+    /// Where the server listens, such as `http://127.0.0.1:8090`.
+    pub server: String,
+    /// The name it is reached by, as its agents sign it.
+    pub host: String,
+    pub id: String,
+    pub key: Key,
+    /// The version its agents claim.
+    pub version: String,
+}
+
+/// What a device says about itself when it enrolls.
+#[derive(Debug, Clone)]
+pub struct Machine {
+    /// 64 hexadecimal digits.
+    pub machine_id: String,
+    pub facts: Value,
+}
+
+impl Machine {
+    /// Machine number `n`, always the same.
+    pub fn number(n: u32) -> Self {
+        Self {
+            machine_id: format!("{n:064x}"),
+            facts: json!({
+                "host_name": format!("sim-{n:05}"),
+                "os_family": "linux",
+                "os_name": "Simulated Linux",
+                "os_version": "1",
+                "arch": "x86_64",
+                "device_type": if n.is_multiple_of(4) { "server" } else { "desktop" },
+                "is_virtual": true,
+            }),
+        }
+    }
+}
+
+impl Device {
+    /// Enrolls a machine with a new key.
+    pub async fn enroll(server: &str, token: &str, machine: &Machine) -> Result<Self, Error> {
+        let key = Key::generate().map_err(other)?;
+        Self::enroll_with(server, token, machine, key).await
+    }
+
+    pub async fn enroll_with(
+        server: &str,
+        token: &str,
+        machine: &Machine,
+        key: Key,
+    ) -> Result<Self, Error> {
+        let url = format!("{server}/api/v1/rmm/enroll");
+        let body = json!({
+            "token": token,
+            "public_key": key.public().to_string(),
+            "machine_id": machine.machine_id,
+            "facts": machine.facts,
+        });
+        let answer = tokio::task::spawn_blocking(move || post(&url, &body.to_string()))
+            .await
+            .map_err(other)??;
+        let host = answer["server_url"].as_str().unwrap_or(server);
+        Ok(Self {
+            host: signing::host_of(host).ok_or_else(|| other("no host in the server URL"))?,
+            server: server.to_owned(),
+            id: answer["device_id"]
+                .as_str()
+                .ok_or_else(|| other("no device id in the answer"))?
+                .to_owned(),
+            key,
+            version: "0.1.0".to_owned(),
+        })
+    }
+
+    /// Connects one of its agents and completes the handshake.
+    pub async fn connect(&self, role: Role) -> Result<Connection, Error> {
+        let (mut connection, nonce) = Connection::open(&self.server, role).await?;
+        let hello = self.hello(role, &nonce)?;
+        connection.send(hello).await?;
+        match connection.next_within(HANDSHAKE_LIMIT).await? {
+            Body::Welcome(welcome) => {
+                connection.welcome = welcome;
+                Ok(connection)
+            }
+            _ => Err(other("the server did not answer with a welcome")),
+        }
+    }
+
+    /// The answer to a challenge, for tests to send changed or elsewhere.
+    pub fn hello(&self, role: Role, nonce: &[u8]) -> Result<Hello, Error> {
+        let signature = Handshake {
+            challenge: nonce,
+            device_id: &self.id,
+            role,
+            host: &self.host,
+        }
+        .sign(&self.key);
+        Ok(Hello {
+            device_id: self.id.clone(),
+            version: self.version.clone(),
+            host: self.host.clone(),
+            signature: signature.to_vec(),
+        })
+    }
+}
+
+fn post(url: &str, body: &str) -> Result<Value, Error> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let mut res = agent
+        .post(url)
+        .header("content-type", "application/json")
+        .send(body)
+        .map_err(other)?;
+    let text = res.body_mut().read_to_string().map_err(other)?;
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if res.status().is_success() {
+        Ok(value)
+    } else {
+        let code = value["code"].as_str().unwrap_or_default().to_owned();
+        Err(Error::Refused(res.status().as_u16(), code))
+    }
+}
+
+/// An agent's open connection.
+pub struct Connection {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    /// What the server said once it was satisfied.
+    pub welcome: Welcome,
+}
+
+impl Connection {
+    /// Opens a connection and waits for the challenge, without answering it.
+    pub async fn open(server: &str, role: Role) -> Result<(Self, Vec<u8>), Error> {
+        let url = format!(
+            "{}/api/v1/{role}/agent",
+            server.replacen("http://", "ws://", 1)
+        );
+        let (socket, _) = tokio_tungstenite::connect_async(url).await.map_err(other)?;
+        let mut connection = Self {
+            socket,
+            welcome: Welcome::default(),
+        };
+        match connection.next_within(HANDSHAKE_LIMIT).await? {
+            Body::Challenge(c) => Ok((connection, c.nonce)),
+            _ => Err(other("the server did not begin with a challenge")),
+        }
+    }
+
+    pub async fn send(&mut self, message: impl Into<AgentMessage>) -> Result<(), Error> {
+        self.send_raw(message.into().to_frame()).await
+    }
+
+    pub async fn send_raw(&mut self, frame: Vec<u8>) -> Result<(), Error> {
+        self.socket
+            .send(Message::Binary(frame.into()))
+            .await
+            .map_err(other)
+    }
+
+    /// The next thing the server says.
+    pub async fn next(&mut self) -> Result<Body, Error> {
+        loop {
+            match self.socket.next().await {
+                Some(Ok(Message::Binary(frame))) => {
+                    if let Some(body) = ServerMessage::from_frame(&frame).map_err(other)? {
+                        return Ok(body);
+                    }
+                }
+                Some(Ok(Message::Close(frame))) => {
+                    return Err(Error::Closed(frame.map_or(0, |f| f.code.into())));
+                }
+                Some(Ok(_)) => {}
+                Some(Err(e)) => return Err(other(e)),
+                None => return Err(Error::Closed(0)),
+            }
+        }
+    }
+
+    pub async fn next_within(&mut self, limit: Duration) -> Result<Body, Error> {
+        tokio::time::timeout(limit, self.next())
+            .await
+            .map_err(|_| other("the server said nothing in time"))?
+    }
+
+    /// Keeps the connection alive as an agent does until `until`, or until it
+    /// ends, which is an error.
+    pub async fn stay(&mut self, until: Instant) -> Result<(), Error> {
+        let mut heartbeat = tokio::time::interval(HEARTBEAT_EVERY);
+        heartbeat.tick().await;
+        let mut heard = Instant::now();
+        loop {
+            tokio::select! {
+                body = self.next() => {
+                    body?;
+                    heard = Instant::now();
+                }
+                _ = heartbeat.tick() => self.send(Heartbeat {}).await?,
+                () = tokio::time::sleep_until(heard + wire::SILENCE_LIMIT) => {
+                    return Err(other("the server fell silent"));
+                }
+                () = tokio::time::sleep_until(until) => return Ok(()),
+            }
+        }
+    }
+
+    /// Says goodbye.
+    pub async fn close(mut self) {
+        let _ = self.socket.close(None).await;
+    }
+}

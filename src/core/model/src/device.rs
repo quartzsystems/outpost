@@ -4,7 +4,7 @@
 
 //! Managed devices, what their agents report, and the tokens they enroll with.
 
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 use time::OffsetDateTime;
 
@@ -27,6 +27,12 @@ macro_rules! text_enum {
         impl $name {
             pub const fn as_str(self) -> &'static str {
                 match self { $(Self::$variant => $text),+ }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
             }
         }
 

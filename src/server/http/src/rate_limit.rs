@@ -154,9 +154,87 @@ impl LoginLimiter {
     }
 }
 
+/// Counts failures per client address, for routes where a success costs
+/// nothing and many clients share one address: an office full of devices
+/// connects at once from behind one router, but nobody there guesses.
+#[derive(Debug)]
+pub struct FailureLimiter {
+    window: Duration,
+    limit: u32,
+    windows: Mutex<HashMap<Option<IpAddr>, Window>>,
+}
+
+impl FailureLimiter {
+    /// At most `limit` failures from one address per 15 minutes.
+    pub fn new(limit: u32) -> Self {
+        Self {
+            window: Duration::from_secs(15 * 60),
+            limit,
+            windows: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// `Err(retry_after_secs)` for an address that has failed too often.
+    pub fn check(&self, ip: Option<IpAddr>) -> Result<(), u64> {
+        self.check_at(Instant::now(), ip)
+    }
+
+    fn check_at(&self, now: Instant, ip: Option<IpAddr>) -> Result<(), u64> {
+        let windows = self.windows.lock().unwrap_or_else(|p| p.into_inner());
+        match windows.get(&ip) {
+            Some(w) => {
+                let elapsed = now.saturating_duration_since(w.started);
+                if elapsed < self.window && w.attempts >= self.limit {
+                    return Err((self.window - elapsed).as_secs().max(1));
+                }
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    pub fn failed(&self, ip: Option<IpAddr>) {
+        self.failed_at(Instant::now(), ip);
+    }
+
+    fn failed_at(&self, now: Instant, ip: Option<IpAddr>) {
+        let mut windows = self.windows.lock().unwrap_or_else(|p| p.into_inner());
+        if windows.len() >= MAX_ENTRIES {
+            windows.retain(|_, w| now.saturating_duration_since(w.started) < self.window);
+        }
+        let w = windows.entry(ip).or_insert(Window {
+            started: now,
+            attempts: 0,
+        });
+        if now.saturating_duration_since(w.started) >= self.window {
+            *w = Window {
+                started: now,
+                attempts: 0,
+            };
+        }
+        w.attempts += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_are_counted_per_address_and_expire() {
+        let l = FailureLimiter::new(2);
+        let now = Instant::now();
+        let (a, b) = (
+            Some("192.0.2.1".parse().unwrap()),
+            Some("192.0.2.2".parse().unwrap()),
+        );
+        l.failed_at(now, a);
+        assert!(l.check_at(now, a).is_ok());
+        l.failed_at(now, a);
+        assert!(l.check_at(now, a).is_err());
+        assert!(l.check_at(now, b).is_ok());
+        assert!(l.check_at(now + Duration::from_secs(15 * 60), a).is_ok());
+    }
 
     fn limiter() -> LoginLimiter {
         LoginLimiter::new(Limits {

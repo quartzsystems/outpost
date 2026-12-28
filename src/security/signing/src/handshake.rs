@@ -47,6 +47,20 @@ impl fmt::Display for Role {
     }
 }
 
+/// The host a server URL names, as it is signed: in lower case, with its port
+/// unless that is the scheme's own. `None` if there is none.
+pub fn host_of(url: &str) -> Option<String> {
+    let lower = url.trim().to_ascii_lowercase();
+    let (rest, port) = if let Some(rest) = lower.strip_prefix("https://") {
+        (rest, ":443")
+    } else {
+        (lower.strip_prefix("http://")?, ":80")
+    };
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.strip_suffix(port).unwrap_or(host);
+    (!host.is_empty() && !host.contains('@')).then(|| host.to_owned())
+}
+
 /// A random challenge for one connection.
 pub fn challenge() -> Result<[u8; CHALLENGE_LEN], Error> {
     let mut bytes = [0u8; CHALLENGE_LEN];
@@ -96,6 +110,28 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn hosts_are_read_from_urls() {
+        for (url, host) in [
+            ("https://Outpost.Example.com/", Some("outpost.example.com")),
+            (
+                "https://outpost.example.com:443",
+                Some("outpost.example.com"),
+            ),
+            (
+                "https://outpost.example.com:8443/x",
+                Some("outpost.example.com:8443"),
+            ),
+            ("http://127.0.0.1:8090", Some("127.0.0.1:8090")),
+            ("https://[2001:db8::1]:8443", Some("[2001:db8::1]:8443")),
+            ("ftp://x", None),
+            ("https://", None),
+            ("https://a@b", None),
+        ] {
+            assert_eq!(host_of(url).as_deref(), host, "{url}");
+        }
+    }
 
     #[test]
     fn a_handshake_is_bound_to_every_part() {

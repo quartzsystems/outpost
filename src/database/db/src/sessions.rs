@@ -70,6 +70,24 @@ pub async fn create<'e>(ex: impl PgExecutor<'e>, s: &NewSession<'_>) -> Result<S
     Ok(id)
 }
 
+/// [`find_active`] for a session known by its id: for a connection that
+/// outlives the request that opened it.
+pub async fn recheck(
+    conn: &mut sqlx::PgConnection,
+    id: SessionId,
+) -> Result<Option<ActiveSession>, Error> {
+    let hash = sqlx::query_scalar!(
+        "select token_hash from sessions where id = $1",
+        id.as_uuid()
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match hash.and_then(|h| <[u8; 32]>::try_from(h).ok()) {
+        Some(hash) => find_active(conn, &hash).await,
+        None => Ok(None),
+    }
+}
+
 /// The unexpired session for a token hash, if its user is still active and it
 /// was used within the instance's idle timeout.
 pub async fn find_active<'e>(
