@@ -95,7 +95,7 @@ impl Rmm {
                 match r.queue() {
                     wire::Queue::Minutes => self.take_minutes(peer, r),
                     wire::Queue::Alerts => self.take_alerts(peer, r).await?,
-                    wire::Queue::Unspecified => {}
+                    wire::Queue::Runs | wire::Queue::Unspecified => {}
                 }
                 Ok(())
             }
@@ -107,7 +107,12 @@ impl Rmm {
             Body::InventoryPart(p) => self.inventory_part(peer, p).await,
             Body::CommandKeyTrusted(t) => self.command_key_trusted(peer, &t.public_key).await,
             Body::CommandRefused(r) => self.command_refused(peer, &r).await,
-            Body::Hello(_) | Body::Heartbeat(_) => Ok(()),
+            Body::LiveOutput(_)
+            | Body::TerminalTicket(_)
+            | Body::TerminalData(_)
+            | Body::TerminalEnd(_)
+            | Body::Hello(_)
+            | Body::Heartbeat(_) => Ok(()),
         }
     }
 }

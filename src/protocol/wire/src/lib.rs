@@ -36,6 +36,13 @@ pub const SAMPLE_EVERY: Duration = Duration::from_secs(5);
 /// within [`MAX_MESSAGE_BYTES`].
 pub const MAX_PART_BYTES: usize = 32 * 1024;
 
+/// What is stored of a run's output: this much of its beginning and as much
+/// of its end.
+pub const OUTPUT_KEPT_BYTES: usize = 512 * 1024;
+
+/// How often a device sends what a watched run prints.
+pub const LIVE_OUTPUT_EVERY: Duration = Duration::from_millis(50);
+
 /// A check must pass for this long before its alert closes.
 pub const PASS_FOR: Duration = Duration::from_secs(120);
 
@@ -54,6 +61,72 @@ pub mod close {
     pub const SUPERSEDED: u16 = 4003;
     /// The server is stopping.
     pub const GOING_AWAY: u16 = 1001;
+}
+
+impl Job {
+    /// The messages that carry a job's content: the job, and its parts.
+    pub fn split(
+        run_id: &str,
+        expires_at: i64,
+        signature: Vec<u8>,
+        content: &[u8],
+    ) -> impl Iterator<Item = ServerMessage> {
+        let (first, rest) = content.split_at(content.len().min(MAX_PART_BYTES));
+        let job = Self {
+            run_id: run_id.to_owned(),
+            expires_at,
+            signature,
+            size: content.len() as u64,
+            data: first.to_vec(),
+        };
+        let parts = rest.chunks(MAX_PART_BYTES).enumerate().map(|(i, data)| {
+            JobPart {
+                run_id: run_id.to_owned(),
+                offset: ((i + 1) * MAX_PART_BYTES) as u64,
+                data: data.to_vec(),
+            }
+            .into()
+        });
+        std::iter::once(job.into()).chain(parts)
+    }
+}
+
+/// The largest encoded [`JobContent`] a device takes: a script of 1 MB, or a
+/// document with several, and all variables.
+pub const MAX_JOB_BYTES: u64 = 8 << 20;
+
+/// Puts a job's content together again.
+#[derive(Debug)]
+pub struct JobContents {
+    pub job: Job,
+    content: Vec<u8>,
+}
+
+impl JobContents {
+    /// `None` for one that is too large, or whose first part is longer than
+    /// the whole.
+    pub fn new(mut job: Job) -> Option<Self> {
+        let content = std::mem::take(&mut job.data);
+        (job.size <= MAX_JOB_BYTES && content.len() as u64 <= job.size)
+            .then_some(Self { job, content })
+    }
+
+    /// Adds the next part; false if it is not the next.
+    pub fn add(&mut self, part: &JobPart) -> bool {
+        let end = self.content.len() as u64;
+        let next = part.run_id == self.job.run_id
+            && part.offset == end
+            && end + part.data.len() as u64 <= self.job.size;
+        if next {
+            self.content.extend_from_slice(&part.data);
+        }
+        next
+    }
+
+    /// The whole content, once it is.
+    pub fn whole(&self) -> Option<&[u8]> {
+        (self.content.len() as u64 == self.job.size).then_some(&self.content)
+    }
 }
 
 macro_rules! bodies {
@@ -79,9 +152,11 @@ macro_rules! bodies {
 }
 
 bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
-    Policy, Stream, Acknowledge, InventoryWanted, CommandKey);
+    Policy, Stream, Acknowledge, InventoryWanted, CommandKey, Job, JobPart, CancelRun,
+    WatchRuns, OpenTerminal, TerminalData, TerminalSize, TerminalEnd);
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
-    Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused);
+    Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
+    TerminalTicket, TerminalData, TerminalEnd);
 
 #[cfg(test)]
 mod tests {
@@ -129,6 +204,38 @@ mod tests {
         };
         // Seven days of them fit the queue on the device many times over.
         assert!(minute.encoded_len() < 200, "{}", minute.encoded_len());
+    }
+
+    #[test]
+    fn a_long_job_travels_in_parts() {
+        for length in [0, 10, MAX_PART_BYTES, MAX_PART_BYTES + 1, 1 << 20] {
+            let content: Vec<u8> = (0..length).map(|i| (i % 251) as u8).collect();
+            let mut messages = Job::split("run", 5, vec![1], &content).map(|m| {
+                let frame = m.to_frame();
+                assert!(frame.len() < MAX_MESSAGE_BYTES);
+                ServerMessage::from_frame(&frame).unwrap().unwrap()
+            });
+            let Some(server_message::Body::Job(job)) = messages.next() else {
+                panic!("no job first");
+            };
+            let mut whole = JobContents::new(job).unwrap();
+            for message in messages {
+                assert_eq!(whole.whole(), None);
+                let server_message::Body::JobPart(part) = message else {
+                    panic!("{message:?}");
+                };
+                assert!(whole.add(&part));
+                assert!(!whole.add(&part), "twice");
+            }
+            assert_eq!(whole.whole(), Some(&*content));
+        }
+        assert!(
+            JobContents::new(Job {
+                size: MAX_JOB_BYTES + 1,
+                ..Job::default()
+            })
+            .is_none()
+        );
     }
 
     #[test]

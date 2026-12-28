@@ -573,7 +573,7 @@ impl Sending {
         let i = match a.queue() {
             Name::Alerts => 0,
             Name::Minutes => 1,
-            Name::Unspecified => return,
+            Name::Runs | Name::Unspecified => return,
         };
         queues.queue(i).acknowledge(a.queue_id, a.sequence);
         let turn = &mut self.turns[i];

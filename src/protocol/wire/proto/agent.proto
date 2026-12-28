@@ -22,6 +22,15 @@ message ServerMessage {
     Acknowledge acknowledge = 7;
     InventoryWanted inventory_wanted = 8;
     CommandKey command_key = 9;
+    Job job = 10;
+    JobPart job_part = 11;
+    CancelRun cancel_run = 12;
+    WatchRuns watch_runs = 13;
+    OpenTerminal open_terminal = 14;
+    // Only on a terminal's own connection, as are the next two.
+    TerminalData terminal_data = 15;
+    TerminalSize terminal_size = 16;
+    TerminalEnd terminal_end = 17;
   }
 }
 
@@ -38,6 +47,11 @@ message AgentMessage {
     InventoryPart inventory_part = 9;
     CommandKeyTrusted command_key_trusted = 10;
     CommandRefused command_refused = 11;
+    LiveOutput live_output = 12;
+    // Only on a terminal's own connection, as are the next two.
+    TerminalTicket terminal_ticket = 13;
+    TerminalData terminal_data = 14;
+    TerminalEnd terminal_end = 15;
   }
 }
 
@@ -168,6 +182,9 @@ message Policy {
   repeated Check checks = 3;
   bool remote_access = 4;
   bool patching = 5;
+  // Whether the device runs tasks, and opens terminals.
+  bool scripts = 6;
+  bool terminal = 7;
 }
 
 message PolicyApplied {
@@ -261,12 +278,13 @@ message LiveSamples {
 }
 
 // Records are kept on the device until the server has acknowledged them, in
-// two queues that are numbered separately. Within a queue they are sent in
+// three queues that are numbered separately. Within a queue they are sent in
 // order, so one number says all that the server has.
 enum Queue {
   QUEUE_UNSPECIFIED = 0;
   QUEUE_MINUTES = 1;
   QUEUE_ALERTS = 2;
+  QUEUE_RUNS = 3;
 }
 
 message Records {
@@ -281,6 +299,8 @@ message Record {
   oneof body {
     Minute minute = 2;
     AlertEvent alert = 3;
+    RunState run_state = 4;
+    RunOutput run_output = 5;
   }
 }
 
@@ -391,4 +411,166 @@ message Software {
   string publisher = 3;
   // YYYY-MM-DD, or empty.
   string installed_on = 4;
+}
+
+// Run a task, once: the device keeps a record of every run it has started
+// and never starts one again. The server sends this until a RunState says
+// that the device holds it.
+message Job {
+  string run_id = 1;
+  // By the device's clock, in seconds since 1970: when it is too late to take
+  // this. It is signed anew each time it is sent.
+  int64 expires_at = 2;
+  // By the command key, over the encoded JobContent; see signing::Command.
+  bytes signature = 3;
+  // Of the encoded JobContent.
+  uint64 size = 4;
+  // As much of it as fits one message; the rest follows in JobParts.
+  bytes data = 5;
+}
+
+message JobPart {
+  string run_id = 1;
+  // Where in the content it goes.
+  uint64 offset = 2;
+  bytes data = 3;
+}
+
+// Exactly what is to be run.
+message JobContent {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BASH = 1;
+    KIND_BATCH = 2;
+    KIND_POWERSHELL = 3;
+    // Built in the Script Editor.
+    KIND_EDITOR = 4;
+  }
+  Kind kind = 1;
+  // The script or, for one built in the Script Editor, the task::Document as
+  // JSON.
+  string task = 2;
+  uint32 timeout_seconds = 3;
+  // Parameters, and the built-in ones about the device.
+  repeated Variable variables = 4;
+}
+
+message Variable {
+  string name = 1;
+  string value = 2;
+  // Not to appear in any output.
+  bool secret = 3;
+}
+
+// End a run, or do not begin it.
+message CancelRun {
+  string run_id = 1;
+}
+
+// The runs whose output somebody is looking at, instead of any before.
+message WatchRuns {
+  repeated string run_ids = 1;
+}
+
+// Something became of a run.
+message RunState {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The device has it and will run it.
+    KIND_HELD = 1;
+    KIND_STARTED = 2;
+    KIND_SUCCEEDED = 3;
+    // It ended with another exit code than 0, or never began; see `reason`.
+    KIND_FAILED = 4;
+    KIND_TIMED_OUT = 5;
+    KIND_CANCELLED = 6;
+    // Not for this device: its system, or its policy.
+    KIND_SKIPPED = 7;
+  }
+  string run_id = 1;
+  Kind kind = 2;
+  // By the device's clock, in milliseconds since 1970.
+  int64 at_ms = 3;
+  // If there was one.
+  optional sint32 exit_code = 4;
+  string reason = 5;
+  // Bytes of everything it printed.
+  uint64 output_bytes = 6;
+  // Of a Script Editor task that has ended.
+  repeated RowState rows = 7;
+}
+
+message RowState {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    RESULT_SUCCEEDED = 1;
+    RESULT_FAILED = 2;
+    RESULT_SKIPPED = 3;
+  }
+  string row_id = 1;
+  Result result = 2;
+  uint32 tries = 3;
+  // How often it was its turn, in a loop.
+  uint32 rounds = 4;
+  optional sint32 exit_code = 5;
+}
+
+// A piece of what a run printed. Of a long output only the beginning and the
+// end are sent this way; the positions show what is missing between.
+message RunOutput {
+  string run_id = 1;
+  // Bytes printed before it.
+  uint64 position = 2;
+  // The Script Editor row it came from, or empty.
+  string row_id = 3;
+  string text = 4;
+}
+
+// What watched runs print, as they do; may leave out some. What counts comes
+// in the queue.
+message LiveOutput {
+  repeated RunOutput pieces = 1;
+}
+
+// Open a terminal: connect to /api/v1/rmm/agent/terminal, prove who the
+// device is and present this ticket there.
+message OpenTerminal {
+  TerminalTicket ticket = 1;
+}
+
+message TerminalTicket {
+  string session_id = 1;
+  int64 expires_at = 2;
+  // By the command key, over the encoded TerminalRequest.
+  bytes signature = 3;
+  bytes request = 4;
+}
+
+message TerminalRequest {
+  enum Shell {
+    SHELL_UNSPECIFIED = 0;
+    SHELL_POWERSHELL = 1;
+    SHELL_COMMAND_PROMPT = 2;
+    // Of the system account, on macOS and Linux.
+    SHELL_LOGIN = 3;
+  }
+  Shell shell = 1;
+  uint32 columns = 2;
+  uint32 rows = 3;
+}
+
+// What was typed, or what is shown.
+message TerminalData {
+  bytes data = 1;
+}
+
+message TerminalSize {
+  uint32 columns = 1;
+  uint32 rows = 2;
+}
+
+// Either side is done with the terminal.
+message TerminalEnd {
+  // From the device, why it could not open one; empty when the shell ended.
+  string reason = 1;
 }

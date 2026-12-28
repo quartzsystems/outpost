@@ -61,5 +61,8 @@ pub fn to_wire(p: &Policy) -> wire::Policy {
         checks: p.settings.enabled().filter_map(check).collect(),
         remote_access: p.settings.remote_access,
         patching: p.settings.patching,
+        // Switches of their own come with the tasks.
+        scripts: false,
+        terminal: false,
     }
 }
