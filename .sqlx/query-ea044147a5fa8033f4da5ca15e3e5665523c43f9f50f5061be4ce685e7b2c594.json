@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_updates as u (device_id, update_id, state)\n         select * from unnest($1::uuid[], $2::uuid[], $3::text[])\n         on conflict (device_id, update_id) do update set\n             state = excluded.state,\n             missing_since = case when excluded.state = 'needed' then u.missing_since end\n         where u.state <> excluded.state",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea044147a5fa8033f4da5ca15e3e5665523c43f9f50f5061be4ce685e7b2c594"
+}

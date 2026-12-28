@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_update_work where id in (\n             select id from rmm_update_work order by id limit $1 for update skip locked)\n         returning device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_work",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "04080b50b4ca11e4eb300bc3aa3726d295fa2cd1c2212f1cb976b98288526a44"
+}

@@ -10,13 +10,14 @@ use std::{
     time::Duration,
 };
 
+use db::jobs::What;
 use model::{AgentKind, DeviceId, JobId, RunId, TaskContent, TaskKind, TaskVersionId};
 use signing::{Command, Purpose};
 use tokio::{
     sync::mpsc,
     time::{Instant, MissedTickBehavior, interval, sleep},
 };
-use wire::{Job, JobContent, Message, Variable, job_content};
+use wire::{Job, JobContent, Message, UpdateRef, Variable, job_content};
 
 use crate::{
     Rmm,
@@ -166,7 +167,13 @@ impl Courier {
         if runs.is_empty() {
             return Ok(());
         }
-        let wanted: HashSet<TaskVersionId> = runs.iter().map(|r| r.version).collect();
+        let wanted: HashSet<TaskVersionId> = runs
+            .iter()
+            .filter_map(|r| match r.what {
+                What::Task { version, .. } => Some(version),
+                _ => None,
+            })
+            .collect();
         let wanted: Vec<TaskVersionId> = wanted.into_iter().collect();
         let tasks: HashMap<TaskVersionId, JobContent> =
             db::tasks::versions_by_id(&self.rmm.pool, &wanted)
@@ -182,10 +189,13 @@ impl Courier {
                 Entry::Occupied(e) => e.into_mut(),
                 Entry::Vacant(e) => e.insert(self.variables(&run)),
             };
-            let (Some(task), Some(given)) = (tasks.get(&run.version), given) else {
+            let task = match &run.what {
+                What::Task { version, .. } => tasks.get(version).cloned(),
+                other => Some(order(other)),
+            };
+            let (Some(mut content), Some(given)) = (task, given) else {
                 continue;
             };
-            let mut content = task.clone();
             content.variables = given.clone();
             content
                 .variables
@@ -256,6 +266,29 @@ impl Courier {
                 })
                 .collect(),
         )
+    }
+}
+
+/// What is not a task, as a device gets it.
+fn order(what: &What) -> JobContent {
+    let (kind, updates, delay) = match what {
+        What::Task { .. } => (job_content::Kind::Unspecified, &[][..], 0),
+        What::Assess => (job_content::Kind::Assess, &[][..], 0),
+        What::InstallAll => (job_content::Kind::InstallAll, &[][..], 0),
+        What::Install(updates) => (job_content::Kind::Install, &updates[..], 0),
+        What::Restart { delay_seconds } => (job_content::Kind::Restart, &[][..], *delay_seconds),
+    };
+    JobContent {
+        kind: kind.into(),
+        updates: updates
+            .iter()
+            .map(|(id, revision)| UpdateRef {
+                id: id.to_string(),
+                revision: *revision,
+            })
+            .collect(),
+        delay_seconds: delay.unsigned_abs(),
+        ..JobContent::default()
     }
 }
 

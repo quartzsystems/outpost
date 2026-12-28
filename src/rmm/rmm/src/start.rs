@@ -340,8 +340,10 @@ impl Rmm {
             .map_or(AT_ONCE, |w| time::Duration::seconds(w.into()));
         let new = db::jobs::NewJob {
             id,
-            task_id: s.version.task_id,
-            version_id: s.version.id,
+            what: db::jobs::What::Task {
+                task: s.version.task_id,
+                version: s.version.id,
+            },
             started_by: s.by,
             scheduled: s.scheduled,
             parameters: json!(s.filled.shown),

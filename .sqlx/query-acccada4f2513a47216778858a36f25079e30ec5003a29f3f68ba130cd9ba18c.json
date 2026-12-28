@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_update_exclusion_targets\n         where exclusion_id = $1\n           and not (coalesce(company_id = any($2), false) or coalesce(site_id = any($3), false)\n                    or coalesce(group_id = any($4), false) or coalesce(device_id = any($5), false))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "acccada4f2513a47216778858a36f25079e30ec5003a29f3f68ba130cd9ba18c"
+}

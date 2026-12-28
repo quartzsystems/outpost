@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_update_installs\n                   (id, device_id, company_id, site_id, update_id, installed_by, user_id, run_id,\n                    started_at, finished_at, result, error_code, error, restart_needed)\n               select $1, d.id, d.company_id, d.site_id, $3,\n                      case when $4::uuid is null then 'policy' else 'manual' end,\n                      j.started_by, r.id, $5, $6, $7, $8, $9, $10\n               from rmm_devices d\n               left join rmm_job_runs r on r.id = $4 and r.device_id = d.id\n               left join rmm_jobs j on j.id = r.job_id\n               where d.id = $2\n               on conflict (id) do nothing\n               returning installed_by, user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "installed_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_installs",
+            "name": "installed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_installs",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Int4",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "47d59262fc327a58e6c17d26730d7071d4e37dfe6d6e9ca841645f9218c3d588"
+}

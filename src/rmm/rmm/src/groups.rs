@@ -229,6 +229,8 @@ pub enum GroupUserKind {
     ScheduledTask,
     /// Another group, whose rules name this one.
     Group,
+    /// An exclusion of updates.
+    Exclusion,
 }
 
 /// Something that uses a group.
@@ -626,6 +628,7 @@ pub async fn delete(
         .map(|u| match u.kind {
             UserKind::ScheduledTask => format!("the scheduled task {}", u.name),
             UserKind::Group => format!("the group {}", u.name),
+            UserKind::Exclusion => format!("the exclusion {}", u.name),
         })
         .collect();
     if !uses.is_empty() {
@@ -851,6 +854,7 @@ pub async fn used_by(
             kind: match u.kind {
                 UserKind::ScheduledTask => GroupUserKind::ScheduledTask,
                 UserKind::Group => GroupUserKind::Group,
+                UserKind::Exclusion => GroupUserKind::Exclusion,
             },
             id: u.id,
             short_id: u.short_id,

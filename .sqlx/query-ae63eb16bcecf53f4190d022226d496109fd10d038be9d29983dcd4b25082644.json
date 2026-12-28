@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with now as materialized (\n             select d.id, p.id as policy_id, p.settings,\n                    coalesce((select array_agg(distinct kb order by kb)\n                              from rmm_update_exclusions x cross join unnest(x.kbs) kb\n                              where x.id in (select e.exclusion_id from rmm_device_exclusions e\n                                             where e.device_id = d.id)), '{}') as excluded\n             from rmm_devices d\n             join rmm_device_policies a on a.device_id = d.id\n             left join rmm_policies p on p.id = a.update_policy_id\n             where d.id = any($1) and d.archived_at is null)\n         insert into rmm_device_patching as h (device_id, policy_id, settings, excluded, version)\n         select id, policy_id, settings, excluded, nextval('rmm_policy_version_seq') from now\n         on conflict (device_id) do update set\n             policy_id = excluded.policy_id, settings = excluded.settings,\n             excluded = excluded.excluded, version = excluded.version\n         where (h.policy_id, h.settings, h.excluded)\n                   is distinct from (excluded.policy_id, excluded.settings, excluded.excluded)\n            or h.version = 0\n         returning device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae63eb16bcecf53f4190d022226d496109fd10d038be9d29983dcd4b25082644"
+}

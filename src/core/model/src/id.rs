@@ -99,6 +99,18 @@ id_type!(
     /// Identifies a terminal session.
     TerminalSessionId
 );
+id_type!(
+    /// Identifies an update of an operating system.
+    UpdateId
+);
+id_type!(
+    /// Identifies one attempt to install an update on a device.
+    InstallId
+);
+id_type!(
+    /// Identifies an exclusion of updates.
+    ExclusionId
+);
 
 #[cfg(test)]
 mod tests {

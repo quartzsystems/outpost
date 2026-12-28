@@ -85,11 +85,60 @@ pub async fn candidates<'e>(
     .collect()
 }
 
+/// What a job has its devices do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    Task {
+        task: TaskId,
+        version: TaskVersionId,
+    },
+    /// Look for the updates they need.
+    Assess,
+    /// Install all that are pending or missing.
+    InstallAll,
+    /// Install these, as their maker names them: id and revision.
+    Install(Vec<(Uuid, i32)>),
+    Restart {
+        delay_seconds: i32,
+    },
+}
+
+impl What {
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::Task { .. } => "task",
+            Self::Assess => "assess",
+            Self::InstallAll => "install_all",
+            Self::Install(_) => "install",
+            Self::Restart { .. } => "restart",
+        }
+    }
+
+    fn read(
+        kind: &str,
+        task: Option<Uuid>,
+        version: Option<Uuid>,
+        updates: Value,
+        delay_seconds: i32,
+    ) -> Result<Self, Error> {
+        Ok(match (kind, task.zip(version)) {
+            ("task", Some((task, version))) => Self::Task {
+                task: TaskId::from_uuid(task),
+                version: TaskVersionId::from_uuid(version),
+            },
+            ("assess", _) => Self::Assess,
+            ("install_all", _) => Self::InstallAll,
+            ("install", _) => Self::Install(serde_json::from_value(updates).map_err(corrupt)?),
+            ("restart", _) => Self::Restart { delay_seconds },
+            _ => return Err(corrupt(format!("job kind {kind}"))),
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NewJob<'a> {
     pub id: JobId,
-    pub task_id: TaskId,
-    pub version_id: TaskVersionId,
+    pub what: What,
     pub started_by: Option<UserId>,
     pub scheduled: Option<ScheduledTaskId>,
     /// `[{"name", "value", "secret"}]`, the values of secrets null.
@@ -123,16 +172,28 @@ pub async fn create(
         Target::Group(id) => (None, None, Some(id.as_uuid())),
         _ => (None, None, None),
     };
+    let task = match job.what {
+        What::Task { task, version } => Some((task.as_uuid(), version.as_uuid())),
+        _ => None,
+    };
+    let updates = match &job.what {
+        What::Install(updates) => serde_json::to_value(updates).map_err(corrupt)?,
+        _ => Value::Array(Vec::new()),
+    };
+    let delay = match job.what {
+        What::Restart { delay_seconds } => delay_seconds,
+        _ => 0,
+    };
     let short_id = sqlx::query_scalar!(
         "insert into rmm_jobs (id, task_id, version_id, started_by, scheduled_task_id, parameters,
                                secrets, target, site_id, company_id, expires_at, finished_at,
-                               group_id)
+                               group_id, kind, updates, delay_seconds)
          values ($1, $2, $3, $4, $5, $6, case when $12 then $7::bytea end, $8, $9, $10, $11,
-                 case when not $12 then now() end, $13)
+                 case when not $12 then now() end, $13, $14, $15, $16)
          returning short_id",
         job.id.as_uuid(),
-        job.task_id.as_uuid(),
-        job.version_id.as_uuid(),
+        task.map(|t| t.0),
+        task.map(|t| t.1),
         job.started_by.map(|u| u.as_uuid()),
         job.scheduled.map(|s| s.as_uuid()),
         job.parameters,
@@ -143,6 +204,9 @@ pub async fn create(
         job.expires_at,
         waiting,
         group,
+        job.what.kind(),
+        updates,
+        delay,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -177,7 +241,7 @@ pub struct Pending {
     pub run: RunId,
     pub job: JobId,
     pub device: DeviceId,
-    pub version: TaskVersionId,
+    pub what: What,
     pub parameters: Value,
     pub secrets: Option<Vec<u8>>,
     /// The built-in variables about the device.
@@ -193,8 +257,9 @@ pub async fn pending<'e>(
     job: Option<JobId>,
 ) -> Result<Vec<Pending>, Error> {
     let devices: Option<Vec<Uuid>> = devices.map(|d| d.iter().map(DeviceId::as_uuid).collect());
-    Ok(sqlx::query!(
-        r#"select r.id, r.job_id, r.device_id, j.version_id, j.parameters, j.secrets,
+    sqlx::query!(
+        r#"select r.id, r.job_id, r.device_id, j.kind, j.task_id, j.version_id, j.updates,
+                  j.delay_seconds, j.parameters, j.secrets,
                   d.name, d.friendly_name, d.os_name, d.os_version, d.arch, d.device_type,
                   d.last_restart_at, c.name as company, s.name as site
            from rmm_job_runs r
@@ -214,35 +279,37 @@ pub async fn pending<'e>(
     .fetch_all(ex)
     .await?
     .into_iter()
-    .map(|r| Pending {
-        run: RunId::from_uuid(r.id),
-        job: JobId::from_uuid(r.job_id),
-        device: DeviceId::from_uuid(r.device_id),
-        version: TaskVersionId::from_uuid(r.version_id),
-        parameters: r.parameters,
-        secrets: r.secrets,
-        about: vec![
-            ("device_id", r.device_id.to_string()),
-            ("device_name", r.name),
-            ("device_friendly_name", r.friendly_name),
-            ("device_os", r.os_name),
-            ("device_os_version", r.os_version),
-            ("device_architecture", r.arch),
-            ("device_type", r.device_type),
-            (
-                "device_last_restart",
-                r.last_restart_at
-                    .and_then(|t| {
-                        t.format(&time::format_description::well_known::Rfc3339)
-                            .ok()
-                    })
-                    .unwrap_or_default(),
-            ),
-            ("company", r.company),
-            ("site", r.site),
-        ],
+    .map(|r| {
+        Ok(Pending {
+            run: RunId::from_uuid(r.id),
+            job: JobId::from_uuid(r.job_id),
+            device: DeviceId::from_uuid(r.device_id),
+            what: What::read(&r.kind, r.task_id, r.version_id, r.updates, r.delay_seconds)?,
+            parameters: r.parameters,
+            secrets: r.secrets,
+            about: vec![
+                ("device_id", r.device_id.to_string()),
+                ("device_name", r.name),
+                ("device_friendly_name", r.friendly_name),
+                ("device_os", r.os_name),
+                ("device_os_version", r.os_version),
+                ("device_architecture", r.arch),
+                ("device_type", r.device_type),
+                (
+                    "device_last_restart",
+                    r.last_restart_at
+                        .and_then(|t| {
+                            t.format(&time::format_description::well_known::Rfc3339)
+                                .ok()
+                        })
+                        .unwrap_or_default(),
+                ),
+                ("company", r.company),
+                ("site", r.site),
+            ],
+        })
     })
-    .collect())
+    .collect()
 }
 
 /// Runs of these devices that somebody wants stopped, and that are not over.
@@ -574,9 +641,9 @@ macro_rules! jobs {
     ($ex:expr, $rest:literal $(, $arg:expr)* $(,)?) => {
         sqlx::query!(
             // $1 is always the companies the reader may see.
-            r#"select j.id, j.short_id, j.task_id, t.short_id as task_short_id,
+            r#"select j.id, j.short_id, t.id as task_id, t.short_id as task_short_id,
                       v.name as task_name, t.archived_at is not null as "task_deleted!", v.kind,
-                      j.version_id, v.number, j.started_by, j.scheduled_task_id, j.parameters,
+                      v.id as version_id, v.number, j.started_by, j.scheduled_task_id, j.parameters,
                       j.target, j.expires_at, j.created_at, j.finished_at,
                       (select btrim(u.first_name || ' ' || u.last_name) from users u
                        where u.id = j.started_by) as starter,
@@ -798,7 +865,7 @@ pub async fn id_for_short_id<'e>(ex: impl PgExecutor<'e>, short_id: i64) -> Resu
         .ok_or(Error::NotFound)
 }
 
-/// The people who started jobs with runs in these companies, by name.
+/// The people who started tasks with runs in these companies, by name.
 pub async fn starters<'e>(
     ex: impl PgExecutor<'e>,
     only: Option<&[CompanyId]>,
@@ -808,6 +875,7 @@ pub async fn starters<'e>(
         r#"select u.id, btrim(u.first_name || ' ' || u.last_name) as "name!" from users u
            where exists (select 1 from rmm_jobs j
                          where j.started_by = u.id and j.scheduled_task_id is null
+                           and j.kind = 'task'
                            and ($1::uuid[] is null
                                 or exists (select 1 from rmm_job_runs r
                                            where r.job_id = j.id and r.company_id = any($1))))
@@ -929,8 +997,8 @@ pub struct Run {
 macro_rules! runs {
     ($ex:expr, $rest:literal $(, $arg:expr)* $(,)?) => {
         sqlx::query!(
-            r#"select r.id, r.job_id, j.short_id as job_short_id, j.task_id,
-                      t.short_id as task_short_id, v.name as task_name, v.kind, j.version_id,
+            r#"select r.id, r.job_id, j.short_id as job_short_id, t.id as task_id,
+                      t.short_id as task_short_id, v.name as task_name, v.kind, v.id as version_id,
                       (select btrim(u.first_name || ' ' || u.last_name) from users u
                        where u.id = j.started_by) as starter,
                       (select s.name from rmm_scheduled_tasks s
@@ -1156,8 +1224,10 @@ mod tests {
         let id = JobId::new();
         let new = NewJob {
             id,
-            task_id: task.task_id,
-            version_id: task.id,
+            what: What::Task {
+                task: task.task_id,
+                version: task.id,
+            },
             started_by: Some(user),
             scheduled: None,
             parameters: json!([]),

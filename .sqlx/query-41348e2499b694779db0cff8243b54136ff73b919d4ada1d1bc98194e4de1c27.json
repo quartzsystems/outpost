@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_update_exclusion_targets\n             (exclusion_id, company_id, site_id, group_id, device_id)\n         select $1::uuid, id, null::uuid, null::uuid, null::uuid from companies\n         where id = any($2) and archived_at is null\n         union all\n         select $1, null, id, null, null from company_sites\n         where id = any($3) and archived_at is null\n         union all\n         select $1, null, null, id, null from rmm_groups\n         where id = any($4) and archived_at is null\n         union all\n         select $1, null, null, null, id from rmm_devices\n         where id = any($5) and archived_at is null\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "41348e2499b694779db0cff8243b54136ff73b919d4ada1d1bc98194e4de1c27"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_patching as h\n             (device_id, available, applied_version, automation, restored_at, held,\n              settings_problem, assessed_at, assessment_failed_at, error_code, error,\n              restart_pending_since, next_assessment_at, next_download_at, next_install_at,\n              next_feature_install_at, next_restart_at)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)\n         on conflict (device_id) do update set\n             available = excluded.available, applied_version = excluded.applied_version,\n             automation = excluded.automation, restored_at = excluded.restored_at,\n             held = excluded.held, settings_problem = excluded.settings_problem,\n             assessed_at = excluded.assessed_at,\n             assessment_failed_at = excluded.assessment_failed_at,\n             error_code = excluded.error_code, error = excluded.error,\n             restart_pending_since = excluded.restart_pending_since,\n             next_assessment_at = excluded.next_assessment_at,\n             next_download_at = excluded.next_download_at,\n             next_install_at = excluded.next_install_at,\n             next_feature_install_at = excluded.next_feature_install_at,\n             next_restart_at = excluded.next_restart_at\n         where (h.available, h.applied_version, h.automation, h.restored_at, h.held,\n                h.settings_problem, h.assessed_at, h.assessment_failed_at, h.error_code, h.error,\n                h.restart_pending_since, h.next_assessment_at, h.next_download_at,\n                h.next_install_at, h.next_feature_install_at, h.next_restart_at)\n               is distinct from\n               (excluded.available, excluded.applied_version, excluded.automation,\n                excluded.restored_at, excluded.held, excluded.settings_problem,\n                excluded.assessed_at, excluded.assessment_failed_at, excluded.error_code,\n                excluded.error, excluded.restart_pending_since, excluded.next_assessment_at,\n                excluded.next_download_at, excluded.next_install_at,\n                excluded.next_feature_install_at, excluded.next_restart_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int8",
+        "Bool",
+        "Timestamptz",
+        "TextArray",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Int4",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37a537b92b277c53b0f2b1ad9898bfce066d87bd9fca17f04dd147c5bd2f7aef"
+}

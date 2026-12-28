@@ -3314,7 +3314,7 @@ export interface components {
             short_id: number;
         };
         /** @enum {string} */
-        GroupUserKind: "scheduled_task" | "group";
+        GroupUserKind: "scheduled_task" | "group" | "exclusion";
         GroupUserList: {
             items: components["schemas"]["GroupUser"][];
         };

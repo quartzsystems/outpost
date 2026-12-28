@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with modes as materialized (\n             select h.device_id, h.excluded,\n                    coalesce((select jsonb_object_agg(r ->> 'classification', r ->> 'mode')\n                              from jsonb_array_elements(h.settings -> 'rules') r), '{}') as modes\n             from rmm_device_patching h where h.device_id = any($1)),\n         now as (\n             select u.device_id, u.update_id,\n                    rmm_update_status(m.modes ->> w.classification, u.state,\n                                      coalesce(w.kb = any(m.excluded), false),\n                                      u.missing_since is not null) as status\n             from modes m\n             join rmm_device_updates u on u.device_id = m.device_id\n             join rmm_updates w on w.id = u.update_id)\n         update rmm_device_updates u set status = now.status, status_since = now()\n         from now\n         where u.device_id = now.device_id and u.update_id = now.update_id\n           and u.status is distinct from now.status",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a04a7714a6b24c4dc984acc95a8cd8ef9d90951baf15175e494948b8cd3b0ce"
+}

@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select h.device_id, h.version, h.settings, h.excluded\n         from rmm_device_patching h join rmm_devices d on d.id = h.device_id\n         where h.device_id = any($1) and d.command_key = $2 and d.archived_at is null\n           and h.version > 0 and ($3 or h.applied_version is distinct from h.version)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "settings",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "excluded",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "excluded"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Bytea",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "68b22f88c2f0cc52c87f4c4a42385d0ca82c4753595a8bf22c20d7ec8c1fb96f"
+}

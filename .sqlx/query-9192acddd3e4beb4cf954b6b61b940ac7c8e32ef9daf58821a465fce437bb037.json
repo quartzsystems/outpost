@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select r.id, r.job_id, j.short_id as job_short_id, j.task_id,\n                      t.short_id as task_short_id, v.name as task_name, v.kind, j.version_id,\n                      (select btrim(u.first_name || ' ' || u.last_name) from users u\n                       where u.id = j.started_by) as starter,\n                      (select s.name from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_name,\n                      r.device_id, d.short_id as device_short_id, d.friendly_name as device_name,\n                      r.company_id, c.name as company_name, s.name as site_name, r.status,\n                      r.reason, r.exit_code, r.created_at, r.sent_at, r.started_at, r.finished_at,\n                      r.cancel_requested, r.output_bytes, r.stored_bytes, r.output_removed, r.rows\n               from rmm_job_runs r\n               join rmm_jobs j on j.id = r.job_id\n               join rmm_tasks t on t.id = j.task_id\n               join rmm_task_versions v on v.id = j.version_id\n               join rmm_devices d on d.id = r.device_id\n               join companies c on c.id = r.company_id\n               join company_sites s on s.id = r.site_id where r.device_id = $1 and ($2::uuid[] is null or r.company_id = any($2))\n         order by r.created_at desc, r.id desc offset $3 limit $4",
+  "query": "select r.id, r.job_id, j.short_id as job_short_id, t.id as task_id,\n                      t.short_id as task_short_id, v.name as task_name, v.kind, v.id as version_id,\n                      (select btrim(u.first_name || ' ' || u.last_name) from users u\n                       where u.id = j.started_by) as starter,\n                      (select s.name from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_name,\n                      r.device_id, d.short_id as device_short_id, d.friendly_name as device_name,\n                      r.company_id, c.name as company_name, s.name as site_name, r.status,\n                      r.reason, r.exit_code, r.created_at, r.sent_at, r.started_at, r.finished_at,\n                      r.cancel_requested, r.output_bytes, r.stored_bytes, r.output_removed, r.rows\n               from rmm_job_runs r\n               join rmm_jobs j on j.id = r.job_id\n               join rmm_tasks t on t.id = j.task_id\n               join rmm_task_versions v on v.id = j.version_id\n               join rmm_devices d on d.id = r.device_id\n               join companies c on c.id = r.company_id\n               join company_sites s on s.id = r.site_id where r.id = $1",
   "describe": {
     "columns": [
       {
@@ -42,8 +42,8 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "rmm_jobs",
-            "name": "task_id"
+            "table": "rmm_tasks",
+            "name": "id"
           }
         }
       },
@@ -86,8 +86,8 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "rmm_jobs",
-            "name": "version_id"
+            "table": "rmm_task_versions",
+            "name": "id"
           }
         }
       },
@@ -304,10 +304,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "UuidArray",
-        "Int8",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -341,5 +338,5 @@
       false
     ]
   },
-  "hash": "16e1b4628376cd21236c856160c72ce4cc204298fe5b82a6538c56e5291a4f26"
+  "hash": "9192acddd3e4beb4cf954b6b61b940ac7c8e32ef9daf58821a465fce437bb037"
 }

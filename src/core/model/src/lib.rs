@@ -10,6 +10,7 @@ mod company;
 mod device;
 mod device_group;
 mod error;
+mod exclusion;
 mod id;
 mod instance;
 mod policy;
@@ -37,10 +38,11 @@ pub use device_group::{
     TextOp, VersionOp, VersionTextOp,
 };
 pub use error::ValidationError;
+pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
 pub use id::{
     AlertId, AuditId, CheckId, CompanyId, CompanyStatusId, CompanyTypeId, DeviceGroupId, DeviceId,
-    EnrollmentTokenId, GroupId, JobId, PackageId, PolicyId, RoleId, RunId, ScheduledTaskId,
-    SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UserId,
+    EnrollmentTokenId, ExclusionId, GroupId, InstallId, JobId, PackageId, PolicyId, RoleId, RunId,
+    ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,

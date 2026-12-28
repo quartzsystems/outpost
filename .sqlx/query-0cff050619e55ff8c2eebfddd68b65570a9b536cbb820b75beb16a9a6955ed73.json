@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_patching (device_id, report_sha256)\n         select n.device, n.sha256 from unnest($1::uuid[], $2::bytea[]) as n (device, sha256)\n         where n.device = any($3)\n         on conflict (device_id) do update set report_sha256 = excluded.report_sha256",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "ByteaArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0cff050619e55ff8c2eebfddd68b65570a9b536cbb820b75beb16a9a6955ed73"
+}

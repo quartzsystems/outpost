@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_device_updates u set missing_since = n.since\n         from rmm_updates w\n         left join unnest($2::uuid[], $3::timestamptz[]) as n (id, since) on n.id = w.update_id\n         where u.device_id = $1 and w.id = u.update_id and u.state = 'needed'\n           and u.missing_since is distinct from n.since",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eef8e8753f1c0665116eb5b5a7f35509d5a25c32f183ef02fe474b50973a13f9"
+}

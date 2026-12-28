@@ -287,6 +287,34 @@ pub async fn leads_back(
     Ok(false)
 }
 
+/// Whether an exclusion is assigned to a group whose rules, or those of a
+/// group they name, look at how up to date a device is. What the exclusion
+/// changes could then put the device in and out for ever.
+pub async fn exclusions_go_round(conn: &mut PgConnection) -> Result<bool, Error> {
+    let all = all_rules(&mut *conn).await?;
+    let mut next: Vec<DeviceGroupId> = sqlx::query_scalar!(
+        r#"select distinct group_id as "group_id!" from rmm_update_exclusion_targets
+           where group_id is not null"#
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(DeviceGroupId::from_uuid)
+    .collect();
+    let mut seen = HashSet::new();
+    while let Some(group) = next.pop() {
+        if seen.insert(group)
+            && let Some(rules) = all.get(&group)
+        {
+            if rules.look_at_compliance() {
+                return Ok(true);
+            }
+            next.extend(rules.group_ids());
+        }
+    }
+    Ok(false)
+}
+
 /// Stores a group, new or changed, and works out who is in it. The caller
 /// holds [`lock`] and has checked what the rules name.
 pub async fn save(
@@ -368,6 +396,7 @@ pub enum UserKind {
     ScheduledTask,
     /// Another group, whose rules name it.
     Group,
+    Exclusion,
 }
 
 /// Something that uses a group.
@@ -388,11 +417,14 @@ pub async fn uses(conn: &mut PgConnection, id: DeviceGroupId) -> Result<Vec<Use>
         .map(|(group, _)| group.as_uuid())
         .collect();
     Ok(sqlx::query!(
-        r#"select true as "scheduled!", id as "id!", short_id as "short_id!", name as "name!"
+        r#"select 1 as "kind!", id as "id!", short_id as "short_id!", name as "name!"
            from rmm_scheduled_tasks where group_id = $1 and archived_at is null
            union all
-           select false, id, short_id, name from rmm_groups where id = any($2)
-           order by 1 desc, 4, 2"#,
+           select 2, x.id, x.short_id, x.name from rmm_update_exclusions x
+           join rmm_update_exclusion_targets t on t.exclusion_id = x.id where t.group_id = $1
+           union all
+           select 3, id, short_id, name from rmm_groups where id = any($2)
+           order by 1, 4, 2"#,
         id.as_uuid(),
         &naming,
     )
@@ -400,10 +432,10 @@ pub async fn uses(conn: &mut PgConnection, id: DeviceGroupId) -> Result<Vec<Use>
     .await?
     .into_iter()
     .map(|r| Use {
-        kind: if r.scheduled {
-            UserKind::ScheduledTask
-        } else {
-            UserKind::Group
+        kind: match r.kind {
+            1 => UserKind::ScheduledTask,
+            2 => UserKind::Exclusion,
+            _ => UserKind::Group,
         },
         id: r.id,
         short_id: r.short_id,

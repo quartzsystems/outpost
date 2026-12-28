@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select r.id, r.job_id, r.device_id, j.version_id, j.parameters, j.secrets,\n                  d.name, d.friendly_name, d.os_name, d.os_version, d.arch, d.device_type,\n                  d.last_restart_at, c.name as company, s.name as site\n           from rmm_job_runs r\n           join rmm_jobs j on j.id = r.job_id\n           join rmm_devices d on d.id = r.device_id\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           where r.status = 'queued' and j.expires_at > now() and d.archived_at is null\n             and d.command_key = $1\n             and ($2::uuid[] is null or r.device_id = any($2))\n             and ($3::uuid is null or r.job_id = $3)\n           order by r.id",
+  "query": "select r.id, r.job_id, r.device_id, j.kind, j.task_id, j.version_id, j.updates,\n                  j.delay_seconds, j.parameters, j.secrets,\n                  d.name, d.friendly_name, d.os_name, d.os_version, d.arch, d.device_type,\n                  d.last_restart_at, c.name as company, s.name as site\n           from rmm_job_runs r\n           join rmm_jobs j on j.id = r.job_id\n           join rmm_devices d on d.id = r.device_id\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           where r.status = 'queued' and j.expires_at > now() and d.archived_at is null\n             and d.command_key = $1\n             and ($2::uuid[] is null or r.device_id = any($2))\n             and ($3::uuid is null or r.job_id = $3)\n           order by r.id",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,28 @@
       },
       {
         "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "version_id",
         "type_info": "Uuid",
         "origin": {
@@ -48,7 +70,29 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
+        "name": "updates",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "updates"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "delay_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "delay_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "parameters",
         "type_info": "Jsonb",
         "origin": {
@@ -59,7 +103,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 9,
         "name": "secrets",
         "type_info": "Bytea",
         "origin": {
@@ -70,7 +114,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 10,
         "name": "name",
         "type_info": "Text",
         "origin": {
@@ -81,7 +125,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 11,
         "name": "friendly_name",
         "type_info": "Text",
         "origin": {
@@ -92,7 +136,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 12,
         "name": "os_name",
         "type_info": "Text",
         "origin": {
@@ -103,7 +147,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 13,
         "name": "os_version",
         "type_info": "Text",
         "origin": {
@@ -114,7 +158,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 14,
         "name": "arch",
         "type_info": "Text",
         "origin": {
@@ -125,7 +169,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 15,
         "name": "device_type",
         "type_info": "Text",
         "origin": {
@@ -136,7 +180,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 16,
         "name": "last_restart_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -147,7 +191,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 17,
         "name": "company",
         "type_info": "Text",
         "origin": {
@@ -158,7 +202,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 18,
         "name": "site",
         "type_info": "Text",
         "origin": {
@@ -181,6 +225,10 @@
       false,
       false,
       false,
+      true,
+      true,
+      false,
+      false,
       false,
       true,
       false,
@@ -194,5 +242,5 @@
       false
     ]
   },
-  "hash": "95fff343bd20a7a3b011fbaaf529a4dcfe6eae18c6012bcc0bb537f0044b9a05"
+  "hash": "f5870e2d99dd471698c37224ff7cf91b26a3bfc314e487169fe9aaf499351549"
 }

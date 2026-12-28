@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_device_updates u using rmm_devices d\n         where u.device_id = any($1) and d.id = u.device_id and d.archived_at is not null\n         returning u.device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_updates",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "48b5ae35493dd0fea3d5c622ad5d4163089684e688b92f3fc329abf105a204d6"
+}

@@ -18,6 +18,7 @@ pub mod device_groups;
 pub mod devices;
 pub mod enrollment;
 mod error;
+pub mod exclusions;
 pub mod groups;
 pub mod home;
 pub mod instance_keys;
@@ -38,6 +39,7 @@ pub mod settings;
 pub mod sites;
 pub mod tasks;
 pub mod terminals;
+pub mod updates;
 pub mod users;
 
 use std::time::Duration;

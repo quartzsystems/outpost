@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_update_exclusions where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff033c1bfb7c98e2f0a51cdd0c36cdd48ed5e0b887374ec53655eeb6f1938b06"
+}

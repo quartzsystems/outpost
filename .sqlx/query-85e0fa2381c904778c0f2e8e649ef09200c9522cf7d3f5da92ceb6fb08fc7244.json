@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select x.id, x.short_id, x.name, x.note, x.kbs, x.everywhere, x.created_by,\n                  btrim(u.first_name || ' ' || u.last_name) as \"creator!\", x.created_at,\n                  x.updated_at\n           from rmm_update_exclusions x join users u on u.id = x.created_by\n           where $1::uuid[] is null or x.id = any($1)\n           order by lower(x.name), x.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kbs",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "kbs"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "everywhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "everywhere"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "creator!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_exclusions",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "85e0fa2381c904778c0f2e8e649ef09200c9522cf7d3f5da92ceb6fb08fc7244"
+}
