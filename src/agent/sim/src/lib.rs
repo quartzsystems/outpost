@@ -15,7 +15,8 @@ use tokio::{net::TcpStream, time::Instant};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use wire::{
     AgentMessage, CommandKeyTrusted, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello,
-    JobContent, JobContents, Message as _, Policy, ServerMessage, Welcome, server_message::Body,
+    JobContent, JobContents, Message as _, Policy, ServerMessage, TerminalRequest, TerminalTicket,
+    Welcome, server_message::Body,
 };
 
 /// Why a simulated step failed.
@@ -147,6 +148,36 @@ impl Device {
         }
     }
 
+    /// Checks a terminal's ticket as a real device does.
+    pub fn verify_ticket(&self, ticket: &TerminalTicket) -> Result<TerminalRequest, Error> {
+        Command {
+            purpose: Purpose::Terminal,
+            device_id: &self.id,
+            id: &ticket.session_id,
+            expires_at: ticket.expires_at,
+            content: &ticket.request,
+        }
+        .verify(
+            &self.command_key,
+            &ticket.signature,
+            self.clock_ms.unwrap_or_else(now_ms) / 1000,
+        )
+        .map_err(other)?;
+        TerminalRequest::decode(&*ticket.request).map_err(other)
+    }
+
+    /// Opens a terminal's own connection and presents its ticket.
+    pub async fn connect_terminal(&self, ticket: TerminalTicket) -> Result<Connection, Error> {
+        let (mut connection, nonce) = Connection::open(&self.server, Role::Terminal).await?;
+        connection.send(self.hello(Role::Terminal, &nonce)?).await?;
+        match connection.next_within(HANDSHAKE_LIMIT).await? {
+            Body::Welcome(_) => {}
+            _ => return Err(other("the server did not answer with a welcome")),
+        }
+        connection.send(ticket).await?;
+        Ok(connection)
+    }
+
     /// The answer to a challenge, for tests to send changed or elsewhere.
     pub fn hello(&self, role: Role, nonce: &[u8]) -> Result<Hello, Error> {
         let signature = Handshake {
@@ -255,10 +286,7 @@ pub struct Connection {
 impl Connection {
     /// Opens a connection and waits for the challenge, without answering it.
     pub async fn open(server: &str, role: Role) -> Result<(Self, Vec<u8>), Error> {
-        let url = format!(
-            "{}/api/v1/{role}/agent",
-            server.replacen("http://", "ws://", 1)
-        );
+        let url = server.replacen("http://", "ws://", 1) + role.path();
         let (socket, _) = tokio_tungstenite::connect_async(url).await.map_err(other)?;
         let mut connection = Self {
             socket,

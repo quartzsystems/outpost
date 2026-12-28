@@ -921,6 +921,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/agent/terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The WebSocket `outpost-agent` opens for a terminal it was asked for. */
+        get: operations["connectAgentTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/alert-settings": {
         parameters: {
             query?: never;
@@ -1219,6 +1236,43 @@ export interface paths {
         };
         /** What is installed on a device, by name. */
         get: operations["getDeviceSoftware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a terminal on a device that is online: a shell of its system
+         *     account.
+         */
+        post: operations["openTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/terminal-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List who had a terminal on a device, the latest 200, newest first. */
+        get: operations["listTerminalSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1853,6 +1907,60 @@ export interface paths {
         put?: never;
         /** Save an earlier version again, as the latest. */
         post: operations["restoreTaskVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/terminal-sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End a terminal, one's own or somebody else's. */
+        delete: operations["endTerminal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/terminal-sessions/{id}/attach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get another address for one's own terminal, whose connection was lost. */
+        post: operations["attachTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/terminal-sessions/{id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The WebSocket of a browser, at an address from `openTerminal` or
+         *     `attachTerminal`.
+         */
+        get: operations["connectTerminal"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2647,6 +2755,8 @@ export interface components {
             short_id: number;
             /** @description Assigned to the device itself, or inherited. */
             source: components["schemas"]["PolicySourceView"];
+            /** @description Whether the policy lets terminals open. */
+            terminal: boolean;
             /** Format: int64 */
             version: number;
         };
@@ -3197,6 +3307,16 @@ export interface components {
              *     left out. Null: only on devices that are online now.
              */
             wait_seconds?: number | null;
+        };
+        NewTerminal: {
+            /**
+             * Format: int32
+             * @description The size to begin with.
+             */
+            columns: number;
+            /** Format: int32 */
+            rows: number;
+            shell?: components["schemas"]["TerminalShell"] | null;
         };
         /**
          * @description The operating system's family.
@@ -4157,6 +4277,51 @@ export interface components {
              */
             version_id: string;
         };
+        /**
+         * @description Where a browser connects to a terminal.
+         *
+         *     Binary messages are what is typed and shown. Text messages are JSON. The
+         *     server sends `{"type":"attached","position":n}` first, where in all that
+         *     was shown the next byte is; `{"type":"typed","bytes":n}`, how much of what
+         *     was typed on this connection the device has taken; and
+         *     `{"type":"ended","reason":"..."}` last. The browser sends
+         *     `{"type":"drawn","position":n}`, up to where it has drawn;
+         *     `{"type":"size","columns":n,"rows":n}`; and `{"type":"end"}`.
+         */
+        TerminalAddress: {
+            /**
+             * @description A path for one WebSocket, within 30 seconds. With `position` it goes
+             *     on from there, if that is still kept.
+             */
+            address: string;
+            /** Format: uuid */
+            id: string;
+            shell: components["schemas"]["TerminalShell"];
+        };
+        TerminalSessionList: {
+            items: components["schemas"]["TerminalSessionView"][];
+        };
+        /** @description Who had a terminal, and how it ended. */
+        TerminalSessionView: {
+            /** Format: int64 */
+            bytes_shown: number;
+            /** Format: int64 */
+            bytes_typed: number;
+            /** Format: date-time */
+            created_at: string;
+            end_reason: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: uuid */
+            id: string;
+            ip: string | null;
+            shell: string;
+            /** Format: date-time */
+            started_at: string | null;
+            user: components["schemas"]["StartedBy"];
+        };
+        /** @enum {string} */
+        TerminalShell: "powershell" | "command_prompt" | "login_shell";
         /**
          * @description A secret to add to an authenticator app. Confirm it with a code before
          *     `expires_at`, or start again.
@@ -6800,6 +6965,42 @@ export interface operations {
             };
         };
     };
+    connectAgentTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected; the server speaks first */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getAlertSettings: {
         parameters: {
             query?: never;
@@ -7644,6 +7845,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceSoftware"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTerminal"];
+            };
+        };
+        responses: {
+            /** @description Where to connect */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalAddress"];
+                };
+            };
+            /** @description Needs terminal.connect */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is offline (`offline`), its policy has Terminal off (`terminal_off`), or four are open on it (`too_many`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listTerminalSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalSessionList"];
                 };
             };
             /** @description No such device */
@@ -9523,6 +9819,123 @@ export interface operations {
                 };
             };
             /** @description No such task or version */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Terminal session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It ends */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs terminal.connect */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such terminal, or it has ended */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    attachTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Terminal session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to connect */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalAddress"];
+                };
+            };
+            /** @description No such terminal of yours, or it has ended */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectTerminal: {
+        parameters: {
+            query: {
+                ticket: string;
+                /**
+                 * @description How much of what was shown this page has. Without it, it gets the
+                 *     latest there is.
+                 */
+                position?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Terminal session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The address was used, or is too old */
             404: {
                 headers: {
                     [name: string]: unknown;

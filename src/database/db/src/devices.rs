@@ -27,6 +27,7 @@ macro_rules! devices {
                       d.clock_offset, d.rmm_policy_version, d.remote_policy_version,
                       d.remote_access, p.id as policy_id, p.short_id as policy_short_id,
                       p.name as policy_name, p.version as policy_version,
+                      (p.settings ->> 'terminal')::boolean as "terminal!",
                       e.source as "policy_source!", n.open as "open_alerts!",
                       n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at
                from rmm_devices d
@@ -84,6 +85,7 @@ macro_rules! devices {
                     rmm_version: r.rmm_policy_version,
                     remote_version: r.remote_policy_version,
                     remote_access: r.remote_access,
+                    terminal: r.terminal,
                 },
                 open_alerts: r.open_alerts,
                 // "critical" sorts before "warning".

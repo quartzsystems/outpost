@@ -34,6 +34,7 @@ mod scheduled;
 mod start;
 mod status;
 mod tasks;
+mod terminals;
 mod tokens;
 
 use std::sync::{Arc, Mutex};
@@ -82,6 +83,7 @@ pub struct Rmm {
     output_days_changed: Arc<Notify>,
     /// Something may be due sooner than it was.
     schedules_changed: Arc<Notify>,
+    terminals: terminals::Terminals,
 }
 
 type ForRuns = (
@@ -122,6 +124,7 @@ impl Rmm {
             counting: runs::Counting::default(),
             output_days_changed: Arc::new(Notify::new()),
             schedules_changed: Arc::new(Notify::new()),
+            terminals: terminals::Terminals::default(),
         }
     }
 
@@ -139,6 +142,9 @@ impl Rmm {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let (Some(to_write), Some((to_deliver, reports))) = (to_write, for_runs) {
+            if let Err(e) = db::terminals::end_all(&self.pool).await {
+                tracing::error!(error = %e, "noting that terminals ended failed");
+            }
             tokio::join!(
                 self.clone().write_minutes(to_write),
                 self.clone().keep_streams(),
@@ -222,6 +228,11 @@ where
         .routes(routes!(scheduled::pause))
         .routes(routes!(scheduled::resume))
         .routes(routes!(scheduled::firings))
+        .routes(routes!(terminals::create))
+        .routes(routes!(terminals::list))
+        .routes(routes!(terminals::attach))
+        .routes(routes!(terminals::connect))
+        .routes(routes!(terminals::end))
         .routes(routes!(events::stream))
 }
 
@@ -234,4 +245,5 @@ where
     OpenApiRouter::new()
         .routes(routes!(enroll::enroll))
         .routes(routes!(agent::connect))
+        .routes(routes!(terminals::connect_device))
 }

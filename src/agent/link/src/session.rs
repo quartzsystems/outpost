@@ -15,7 +15,7 @@ use tokio::{
 use tokio_tungstenite::{
     WebSocketStream, client_async_with_config,
     tungstenite::{
-        Message,
+        Error as WebSocketError, Message,
         client::IntoClientRequest,
         protocol::{CloseFrame, WebSocketConfig, frame::coding::CloseCode},
     },
@@ -114,57 +114,11 @@ impl Link {
     async fn open(&self, identity: &Identity, url: &str) -> Result<Session, Error> {
         let address = Address::parse(url)?;
         let stream = connect(&address).await?;
-        timeout(HANDSHAKE_LIMIT, self.handshake(identity, &address, stream))
+        let shaking = handshake(identity, &address, stream, self.role, &self.version);
+        let (socket, welcome) = timeout(HANDSHAKE_LIMIT, shaking)
             .await
-            .map_err(|_| address.timed_out())?
-    }
-
-    async fn handshake(
-        &self,
-        identity: &Identity,
-        address: &Address,
-        stream: Stream,
-    ) -> Result<Session, Error> {
-        let scheme = if address.secure { "wss" } else { "ws" };
-        let request = format!(
-            "{scheme}://{}/api/v1/{}/agent",
-            address.authority, self.role
-        )
-        .into_client_request()
-        .map_err(|e| address.protocol(e))?;
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(MAX_MESSAGE_BYTES))
-            .max_frame_size(Some(MAX_MESSAGE_BYTES));
-        let (mut socket, _) = client_async_with_config(request, stream, Some(config))
-            .await
-            .map_err(|e| address.protocol(e))?;
-
-        let Body::Challenge(challenge) = receive(&mut socket).await? else {
-            return Err(address.protocol("it did not begin with a challenge"));
-        };
-        let signature = Handshake {
-            challenge: &challenge.nonce,
-            device_id: &identity.device_id,
-            role: self.role,
-            host: &address.authority,
-        }
-        .sign(&identity.key);
-        send(
-            &mut socket,
-            Hello {
-                device_id: identity.device_id.clone(),
-                version: self.version.clone(),
-                host: address.authority.clone(),
-                signature: signature.to_vec(),
-                clock_ms: clock_ms(),
-            }
-            .into(),
-        )
-        .await?;
-        match receive(&mut socket).await? {
-            Body::Welcome(welcome) => Ok(Session { socket, welcome }),
-            _ => Err(address.protocol("it did not answer with a welcome")),
-        }
+            .map_err(|_| address.timed_out())??;
+        Ok(Session { socket, welcome })
     }
 
     /// Keeps a session going, across changes of the server's address.
@@ -276,6 +230,53 @@ impl Link {
     }
 }
 
+/// Opens the connection for a role, and proves which device this is.
+pub(crate) async fn handshake(
+    identity: &Identity,
+    address: &Address,
+    stream: Stream,
+    role: Role,
+    version: &str,
+) -> Result<(WebSocketStream<Stream>, Welcome), Error> {
+    let scheme = if address.secure { "wss" } else { "ws" };
+    let request = format!("{scheme}://{}{}", address.authority, role.path())
+        .into_client_request()
+        .map_err(|e| address.protocol(e))?;
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_MESSAGE_BYTES))
+        .max_frame_size(Some(MAX_MESSAGE_BYTES));
+    let (mut socket, _) = client_async_with_config(request, stream, Some(config))
+        .await
+        .map_err(|e| address.protocol(e))?;
+
+    let Body::Challenge(challenge) = receive(&mut socket).await? else {
+        return Err(address.protocol("it did not begin with a challenge"));
+    };
+    let signature = Handshake {
+        challenge: &challenge.nonce,
+        device_id: &identity.device_id,
+        role,
+        host: &address.authority,
+    }
+    .sign(&identity.key);
+    send(
+        &mut socket,
+        Hello {
+            device_id: identity.device_id.clone(),
+            version: version.to_owned(),
+            host: address.authority.clone(),
+            signature: signature.to_vec(),
+            clock_ms: clock_ms(),
+        }
+        .into(),
+    )
+    .await?;
+    match receive(&mut socket).await? {
+        Body::Welcome(welcome) => Ok((socket, welcome)),
+        _ => Err(address.protocol("it did not answer with a welcome")),
+    }
+}
+
 /// This device's clock, in milliseconds since 1970.
 pub fn clock_ms() -> i64 {
     std::time::SystemTime::now()
@@ -312,7 +313,9 @@ pub async fn probe(identity: &Identity, version: &str) -> Result<(), Error> {
 }
 
 /// The next thing the server says that this version knows.
-async fn receive(socket: &mut WebSocketStream<Stream>) -> Result<Body, Error> {
+pub(crate) async fn receive(
+    socket: &mut (impl StreamExt<Item = Result<Message, WebSocketError>> + Unpin),
+) -> Result<Body, Error> {
     let lost = |reason: String| Error::Protocol {
         host: "the server".into(),
         reason,
@@ -337,7 +340,7 @@ async fn receive(socket: &mut WebSocketStream<Stream>) -> Result<Body, Error> {
 }
 
 async fn send(socket: &mut WebSocketStream<Stream>, message: AgentMessage) -> Result<(), Error> {
-    let sent = socket.send(Message::Binary(message.to_frame().into()));
+    let sent = socket.send(frame(message));
     // A connection that is gone may leave the buffers full and never fail.
     match timeout(SILENCE_LIMIT, sent).await {
         Ok(Ok(())) => Ok(()),
@@ -345,10 +348,18 @@ async fn send(socket: &mut WebSocketStream<Stream>, message: AgentMessage) -> Re
     }
 }
 
-async fn goodbye(socket: &mut WebSocketStream<Stream>) {
+pub(crate) fn frame(message: AgentMessage) -> Message {
+    Message::Binary(message.to_frame().into())
+}
+
+pub(crate) async fn goodbye(socket: &mut (impl SinkExt<Message> + Unpin)) {
     let frame = CloseFrame {
         code: CloseCode::Normal,
         reason: "bye".into(),
     };
-    let _ = timeout(Duration::from_secs(2), socket.close(Some(frame))).await;
+    let _ = timeout(Duration::from_secs(2), async {
+        let _ = socket.send(Message::Close(Some(frame))).await;
+        let _ = socket.close().await;
+    })
+    .await;
 }

@@ -18,6 +18,7 @@ pub mod net;
 mod outbox;
 mod queue;
 mod session;
+pub mod terminal;
 
 pub use backoff::share_of;
 pub use identity::{Identity, write_private};

@@ -67,6 +67,7 @@ export function device(n: number, name: string, over: Partial<Device> = {}): Dev
       rmm_version: 1,
       remote_version: 1,
       remote_access: true,
+      terminal: true,
     },
     alerts: { open: 0, worst: null },
     created_at: "2026-03-01T00:00:00Z",

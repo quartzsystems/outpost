@@ -104,7 +104,14 @@ fn protect(directory: &Path) {
     }
     let done = std::process::Command::new(tool.join("icacls.exe"))
         .arg(directory)
-        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "/Q"])
+        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F"])
+        // The installer, which administrators run, has to see what is there,
+        // take it back and delete it; but nobody reads it by chance.
+        .args([
+            "/grant:r",
+            "*S-1-5-32-544:(OI)(CI)(DE,DC,RC,WDAC,WO,RA,REA,X,S)",
+        ])
+        .args(["/grant", "*S-1-5-32-544:(CI)(RD)", "/Q"])
         .output();
     if !done.is_ok_and(|o| o.status.success()) {
         tracing::warn!("cannot restrict who reads scripts");

@@ -1,0 +1,38 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "pty"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+# As the workspace's, but for unsafe code: calls to the operating system need
+# it. Each has its own `allow` and says why it is sound.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[dependencies]
+tokio = { version = "1.55.1", features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_Foundation"] }
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.7", features = ["process", "pty", "termios", "fs", "stdio"] }
+tokio = { version = "1.55.1", features = ["process"] }
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+service = { path = "../service" }

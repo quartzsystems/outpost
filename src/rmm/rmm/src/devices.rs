@@ -113,6 +113,8 @@ pub struct DevicePolicyView {
     /// Remote Access as `outpost-remote-agent` has it; null until it has said.
     #[schema(required = true)]
     pub remote_access: Option<bool>,
+    /// Whether the policy lets terminals open.
+    pub terminal: bool,
 }
 
 /// A device's open alerts.
@@ -214,6 +216,7 @@ impl DeviceView {
                 rmm_version: d.policy.rmm_version,
                 remote_version: d.policy.remote_version,
                 remote_access: d.policy.remote_access,
+                terminal: d.policy.terminal,
             },
             alerts: DeviceAlerts {
                 open: d.open_alerts,
@@ -629,6 +632,7 @@ pub async fn archive(
 
     rmm.stop_runs(id, stopped.iter().map(|c| c.run.run));
     rmm.runs_changed(&stopped);
+    rmm.terminals.end_of_device(id, "the device was archived");
     rmm.agents.revoke(id);
     rmm.tell_of_alerts(&closed).await?;
     rmm.agents.publish(DeviceEvent {

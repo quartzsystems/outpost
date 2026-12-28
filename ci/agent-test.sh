@@ -311,7 +311,8 @@ free() {
 assign() {
   local policy
   policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" '{ name: $name,
-    description: "", monitoring: { email: false, checks: $checks }, remote_access: true, patching: false }')" |
+    description: "", monitoring: { email: false, checks: $checks }, remote_access: true, patching: false,
+    scripts: true, terminal: true }')" |
     jq -r .id)"
   call PUT "/rmm/$3/policy" "{\"policy_id\":\"$policy\"}" > /dev/null
 }

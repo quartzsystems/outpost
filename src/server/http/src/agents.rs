@@ -343,6 +343,43 @@ impl Agents {
             }))
     }
 
+    /// Answers a WebSocket request of `outpost-agent` that is for one
+    /// terminal. It proves which device it is as ever, but makes that neither
+    /// online nor offline. `on_open` gets the connection.
+    pub fn accept_terminal<F>(
+        &self,
+        upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+        ip: Option<IpAddr>,
+        on_open: impl FnOnce(DeviceId, WebSocket) -> F + Send + 'static,
+    ) -> Result<Response, ApiError>
+    where
+        F: Future<Output = ()> + Send,
+    {
+        self.0.failures.check(ip).map_err(ApiError::rate_limited)?;
+        let upgrade = upgrade.map_err(|e| ApiError::bad_request(e.body_text()))?;
+        let agents = self.clone();
+        Ok(upgrade
+            .max_message_size(MAX_MESSAGE_BYTES)
+            .max_frame_size(MAX_MESSAGE_BYTES)
+            .on_upgrade(move |mut socket| async move {
+                let opened = timeout(HANDSHAKE_LIMIT, async {
+                    let proved = agents.prove(&mut socket, Role::Terminal).await?;
+                    send(&mut socket, Welcome::default()).await?;
+                    Ok(proved.device)
+                });
+                match opened.await.unwrap_or(Err(Refused::Silent)) {
+                    Ok(device) => on_open(device, socket).await,
+                    Err(refused) => {
+                        tracing::debug!(?ip, %refused, "a terminal's connection refused");
+                        if matches!(refused, Refused::Proof) {
+                            agents.0.failures.failed(ip);
+                        }
+                        end(socket, close::REFUSED, "refused").await;
+                    }
+                }
+            }))
+    }
+
     async fn serve<F>(
         &self,
         mut socket: WebSocket,
@@ -386,14 +423,8 @@ impl Agents {
         end(socket, code, reason).await;
     }
 
-    /// Challenges the agent and checks its answer. On success the agent is
-    /// online.
-    async fn handshake(
-        &self,
-        socket: &mut WebSocket,
-        agent: AgentKind,
-        ip: Option<IpAddr>,
-    ) -> Result<Open, Refused> {
+    /// Challenges whoever connected and checks the answer: which device it is.
+    async fn prove(&self, socket: &mut WebSocket, role: Role) -> Result<Proved, Refused> {
         let nonce = signing::challenge().map_err(|e| Refused::Failed(e.to_string()))?;
         send(
             socket,
@@ -412,7 +443,31 @@ impl Agents {
                 _ => return Err(Refused::Silent),
             }
         };
-        let (device, credentials, host) = self.check(agent, &nonce, &hello).await?;
+        let (device, credentials) = self.check(role, &nonce, &hello).await?;
+        Ok(Proved {
+            device,
+            credentials,
+            hello,
+        })
+    }
+
+    /// Challenges the agent and checks its answer. On success the agent is
+    /// online.
+    async fn handshake(
+        &self,
+        socket: &mut WebSocket,
+        agent: AgentKind,
+        ip: Option<IpAddr>,
+    ) -> Result<Open, Refused> {
+        let role = match agent {
+            AgentKind::Rmm => Role::Rmm,
+            AgentKind::Remote => Role::Remote,
+        };
+        let Proved {
+            device,
+            credentials,
+            hello,
+        } = self.prove(socket, role).await?;
 
         // Registered first, then checked against the database once more: a
         // device archived in between is either seen here or told to close.
@@ -433,7 +488,7 @@ impl Agents {
                 agent,
                 version: &hello.version,
                 public_key: &credentials.public_key,
-                server_host: &host,
+                server_host: &hello.host,
                 ip,
                 clock_offset: ahead,
             },
@@ -469,10 +524,10 @@ impl Agents {
 
     async fn check(
         &self,
-        agent: AgentKind,
+        role: Role,
         nonce: &[u8],
         hello: &Hello,
-    ) -> Result<(DeviceId, db::devices::Credentials, String), Refused> {
+    ) -> Result<(DeviceId, db::devices::Credentials), Refused> {
         let device: DeviceId = hello.device_id.parse().map_err(|_| Refused::Proof)?;
         if hello.version.parse::<signing::manifest::Version>().is_err() {
             return Err(Refused::Malformed);
@@ -484,10 +539,7 @@ impl Agents {
         Handshake {
             challenge: nonce,
             device_id: &hello.device_id,
-            role: match agent {
-                AgentKind::Rmm => Role::Rmm,
-                AgentKind::Remote => Role::Remote,
-            },
+            role,
             host: &hello.host,
         }
         .verify(&key, &hello.signature)
@@ -508,7 +560,7 @@ impl Agents {
         if credentials.archived {
             return Err(Refused::Revoked);
         }
-        Ok((device, credentials, hello.host.clone()))
+        Ok((device, credentials))
     }
 
     fn register(&self, peer: Peer) -> Open {
@@ -634,6 +686,13 @@ pub async fn record_update_problem(
     )
     .await?;
     Ok(())
+}
+
+/// A device that has shown it is the one it says.
+struct Proved {
+    device: DeviceId,
+    credentials: db::devices::Credentials,
+    hello: Hello,
 }
 
 /// Why a handshake did not succeed.

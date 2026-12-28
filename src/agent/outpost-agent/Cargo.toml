@@ -19,3 +19,4 @@ monitor = { path = "../monitor" }
 service = { path = "../../platform/service" }
 signing = { path = "../../security/signing" }
 tasks = { version = "0.1.0", path = "../tasks" }
+terminals = { version = "0.1.0", path = "../terminals" }

@@ -333,6 +333,8 @@ pub struct DevicePolicy {
     pub remote_version: Option<i64>,
     /// Remote Access as `outpost-remote-agent` has it.
     pub remote_access: Option<bool>,
+    /// Whether the policy lets terminals open.
+    pub terminal: bool,
 }
 
 /// The most addresses alerts are mailed to.

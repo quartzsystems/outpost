@@ -13,29 +13,42 @@ pub const CHALLENGE_LEN: usize = 32;
 /// never valid for another.
 const CONTEXT: &str = "outpost agent handshake v1";
 
-/// Which of a device's two agents is speaking.
+/// Which of a device's two agents is speaking, and on what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Role {
     /// `outpost-agent`.
     Rmm,
     /// `outpost-remote-agent`.
     Remote,
+    /// `outpost-agent`, on the connection of one terminal.
+    Terminal,
 }
 
 impl Role {
+    /// Those with a connection that stays.
     pub const ALL: [Self; 2] = [Self::Rmm, Self::Remote];
+
+    /// Where on the server its connection is opened.
+    pub const fn path(self) -> &'static str {
+        match self {
+            Self::Rmm => "/api/v1/rmm/agent",
+            Self::Remote => "/api/v1/remote/agent",
+            Self::Terminal => "/api/v1/rmm/agent/terminal",
+        }
+    }
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Rmm => "rmm",
             Self::Remote => "remote",
+            Self::Terminal => "terminal",
         }
     }
 
     /// The agent's program name.
     pub const fn program(self) -> &'static str {
         match self {
-            Self::Rmm => "outpost-agent",
+            Self::Rmm | Self::Terminal => "outpost-agent",
             Self::Remote => "outpost-remote-agent",
         }
     }

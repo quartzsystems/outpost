@@ -215,6 +215,12 @@ impl Rmm {
         {
             self.run_refused(peer, run, &refused.reason).await?;
         }
+        if refused.purpose() == command_refused::Purpose::Terminal
+            && let Ok(id) = refused.id.parse()
+        {
+            let reason = clean_to(&refused.reason, 300);
+            self.terminals.refused(peer.device, id, &reason);
+        }
         Ok(())
     }
 }

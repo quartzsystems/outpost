@@ -65,17 +65,19 @@ pub fn start(program: &Program, output: PipeWriter) -> io::Result<Running> {
     Ok(running)
 }
 
+/// Twice, since what is only just being started can be missed.
+const GUARD: &str = r#"read _; kill -KILL -- "-$1"; sleep 0.1; kill -KILL -- "-$1""#;
+
 /// A process that waits for this one to end, however that happens: the
 /// system then closes its input.
 fn guard(group: Pid) -> io::Result<Child> {
     Command::new("/bin/sh")
-        .args(["-c", r#"read _; kill -KILL -- "-$1""#, "sh"])
+        .args(["-c", GUARD, "sh"])
         .arg(group.as_raw_nonzero().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)
-        .kill_on_drop(true)
         .spawn()
 }
 
@@ -116,14 +118,24 @@ impl Running {
                 break;
             }
         }
+        if let Some(Group::Processes(group)) = &self.group {
+            // Something that was only just being started can be missed. For a
+            // moment what is left may also be there in name only.
+            for _ in 0..200 {
+                match kill_process_group(*group, Signal::KILL) {
+                    Err(rustix::io::Errno::SRCH) => break,
+                    _ => tokio::time::sleep(Duration::from_millis(10)).await,
+                }
+            }
+        }
         self.release();
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
+        // The guard does it again, now that nobody holds its input.
         self.kill();
-        self.dismiss();
     }
 }
 

@@ -13,6 +13,7 @@ use axum::{
     http::{HeaderValue, header},
     middleware::{self, Next},
     response::Response,
+    serve::ListenerExt,
 };
 use tower_http::{
     compression::{
@@ -80,6 +81,13 @@ pub async fn run(config: Config) -> Result<()> {
         "outpost is serving"
     );
 
+    // What is typed in a terminal, and what it shows, is not held back to be
+    // sent together with more.
+    let listener = listener.tap_io(|connection| {
+        if let Err(e) = connection.set_nodelay(true) {
+            tracing::debug!(error = %e, "cannot turn off delaying");
+        }
+    });
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

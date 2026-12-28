@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      e.source as \"policy_source!\", n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = $1",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      e.source as \"policy_source!\", n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -352,6 +352,12 @@
       },
       {
         "ordinal": 32,
+        "name": "terminal!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
         "name": "policy_source!",
         "type_info": "Text",
         "origin": {
@@ -362,19 +368,19 @@
         }
       },
       {
-        "ordinal": 33,
+        "ordinal": 34,
         "name": "open_alerts!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 34,
+        "ordinal": 35,
         "name": "worst_alert",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 35,
+        "ordinal": 36,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -385,7 +391,7 @@
         }
       },
       {
-        "ordinal": 36,
+        "ordinal": 37,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -396,7 +402,7 @@
         }
       },
       {
-        "ordinal": 37,
+        "ordinal": 38,
         "name": "archived_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -445,6 +451,7 @@
       false,
       false,
       false,
+      null,
       true,
       null,
       null,
@@ -453,5 +460,5 @@
       true
     ]
   },
-  "hash": "002692153b8064496f5254685078827bbe0a94d2e04c428194fad4a2f50fa430"
+  "hash": "9db650bce7d634f537a3d18bc00c5e63e56546714d4da1933e8c1cbc65a7f3f1"
 }
