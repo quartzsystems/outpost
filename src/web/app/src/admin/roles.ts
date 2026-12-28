@@ -69,6 +69,12 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
         description: "Add, edit and remove devices and enrollment tokens.",
       },
       {
+        key: "device_groups.manage",
+        label: "Manage Groups",
+        description:
+          "Create, change and delete groups of devices. Groups of all companies need access to all of them.",
+      },
+      {
         key: "scripts.run",
         label: "Run Tasks",
         description: "Run tasks on devices, now or on a schedule.",
@@ -135,8 +141,8 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
       },
       {
         key: "groups.manage",
-        label: "Manage Groups",
-        description: "Create groups, and edit the groups they belong to.",
+        label: "Manage User Groups",
+        description: "Create groups of users, and edit the ones they belong to.",
       },
       { key: "activity_logs.view", label: "View Activity Logs", description: "See who did what." },
       {

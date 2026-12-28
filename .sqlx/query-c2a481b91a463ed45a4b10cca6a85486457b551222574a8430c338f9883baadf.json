@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select 'company' as \"kind!\", id as \"id!\", name as \"name!\", id as company\n           from companies where id = any($1) and archived_at is null\n           union all\n           select 'site', id, name, company_id from company_sites\n           where id = any($2) and archived_at is null\n           union all\n           select 'policy', id, name, null from rmm_policies\n           where id = any($3) and archived_at is null and kind <> 'endpoint'\n           union all\n           select 'package', id, name, null from rmm_packages\n           where id = any($4) and archived_at is null\n           union all\n           select 'group', g.id, g.name, coalesce(g.company_id, s.company_id) from rmm_groups g\n           left join company_sites s on s.id = g.site_id\n           where g.id = any($5) and g.archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "company",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c2a481b91a463ed45a4b10cca6a85486457b551222574a8430c338f9883baadf"
+}

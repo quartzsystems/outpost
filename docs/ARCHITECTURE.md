@@ -146,7 +146,7 @@ The migrations group the tables by subject: `0001_shared` (functions), `0002_use
 `0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
 `0007_instance` (instance keys and settings), `0008_devices` (enrollment tokens and
 devices), `0009_monitoring` (policies, metrics, inventory and alerts),
-`0010_command_keys` and `0011_tasks` (tasks, jobs and their runs, schedules and
+`0010_command_keys` and `0013_tasks` (tasks, jobs and their runs, schedules and
 terminal sessions).
 
 ## Devices and their agents

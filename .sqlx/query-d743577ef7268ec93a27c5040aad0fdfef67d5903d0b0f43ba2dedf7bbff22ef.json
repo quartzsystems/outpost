@@ -1,0 +1,179 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select g.id, g.short_id, g.name, g.description, g.company_id, g.site_id,\n                      g.rules, g.created_by, g.created_at, g.updated_at,\n                      btrim(u.first_name || ' ' || u.last_name) as \"created_by_name!\",\n                      c.id as \"in_company?\", c.name as \"company_name?\", s.name as \"site_name?\"\n               from rmm_groups g\n               join users u on u.id = g.created_by\n               left join company_sites s on s.id = g.site_id\n               left join companies c on c.id = coalesce(g.company_id, s.company_id)\n               where g.archived_at is null and (c.id is null or $1::uuid[] is null or c.id = any($1))\n         order by lower(g.name), g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "rules",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "rules"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "in_company?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "company_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "site_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d743577ef7268ec93a27c5040aad0fdfef67d5903d0b0f43ba2dedf7bbff22ef"
+}

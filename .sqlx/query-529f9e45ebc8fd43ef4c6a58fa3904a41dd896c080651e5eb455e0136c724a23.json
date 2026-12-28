@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select company_id as id from rmm_devices where id = any($1)\n           union select company_id from company_sites where id = $2 and archived_at is null\n           union select id from companies where id = $3 and archived_at is null\n           union select coalesce(g.company_id, s.company_id) from rmm_groups g\n                 left join company_sites s on s.id = g.site_id\n                 where g.id = $4 and g.archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "529f9e45ebc8fd43ef4c6a58fa3904a41dd896c080651e5eb455e0136c724a23"
+}

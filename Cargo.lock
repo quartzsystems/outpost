@@ -1786,6 +1786,7 @@ dependencies = [
  "task",
  "thiserror",
  "time",
+ "utoipa",
  "uuid",
 ]
 

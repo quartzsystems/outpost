@@ -64,6 +64,15 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     }, RELOAD_EVERY);
   };
 
+  let reloadGroups: number | undefined;
+  const reloadGroupsSoon = () => {
+    reloadGroups ??= window.setTimeout(() => {
+      reloadGroups = undefined;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.deviceGroups });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.devicePages });
+    }, RELOAD_EVERY);
+  };
+
   const apply = (event: DeviceStreamEvent) => {
     if (event.type === "samples") {
       addSamples(queryClient, event.device_id, event.samples);
@@ -81,6 +90,10 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       if (patchCounts(queryClient, event.job_id, event.counts)) reloadJobsSoon();
       return;
     }
+    if (event.type === "group_members") {
+      reloadGroupsSoon();
+      return;
+    }
     // An answer already on its way may be from before this event.
     if (event.type !== "reset" && queryClient.isFetching({ queryKey: queryKeys.devices }) > 0) {
       reloadSoon();
@@ -89,6 +102,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       case "reset":
         // The stream has just started, or missed something.
         reloadLists();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.deviceGroups });
         void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
         onStart();
@@ -153,6 +167,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(reload);
     window.clearTimeout(reloadJobs);
+    window.clearTimeout(reloadGroups);
     close();
   };
 }

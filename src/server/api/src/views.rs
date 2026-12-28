@@ -76,6 +76,8 @@ impl From<model::BuiltInRole> for RoleView {
 pub enum PermissionView {
     #[serde(rename = "devices.manage")]
     DevicesManage,
+    #[serde(rename = "device_groups.manage")]
+    DeviceGroupsManage,
     #[serde(rename = "scripts.run")]
     ScriptsRun,
     #[serde(rename = "scripts.manage")]
@@ -119,6 +121,7 @@ impl From<model::Permission> for PermissionView {
         use model::Permission as P;
         match p {
             P::DevicesManage => Self::DevicesManage,
+            P::DeviceGroupsManage => Self::DeviceGroupsManage,
             P::ScriptsRun => Self::ScriptsRun,
             P::ScriptsManage => Self::ScriptsManage,
             P::TerminalConnect => Self::TerminalConnect,

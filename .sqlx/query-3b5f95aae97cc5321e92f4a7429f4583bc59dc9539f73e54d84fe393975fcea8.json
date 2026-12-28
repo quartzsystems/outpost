@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, rules as \"rules!\" from rmm_groups\n           where rules is not null and archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rules!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_groups",
+            "name": "rules"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "3b5f95aae97cc5321e92f4a7429f4583bc59dc9539f73e54d84fe393975fcea8"
+}

@@ -42,6 +42,7 @@ beforeEach(() => {
   respond("GET", "/api/v1/companies/{id}/sites", 200, [site(OFFICE)]);
   respond("GET", "/api/v1/rmm/devices", 200, { items: [ONE, TWO], total: 2, matching: 2 });
   respond("GET", "/api/v1/rmm/devices/{id}", 200, ONE);
+  respond("GET", "/api/v1/rmm/devices/{id}/groups", 200, { items: [] });
   respond("GET", "/api/v1/rmm/policies", 200, { items: [] });
   respond("POST", "/api/v1/rmm/runs/watch", 204);
 });

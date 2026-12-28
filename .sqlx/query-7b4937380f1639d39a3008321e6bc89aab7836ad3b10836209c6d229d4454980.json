@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_groups (id, name, description, company_id, site_id, rules, created_by)\n         values ($1, $2, $3, $4, $5, $6, $7)\n         on conflict (id) do update set\n             name = excluded.name, description = excluded.description,\n             company_id = excluded.company_id, site_id = excluded.site_id,\n             rules = excluded.rules",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b4937380f1639d39a3008321e6bc89aab7836ad3b10836209c6d229d4454980"
+}

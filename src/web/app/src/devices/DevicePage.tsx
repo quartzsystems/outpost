@@ -30,6 +30,8 @@ import { useCan } from "../auth/guards";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { usePageTitle } from "../components/usePageTitle";
 import { DeviceTasks } from "../jobs/DeviceTasks";
+import { GroupLink } from "../groups/GroupLink";
+import { groupsOfDeviceQueryOptions } from "../groups/queries";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
@@ -204,7 +206,7 @@ function Overview({
           ]}
         />
         <Facts
-          title="Company and Site"
+          title="Company, Site and Groups"
           rows={[
             [
               "Company",
@@ -223,6 +225,7 @@ function Overview({
               </Anchor>,
             ],
             ["Site", canManage ? <SitePicker key="site" device={device} /> : device.site.name],
+            ["Groups", <Groups key="groups" device={device.id} />],
             ["Added", dateTime(device.created_at)],
             ["Updated", dateTime(device.updated_at)],
             ...(device.archived_at === null
@@ -235,6 +238,20 @@ function Overview({
         <Facts title="Outpost Remote Agent" rows={agentRows(device.agents.remote)} />
       </SimpleGrid>
     </Stack>
+  );
+}
+
+/** The groups the device is in. */
+function Groups({ device }: { device: string }) {
+  const { data } = useQuery(groupsOfDeviceQueryOptions(device));
+  if (data === undefined) return null;
+  if (data.length === 0) return "None";
+  return (
+    <Group gap="xs">
+      {data.map((g) => (
+        <GroupLink key={g.id} of={g} />
+      ))}
+    </Group>
   );
 }
 

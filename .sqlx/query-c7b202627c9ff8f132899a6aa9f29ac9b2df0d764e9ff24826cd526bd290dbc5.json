@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select count(*) as \"total!\",\n                  count(*) filter (where not exists (\n                      select 1 from unnest($3::text[]) w\n                      where not (d.name ilike w or d.friendly_name ilike w))) as \"matching!\"\n           from rmm_devices d\n           where d.archived_at is null\n             and ($1::uuid[] is null or d.company_id = any($1))\n             and ($2::uuid is null or d.company_id = $2)\n             and ($4::uuid is null or exists (\n                 select 1 from rmm_group_members m where m.group_id = $4 and m.device_id = d.id))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "matching!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c7b202627c9ff8f132899a6aa9f29ac9b2df0d764e9ff24826cd526bd290dbc5"
+}

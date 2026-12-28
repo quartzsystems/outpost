@@ -41,13 +41,14 @@ pub async fn candidates<'e>(
     ex: impl PgExecutor<'e>,
     target: &Target,
 ) -> Result<Vec<Candidate>, Error> {
-    let (mut devices, mut site, mut company) = (None, None, None);
+    let (mut devices, mut site, mut company, mut group) = (None, None, None, None);
     match target {
         Target::Devices(ids) => {
             devices = Some(ids.iter().map(DeviceId::as_uuid).collect::<Vec<_>>());
         }
         Target::Site(id) => site = Some(id.as_uuid()),
         Target::Company(id) => company = Some(id.as_uuid()),
+        Target::Group(id) => group = Some(id.as_uuid()),
         Target::All => {}
     }
     sqlx::query!(
@@ -60,10 +61,13 @@ pub async fn candidates<'e>(
              and ($1::uuid[] is null or d.id = any($1))
              and ($2::uuid is null or d.site_id = $2)
              and ($3::uuid is null or d.company_id = $3)
+             and ($4::uuid is null or exists (
+                 select 1 from rmm_group_members m where m.group_id = $4 and m.device_id = d.id))
            order by d.id"#,
         devices.as_deref(),
         site,
         company,
+        group,
     )
     .fetch_all(ex)
     .await?
@@ -113,16 +117,18 @@ pub async fn create(
     runs: &[NewRun],
 ) -> Result<i64, Error> {
     let waiting = runs.iter().any(|r| !r.status.is_over());
-    let (site, company) = match job.target {
-        Target::Site(id) => (Some(id.as_uuid()), None),
-        Target::Company(id) => (None, Some(id.as_uuid())),
-        _ => (None, None),
+    let (site, company, group) = match job.target {
+        Target::Site(id) => (Some(id.as_uuid()), None, None),
+        Target::Company(id) => (None, Some(id.as_uuid()), None),
+        Target::Group(id) => (None, None, Some(id.as_uuid())),
+        _ => (None, None, None),
     };
     let short_id = sqlx::query_scalar!(
         "insert into rmm_jobs (id, task_id, version_id, started_by, scheduled_task_id, parameters,
-                               secrets, target, site_id, company_id, expires_at, finished_at)
+                               secrets, target, site_id, company_id, expires_at, finished_at,
+                               group_id)
          values ($1, $2, $3, $4, $5, $6, case when $12 then $7::bytea end, $8, $9, $10, $11,
-                 case when not $12 then now() end)
+                 case when not $12 then now() end, $13)
          returning short_id",
         job.id.as_uuid(),
         job.task_id.as_uuid(),
@@ -136,6 +142,7 @@ pub async fn create(
         company,
         job.expires_at,
         waiting,
+        group,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -555,6 +562,8 @@ pub struct Job {
     pub target: String,
     pub site_name: Option<String>,
     pub company_name: Option<String>,
+    /// Of the group it was for, also of one that is deleted.
+    pub group_name: Option<String>,
     pub expires_at: OffsetDateTime,
     pub created_at: OffsetDateTime,
     pub finished_at: Option<OffsetDateTime>,
@@ -577,6 +586,7 @@ macro_rules! jobs {
                        where s.id = j.scheduled_task_id) as scheduled_name,
                       (select s.name from company_sites s where s.id = j.site_id) as site_name,
                       (select c.name from companies c where c.id = j.company_id) as company_name,
+                      (select g.name from rmm_groups g where g.id = j.group_id) as group_name,
                       n.queued as "queued!", n.sent as "sent!", n.running as "running!",
                       n.succeeded as "succeeded!", n.failed as "failed!",
                       n.timed_out as "timed_out!", n.cancelled as "cancelled!",
@@ -624,6 +634,7 @@ macro_rules! jobs {
                 target: r.target,
                 site_name: r.site_name,
                 company_name: r.company_name,
+                group_name: r.group_name,
                 expires_at: r.expires_at,
                 created_at: r.created_at,
                 finished_at: r.finished_at,

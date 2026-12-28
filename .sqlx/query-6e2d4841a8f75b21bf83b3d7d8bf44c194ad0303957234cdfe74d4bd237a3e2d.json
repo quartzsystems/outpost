@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_scheduled_tasks (id, name, task_id, version_id, parameters, secrets,\n             target, device_ids, site_id, company_id, wait_seconds, schedule, time_zone, next_at,\n             saved_by, group_id)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)\n         on conflict (id) do update set\n             name = excluded.name, task_id = excluded.task_id, version_id = excluded.version_id,\n             parameters = excluded.parameters, secrets = excluded.secrets,\n             target = excluded.target, device_ids = excluded.device_ids,\n             site_id = excluded.site_id, company_id = excluded.company_id,\n             wait_seconds = excluded.wait_seconds, schedule = excluded.schedule,\n             time_zone = excluded.time_zone, next_at = excluded.next_at,\n             saved_by = excluded.saved_by, group_id = excluded.group_id, paused = false, pause_reason = null,\n             finished_at = null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Bytea",
+        "Text",
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Jsonb",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e2d4841a8f75b21bf83b3d7d8bf44c194ad0303957234cdfe74d4bd237a3e2d"
+}

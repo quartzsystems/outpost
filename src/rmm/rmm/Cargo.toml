@@ -17,7 +17,7 @@ authn = { path = "../../security/authn" }
 authz = { path = "../../security/authz" }
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 http = { path = "../../server/http" }
-model = { path = "../../core/model" }
+model = { path = "../../core/model", features = ["openapi"] }
 signing = { path = "../../security/signing" }
 wire = { path = "../../protocol/wire" }
 db = { path = "../../database/db" }

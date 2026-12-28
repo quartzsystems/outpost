@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select j.id, j.short_id, j.task_id, t.short_id as task_short_id,\n                      v.name as task_name, t.archived_at is not null as \"task_deleted!\", v.kind,\n                      j.version_id, v.number, j.started_by, j.scheduled_task_id, j.parameters,\n                      j.target, j.expires_at, j.created_at, j.finished_at,\n                      (select btrim(u.first_name || ' ' || u.last_name) from users u\n                       where u.id = j.started_by) as starter,\n                      (select s.short_id from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_short_id,\n                      (select s.name from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_name,\n                      (select s.name from company_sites s where s.id = j.site_id) as site_name,\n                      (select c.name from companies c where c.id = j.company_id) as company_name,\n                      n.queued as \"queued!\", n.sent as \"sent!\", n.running as \"running!\",\n                      n.succeeded as \"succeeded!\", n.failed as \"failed!\",\n                      n.timed_out as \"timed_out!\", n.cancelled as \"cancelled!\",\n                      n.expired as \"expired!\", n.skipped as \"skipped!\"\n               from rmm_jobs j\n               join rmm_tasks t on t.id = j.task_id\n               join rmm_task_versions v on v.id = j.version_id\n               cross join lateral (\n                   select count(*) filter (where r.status = 'queued') as queued,\n                          count(*) filter (where r.status = 'sent') as sent,\n                          count(*) filter (where r.status = 'running') as running,\n                          count(*) filter (where r.status = 'succeeded') as succeeded,\n                          count(*) filter (where r.status = 'failed') as failed,\n                          count(*) filter (where r.status = 'timed_out') as timed_out,\n                          count(*) filter (where r.status = 'cancelled') as cancelled,\n                          count(*) filter (where r.status = 'expired') as expired,\n                          count(*) filter (where r.status = 'skipped') as skipped\n                   from rmm_job_runs r\n                   where r.job_id = j.id and ($1::uuid[] is null or r.company_id = any($1))) n where j.id = any($2) order by j.created_at desc, j.id desc",
+  "query": "select j.id, j.short_id, j.task_id, t.short_id as task_short_id,\n                      v.name as task_name, t.archived_at is not null as \"task_deleted!\", v.kind,\n                      j.version_id, v.number, j.started_by, j.scheduled_task_id, j.parameters,\n                      j.target, j.expires_at, j.created_at, j.finished_at,\n                      (select btrim(u.first_name || ' ' || u.last_name) from users u\n                       where u.id = j.started_by) as starter,\n                      (select s.short_id from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_short_id,\n                      (select s.name from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_name,\n                      (select s.name from company_sites s where s.id = j.site_id) as site_name,\n                      (select c.name from companies c where c.id = j.company_id) as company_name,\n                      (select g.name from rmm_groups g where g.id = j.group_id) as group_name,\n                      n.queued as \"queued!\", n.sent as \"sent!\", n.running as \"running!\",\n                      n.succeeded as \"succeeded!\", n.failed as \"failed!\",\n                      n.timed_out as \"timed_out!\", n.cancelled as \"cancelled!\",\n                      n.expired as \"expired!\", n.skipped as \"skipped!\"\n               from rmm_jobs j\n               join rmm_tasks t on t.id = j.task_id\n               join rmm_task_versions v on v.id = j.version_id\n               cross join lateral (\n                   select count(*) filter (where r.status = 'queued') as queued,\n                          count(*) filter (where r.status = 'sent') as sent,\n                          count(*) filter (where r.status = 'running') as running,\n                          count(*) filter (where r.status = 'succeeded') as succeeded,\n                          count(*) filter (where r.status = 'failed') as failed,\n                          count(*) filter (where r.status = 'timed_out') as timed_out,\n                          count(*) filter (where r.status = 'cancelled') as cancelled,\n                          count(*) filter (where r.status = 'expired') as expired,\n                          count(*) filter (where r.status = 'skipped') as skipped\n                   from rmm_job_runs r\n                   where r.job_id = j.id and ($1::uuid[] is null or r.company_id = any($1))) n where j.id = $2 and exists (select 1 from rmm_job_runs r\n            where r.job_id = j.id and ($1::uuid[] is null or r.company_id = any($1)))",
   "describe": {
     "columns": [
       {
@@ -206,54 +206,60 @@
       },
       {
         "ordinal": 21,
+        "name": "group_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 22,
         "name": "queued!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "sent!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "running!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "succeeded!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "failed!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "timed_out!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "cancelled!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 28,
+        "ordinal": 29,
         "name": "expired!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 29,
+        "ordinal": 30,
         "name": "skipped!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -262,7 +268,7 @@
     "parameters": {
       "Left": [
         "UuidArray",
-        "UuidArray"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -295,8 +301,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "2f70f22712b73194b849f7db3783bacd26609386c606aaeacf3b592fe28f93ae"
+  "hash": "623b8fb9559e9f45a95d51fe7f9a3d660cf2de9b0d5ecf3d6a627968105b7a77"
 }

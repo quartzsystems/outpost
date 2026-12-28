@@ -43,6 +43,10 @@ beforeEach(() => {
     const found = devices.find((d) => String(d.short_id) === request.params?.path?.id);
     return found === undefined ? result(404) : result(200, found);
   });
+  respond("GET", "/api/v1/rmm/groups", 200, { items: [] });
+  respond("GET", "/api/v1/rmm/devices/{id}/groups", 200, {
+    items: [{ id: "g", short_id: 700000001, name: "Front office", kind: "static" }],
+  });
   respond("GET", "/api/v1/companies", 200, companyPage([ACME]));
   respond("GET", "/api/v1/companies/{id}", 200, { ...ACME, primary_site: null });
   respond("GET", "/api/v1/companies/{id}/sites", 200, [site(OFFICE), site(DEPOT)]);
@@ -230,6 +234,11 @@ describe("a device's page", () => {
         "Offline, never seen",
       ),
     ).toBeTruthy();
+
+    const place = within(screen.getByRole("region", { name: "Company, Site and Groups" }));
+    expect((await place.findByRole("link", { name: "Front office" })).getAttribute("href")).toBe(
+      "/groups/700000001",
+    );
 
     await user.click(screen.getByRole("combobox", { name: "Site" }));
     await user.click(await screen.findByRole("option", { name: "Depot" }));

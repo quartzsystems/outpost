@@ -22,6 +22,8 @@ use crate::{CompanyId, GroupId, RoleId, User, UserId, ValidationError};
 pub enum Permission {
     /// Add, edit and remove devices and enrollment tokens.
     DevicesManage,
+    /// Create, edit and delete groups of devices.
+    DeviceGroupsManage,
     /// Run tasks on devices and schedule them.
     ScriptsRun,
     /// Create, edit and delete tasks; needs access to all companies.
@@ -61,8 +63,9 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::DevicesManage,
+        Self::DeviceGroupsManage,
         Self::ScriptsRun,
         Self::ScriptsManage,
         Self::TerminalConnect,
@@ -86,6 +89,7 @@ impl Permission {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DevicesManage => "devices.manage",
+            Self::DeviceGroupsManage => "device_groups.manage",
             Self::ScriptsRun => "scripts.run",
             Self::ScriptsManage => "scripts.manage",
             Self::TerminalConnect => "terminal.connect",
@@ -253,6 +257,7 @@ impl BuiltInRole {
             Self::Admin => PermissionSet::all(),
             Self::Manager => PermissionSet::of(&[
                 DevicesManage,
+                DeviceGroupsManage,
                 ScriptsRun,
                 ScriptsManage,
                 TerminalConnect,
@@ -270,6 +275,7 @@ impl BuiltInRole {
             ]),
             Self::Technician => PermissionSet::of(&[
                 DevicesManage,
+                DeviceGroupsManage,
                 ScriptsRun,
                 TerminalConnect,
                 RemoteConnect,
@@ -601,6 +607,7 @@ mod tests {
             BuiltInRole::Technician.permissions().names(),
             [
                 "devices.manage",
+                "device_groups.manage",
                 "scripts.run",
                 "terminal.connect",
                 "remote.connect",

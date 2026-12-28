@@ -100,6 +100,13 @@ pub enum Action {
     /// Create an enrollment token for a site of the company.
     EnrollmentTokenCreate,
     EnrollmentTokenRevoke,
+    /// See the groups of devices whose scope one can access.
+    DeviceGroupList,
+    /// See a group that holds devices of the company.
+    DeviceGroupRead,
+    /// Create, edit or delete a group of the company's devices, or, for the
+    /// instance, one of any devices.
+    DeviceGroupManage,
     /// See policies, and where in one's companies they are assigned.
     PolicyList,
     /// Create, edit or delete a policy, or choose the instance's default:
@@ -231,6 +238,15 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
             DeviceUpdate | DeviceArchive | EnrollmentTokenCreate | EnrollmentTokenRevoke,
             Resource::Company(company),
         ) => actor.can(P::DevicesManage) && actor.in_company(company),
+        // One for all companies is everybody's to see.
+        (DeviceGroupList | DeviceGroupRead, Resource::Instance) => true,
+        (DeviceGroupRead, Resource::Company(company)) => actor.in_company(company),
+        (DeviceGroupManage, Resource::Instance) => {
+            actor.can(P::DeviceGroupsManage) && actor.access.companies.is_all()
+        }
+        (DeviceGroupManage, Resource::Company(company)) => {
+            actor.can(P::DeviceGroupsManage) && actor.in_company(company)
+        }
         (PolicyList | AlertList, Resource::Instance) => true,
         // A policy may be in use in any company, the actor's or not.
         (PolicyManage, Resource::Instance) => {

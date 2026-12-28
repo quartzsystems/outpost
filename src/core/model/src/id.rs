@@ -122,6 +122,10 @@ mod tests {
     }
 }
 id_type!(
+    /// Identifies a group of devices.
+    DeviceGroupId
+);
+id_type!(
     /// Identifies a custom role.
     RoleId
 );

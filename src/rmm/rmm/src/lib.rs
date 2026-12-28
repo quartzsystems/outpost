@@ -22,6 +22,7 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod groups;
 mod inventory;
 mod jobs;
 mod live;
@@ -156,6 +157,7 @@ impl Rmm {
                 self.clone().count_jobs(),
                 self.clone().tidy_runs(),
                 self.clone().keep_schedules(),
+                self.clone().keep_groups(),
             );
         }
     }
@@ -196,6 +198,13 @@ where
         .routes(routes!(mail::settings, mail::update_settings))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
+        .routes(routes!(groups::list, groups::create))
+        .routes(routes!(groups::preview))
+        .routes(routes!(groups::get, groups::update, groups::delete))
+        .routes(routes!(groups::add_devices))
+        .routes(routes!(groups::remove_devices))
+        .routes(routes!(groups::used_by))
+        .routes(routes!(groups::of_device))
         .routes(routes!(packages::list, packages::create))
         .routes(routes!(packages::get, packages::update, packages::delete))
         .routes(routes!(packages::set_default))

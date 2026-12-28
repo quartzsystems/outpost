@@ -44,6 +44,7 @@ beforeEach(() => {
   signIn(ADA);
   watched = [];
   respond("GET", "/api/v1/rmm/devices/{id}", 200, WEB);
+  respond("GET", "/api/v1/rmm/devices/{id}/groups", 200, { items: [] });
   respondWith("POST", "/api/v1/rmm/devices/{id}/watch", (body, request) => {
     watched.push([request.params?.path?.id, body]);
     return result(204);

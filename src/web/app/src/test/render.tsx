@@ -50,6 +50,7 @@ export const GRACE: User = {
 export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPermission[]> = {
   admin: [
     "devices.manage",
+    "device_groups.manage",
     "scripts.run",
     "scripts.manage",
     "terminal.connect",
@@ -71,6 +72,7 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
   ],
   manager: [
     "devices.manage",
+    "device_groups.manage",
     "scripts.run",
     "scripts.manage",
     "terminal.connect",
@@ -88,6 +90,7 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
   ],
   technician: [
     "devices.manage",
+    "device_groups.manage",
     "scripts.run",
     "terminal.connect",
     "remote.connect",

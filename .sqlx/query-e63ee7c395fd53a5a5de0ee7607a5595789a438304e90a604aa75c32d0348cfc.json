@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.company_id, d.site_id, d.os_family, p.name as policy,\n                  (p.settings ->> 'scripts')::boolean as \"scripts!\"\n           from rmm_devices d\n           join rmm_device_policies e on e.device_id = d.id\n           join rmm_policies p on p.id = e.policy_id\n           where d.archived_at is null\n             and ($1::uuid[] is null or d.id = any($1))\n             and ($2::uuid is null or d.site_id = $2)\n             and ($3::uuid is null or d.company_id = $3)\n           order by d.id",
+  "query": "select d.id, d.company_id, d.site_id, d.os_family, p.name as policy,\n                  (p.settings ->> 'scripts')::boolean as \"scripts!\"\n           from rmm_devices d\n           join rmm_device_policies e on e.device_id = d.id\n           join rmm_policies p on p.id = e.policy_id\n           where d.archived_at is null\n             and ($1::uuid[] is null or d.id = any($1))\n             and ($2::uuid is null or d.site_id = $2)\n             and ($3::uuid is null or d.company_id = $3)\n             and ($4::uuid is null or exists (\n                 select 1 from rmm_group_members m where m.group_id = $4 and m.device_id = d.id))\n           order by d.id",
   "describe": {
     "columns": [
       {
@@ -69,6 +69,7 @@
       "Left": [
         "UuidArray",
         "Uuid",
+        "Uuid",
         "Uuid"
       ]
     },
@@ -81,5 +82,5 @@
       null
     ]
   },
-  "hash": "5d8bd34edbd95d7749e0c74026e8bbea63258e739d6764d86200f8508e9f84a9"
+  "hash": "e63ee7c395fd53a5a5de0ee7607a5595789a438304e90a604aa75c32d0348cfc"
 }

@@ -12,11 +12,12 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use db::scheduled_tasks::Reach;
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
 };
-use model::{CompanyId, JobId, OffsetDateTime, ScheduledTaskId, Target, TaskId, TaskVersion};
+use model::{JobId, OffsetDateTime, ScheduledTaskId, Target, TaskId, TaskVersion};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -73,7 +74,7 @@ pub struct ScheduledTaskView {
     pub version: Option<i32>,
     pub parameters: Vec<ParameterView>,
     pub target: TaskTarget,
-    /// The name of the site or company it is for.
+    /// The name of the site, company or group it is for.
     #[schema(required = true)]
     pub target_name: Option<String>,
     /// How long runs wait for offline devices; null for not at all.
@@ -117,7 +118,7 @@ impl ScheduledTaskView {
             version: e.version.map(|(_, number)| number),
             parameters: stored_parameters(e.parameters),
             target: e.target.into(),
-            target_name: e.site_name.or(e.company_name),
+            target_name: e.site_name.or(e.company_name).or(e.group_name),
             wait_seconds: e.wait,
             schedule: serde_json::from_value(e.schedule).map_err(ApiError::internal)?,
             time_zone: e.time_zone,
@@ -196,11 +197,13 @@ fn missing(e: db::Error) -> ApiError {
     }
 }
 
-/// Whether the actor sees one that reaches into these companies: with access
-/// to all of them. One for all devices is everybody's.
-fn sees(current: &CurrentSession, target: &Target, companies: &[CompanyId]) -> bool {
-    *target == Target::All
-        || current.companies().is_none()
+/// Whether the actor sees one that reaches there: with access to all of its
+/// companies. One for all devices is everybody's.
+pub(crate) fn sees(current: &CurrentSession, reach: &Reach) -> bool {
+    let Reach::Companies(companies) = reach else {
+        return true;
+    };
+    current.companies().is_none()
         || !companies.is_empty()
             && companies.iter().all(|c| {
                 current
@@ -228,8 +231,8 @@ async fn visible(
     let entry = db::scheduled_tasks::get_for_update(conn, id)
         .await
         .map_err(missing)?;
-    let companies = db::scheduled_tasks::companies_of(conn, &entry.target).await?;
-    if sees(current, &entry.target, &companies) {
+    let reach = db::scheduled_tasks::reach(conn, &entry.target).await?;
+    if sees(current, &reach) {
         Ok(entry)
     } else {
         Err(no_such_entry())
@@ -242,14 +245,13 @@ async fn may_run(
     actor: &Actor<'_>,
     target: &Target,
 ) -> ApiResult<bool> {
-    let companies = db::scheduled_tasks::companies_of(conn, target).await?;
-    if companies.is_empty() {
+    Ok(match db::scheduled_tasks::reach(conn, target).await? {
+        Reach::Companies(companies) if !companies.is_empty() => companies
+            .into_iter()
+            .all(|c| authz::authorize(actor, Action::TaskRun, Resource::Company(c)).is_ok()),
         // All devices, or what it was for is gone.
-        return Ok(authz::authorize(actor, Action::TaskRunEverywhere, Resource::Instance).is_ok());
-    }
-    Ok(companies
-        .into_iter()
-        .all(|c| authz::authorize(actor, Action::TaskRun, Resource::Company(c)).is_ok()))
+        _ => authz::authorize(actor, Action::TaskRunEverywhere, Resource::Instance).is_ok(),
+    })
 }
 
 /// One the actor may change.
@@ -305,11 +307,8 @@ pub async fn list(
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
     let mut entries = db::scheduled_tasks::list(&mut *conn).await?;
     if current.companies().is_some() {
-        let mut companies = db::scheduled_tasks::companies(&mut *conn).await?;
-        entries.retain(|e| {
-            let companies = companies.remove(&e.id).unwrap_or_default();
-            sees(&current, &e.target, &companies)
-        });
+        let reaches = db::scheduled_tasks::reaches(&mut *conn).await?;
+        entries.retain(|e| reaches.get(&e.id).is_some_and(|r| sees(&current, r)));
     }
     let items = entries
         .into_iter()

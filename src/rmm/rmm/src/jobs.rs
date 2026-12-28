@@ -12,6 +12,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use db::scheduled_tasks::Reach;
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path, Query},
@@ -112,6 +113,7 @@ pub enum TargetKind {
     Devices,
     Site,
     Company,
+    Group,
     All,
 }
 
@@ -137,7 +139,7 @@ pub struct JobView {
     pub schedule: Option<FromSchedule>,
     pub parameters: Vec<ParameterView>,
     pub target: TargetKind,
-    /// The name of the site or company it was for.
+    /// The name of the site, company or group it was for.
     #[schema(required = true)]
     pub target_name: Option<String>,
     /// Of its runs on devices you may see.
@@ -176,10 +178,11 @@ impl From<db::jobs::Job> for JobView {
             target: match j.target.as_str() {
                 "site" => TargetKind::Site,
                 "company" => TargetKind::Company,
+                "group" => TargetKind::Group,
                 "all" => TargetKind::All,
                 _ => TargetKind::Devices,
             },
-            target_name: j.site_name.or(j.company_name),
+            target_name: j.site_name.or(j.company_name).or(j.group_name),
             counts: j.counts.into(),
             created_at: j.created_at,
             expires_at: j.expires_at,
@@ -378,17 +381,20 @@ pub(crate) async fn authorize_target(
     let missing = || match target {
         Target::Site(_) => ApiError::not_found("No such site."),
         Target::Company(_) => ApiError::not_found("No such company."),
+        Target::Group(_) => ApiError::not_found("No such group."),
         _ => ApiError::not_found("One of the devices does not exist, or was archived."),
     };
-    if *target == Target::All {
-        return current.authorize(Action::TaskRunEverywhere, Resource::Instance);
-    }
     if let Target::Devices(ids) = target
         && db::jobs::candidates(&mut *conn, target).await?.len() != ids.len()
     {
         return Err(missing());
     }
-    let companies = db::scheduled_tasks::companies_of(conn, target).await?;
+    let companies = match db::scheduled_tasks::reach(conn, target).await? {
+        Reach::Everywhere => {
+            return current.authorize(Action::TaskRunEverywhere, Resource::Instance);
+        }
+        Reach::Companies(companies) => companies,
+    };
     if companies.is_empty() {
         return Err(missing());
     }

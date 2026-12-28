@@ -34,11 +34,13 @@ export const STATUSES = Object.keys(STATUS) as RunStatus[];
 const COUNT = new Intl.NumberFormat();
 export const devicesText = (n: number) => `${COUNT.format(n)} device${n === 1 ? "" : "s"}`;
 
-/** "14 devices", a site, a company, "All devices". */
+const SOME = { site: "A site", company: "A company", group: "A group" };
+
+/** "14 devices", a site, a company, a group, "All devices". */
 export function targetText(job: Pick<JobView, "target" | "target_name">, devices: number): string {
   if (job.target === "all") return "All devices";
   if (job.target === "devices") return devicesText(devices);
-  return job.target_name ?? (job.target === "site" ? "A site" : "A company");
+  return job.target_name ?? SOME[job.target];
 }
 
 export const parameterText = (p: ParameterView) =>

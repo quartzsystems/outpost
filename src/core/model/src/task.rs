@@ -10,8 +10,8 @@ use task::{Document, MAX_SCRIPT_BYTES, MAX_TIMEOUT, Shell, System};
 use time::OffsetDateTime;
 
 use crate::{
-    CompanyId, DeviceId, JobId, OsFamily, RunId, SiteId, TaskId, TaskVersionId, ValidationError,
-    device::text_enum,
+    CompanyId, DeviceGroupId, DeviceId, JobId, OsFamily, RunId, SiteId, TaskId, TaskVersionId,
+    ValidationError, device::text_enum,
 };
 
 pub const MAX_TASK_NAME_CHARS: usize = 100;
@@ -192,6 +192,8 @@ pub enum Target {
     Devices(Vec<DeviceId>),
     Site(SiteId),
     Company(CompanyId),
+    /// Whoever is in it when the job is made.
+    Group(DeviceGroupId),
     All,
 }
 
@@ -201,6 +203,7 @@ impl Target {
             Self::Devices(_) => "devices",
             Self::Site(_) => "site",
             Self::Company(_) => "company",
+            Self::Group(_) => "group",
             Self::All => "all",
         }
     }

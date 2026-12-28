@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use http::{ApiError, ApiResult, PlacedProblem};
 use model::{
-    CompanyId, DeviceId, JobId, OffsetDateTime, RunStatus, ScheduledTaskId, SiteId, Target,
-    TaskVersion, UserId, system_of,
+    CompanyId, DeviceGroupId, DeviceId, JobId, OffsetDateTime, RunStatus, ScheduledTaskId, SiteId,
+    Target, TaskVersion, UserId, system_of,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -40,6 +40,11 @@ pub enum TaskTarget {
     Company {
         company_id: Uuid,
     },
+    /// Whoever is in it when the task starts. A group for all companies needs
+    /// access to all of them.
+    Group {
+        group_id: Uuid,
+    },
     /// Needs access to all companies.
     All,
 }
@@ -59,6 +64,7 @@ impl TaskTarget {
             }
             Self::Site { site_id } => Target::Site(SiteId::from_uuid(site_id)),
             Self::Company { company_id } => Target::Company(CompanyId::from_uuid(company_id)),
+            Self::Group { group_id } => Target::Group(DeviceGroupId::from_uuid(group_id)),
             Self::All => Target::All,
         })
     }
@@ -75,6 +81,9 @@ impl From<Target> for TaskTarget {
             },
             Target::Company(id) => Self::Company {
                 company_id: id.as_uuid(),
+            },
+            Target::Group(id) => Self::Group {
+                group_id: id.as_uuid(),
             },
             Target::All => Self::All,
         }
@@ -351,6 +360,7 @@ pub fn audited_target(target: &Target) -> Value {
         Target::Devices(ids) => json!({ "devices": ids }),
         Target::Site(id) => json!({ "site": id }),
         Target::Company(id) => json!({ "company": id }),
+        Target::Group(id) => json!({ "group": id }),
         Target::All => json!("all devices"),
     }
 }

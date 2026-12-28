@@ -3,7 +3,6 @@
 // root directory of this project.
 
 import {
-  ActionIcon,
   Alert,
   Button,
   Center,
@@ -22,8 +21,10 @@ import {
   IconAlertCircle,
   IconChevronDown,
   IconDownload,
-  IconFilter,
+  IconFolderMinus,
+  IconFolderPlus,
   IconListCheck,
+  IconPlus,
   IconSearch,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -31,6 +32,9 @@ import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
+import { AddDevices, MembersModal } from "../groups/MembersModal";
+import { useCanManageGroups, useChangeMembers, type DeviceGroup } from "../groups/queries";
+import { GroupFilter } from "./GroupFilter";
 import { RunModal } from "../jobs/RunModal";
 import { DevicesTable } from "./DevicesTable";
 import { DownloadAgentModal } from "./DownloadAgentModal";
@@ -40,13 +44,29 @@ import { useDeviceEvents } from "./useDeviceEvents";
 const PAGE_SIZE = 50;
 
 /**
- * The devices the user may see, or those of one company: counts, actions,
- * search and the table, kept up to date by the server.
+ * The devices the user may see, or those of one company or one group: counts,
+ * actions, search and the table, kept up to date by the server.
  */
-export function DeviceList({ companyId }: { companyId?: string }) {
+export function DeviceList({
+  companyId,
+  filter,
+  onFilter,
+  of,
+}: {
+  companyId?: string;
+  /** The group the devices are filtered by; the address has it. */
+  filter?: string;
+  onFilter?: (group: string | undefined) => void;
+  /** The group whose own page this is on. */
+  of?: DeviceGroup;
+}) {
   useDeviceEvents();
   const canManage = useCan("devices.manage");
   const canRun = useCan("scripts.run");
+  const canGroup = useCanManageGroups();
+  const canChange = useCanManageGroups(of?.scope) && of?.kind === "static";
+  const leave = useChangeMembers();
+  const group = of?.id ?? filter;
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 250);
   const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
@@ -54,10 +74,13 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [running, setRunning] = useState(false);
+  const [grouping, setGrouping] = useState<"add" | "remove" | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const list = useQuery(
     devicePageQueryOptions({
       ...(companyId === undefined ? {} : { company_id: companyId }),
+      ...(group === undefined ? {} : { group_id: group }),
       q,
       sort: sort.key as DeviceSort,
       order: sort.direction,
@@ -78,12 +101,14 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   return (
     <Stack gap="md">
       <Group gap="lg">
-        <Title
-          order={companyId === undefined ? 1 : 2}
-          size={companyId === undefined ? undefined : "h3"}
-        >
-          Devices
-        </Title>
+        {of === undefined && (
+          <Title
+            order={companyId === undefined ? 1 : 2}
+            size={companyId === undefined ? undefined : "h3"}
+          >
+            Devices
+          </Title>
+        )}
         <Counts
           total={list.data?.total ?? 0}
           filtered={q === "" ? 0 : (list.data?.matching ?? 0)}
@@ -112,7 +137,32 @@ export function DeviceList({ companyId }: { companyId?: string }) {
             </Menu.Dropdown>
           </Menu>
         )}
-        {canManage && (
+        {canChange && (
+          <>
+            <Button
+              leftSection={<IconPlus aria-hidden size="1rem" />}
+              onClick={() => {
+                setAdding(true);
+              }}
+            >
+              Add Devices
+            </Button>
+            <Button
+              variant="default"
+              disabled={chosen.length === 0}
+              loading={leave.isPending}
+              onClick={() => {
+                leave.mutate(
+                  { group: of.id, devices: chosen.map((d) => d.id), join: false },
+                  { onSuccess: reset },
+                );
+              }}
+            >
+              Remove
+            </Button>
+          </>
+        )}
+        {of === undefined && (canManage || canGroup) && (
           <Menu position="bottom-start">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
@@ -120,7 +170,8 @@ export function DeviceList({ companyId }: { companyId?: string }) {
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item
+              {canManage && (
+                <Menu.Item
                   leftSection={<IconDownload aria-hidden size="1rem" stroke={1.75} />}
                   onClick={() => {
                     setDownloading(true);
@@ -128,6 +179,29 @@ export function DeviceList({ companyId }: { companyId?: string }) {
                 >
                   Download Agent
                 </Menu.Item>
+              )}
+              {canGroup && (
+                <>
+                  <Menu.Item
+                    leftSection={<IconFolderPlus aria-hidden size="1rem" stroke={1.75} />}
+                    disabled={chosen.length === 0}
+                    onClick={() => {
+                      setGrouping("add");
+                    }}
+                  >
+                    Add to Group
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={<IconFolderMinus aria-hidden size="1rem" stroke={1.75} />}
+                    disabled={chosen.length === 0}
+                    onClick={() => {
+                      setGrouping("remove");
+                    }}
+                  >
+                    Remove from Group
+                  </Menu.Item>
+                </>
+              )}
             </Menu.Dropdown>
           </Menu>
         )}
@@ -147,9 +221,17 @@ export function DeviceList({ companyId }: { companyId?: string }) {
           maw="30rem"
           style={{ flex: 1 }}
         />
-        <ActionIcon variant="default" size="input-sm" aria-label="Filters">
-          <IconFilter aria-hidden size="1rem" stroke={1.75} />
-        </ActionIcon>
+        {onFilter !== undefined && (
+          <GroupFilter
+            companyId={companyId}
+            value={filter}
+            onChange={(next) => {
+              onFilter(next);
+              setPage(1);
+              reset();
+            }}
+          />
+        )}
         <Tabs value="general" ml="auto">
           <Tabs.List aria-label="Columns">
             <Tabs.Tab value="general">General</Tabs.Tab>
@@ -169,8 +251,10 @@ export function DeviceList({ companyId }: { companyId?: string }) {
       )}
       {list.data !== undefined && list.data.total === 0 && (
         <Text size="sm" c="dimmed">
-          No devices yet.
-          {canManage ? " Choose Manage, then Download Agent to add the first one." : ""}
+          {group === undefined ? "No devices yet." : "No devices in this group."}
+          {canManage && group === undefined
+            ? " Choose Manage, then Download Agent to add the first one."
+            : ""}
         </Text>
       )}
       {list.data !== undefined && list.data.total > 0 && list.data.matching === 0 && (
@@ -205,6 +289,24 @@ export function DeviceList({ companyId }: { companyId?: string }) {
         </Group>
       )}
 
+      {leave.error !== null && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle aria-hidden />}>
+          {leave.error.message}
+        </Alert>
+      )}
+      <MembersModal
+        how={grouping}
+        devices={chosen}
+        onClose={() => {
+          setGrouping(null);
+        }}
+      />
+      <AddDevices
+        to={adding && of !== undefined ? of : null}
+        onClose={() => {
+          setAdding(false);
+        }}
+      />
       <RunModal
         opened={running}
         devices={chosen}

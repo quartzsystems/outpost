@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use model::{
-    CompanyId, DeviceId, JobId, OffsetDateTime, ScheduledTaskId, SiteId, Target, TaskId,
-    TaskVersionId, UserId,
+    CompanyId, DeviceGroupId, DeviceId, JobId, OffsetDateTime, ScheduledTaskId, SiteId, Target,
+    TaskId, TaskVersionId, UserId,
 };
 use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor};
@@ -40,6 +40,7 @@ pub struct ScheduledTask {
     pub target: Target,
     pub site_name: Option<String>,
     pub company_name: Option<String>,
+    pub group_name: Option<String>,
     /// Seconds a run waits for its device; `None` for not at all.
     pub wait: Option<u32>,
     pub schedule: Value,
@@ -84,8 +85,10 @@ macro_rules! entries {
                       (select p.number from rmm_task_versions p where p.id = e.version_id)
                           as version_number,
                       e.parameters, e.secrets, e.target, e.device_ids, e.site_id, e.company_id,
+                      e.group_id,
                       (select s.name from company_sites s where s.id = e.site_id) as site_name,
                       (select c.name from companies c where c.id = e.company_id) as company_name,
+                      (select g.name from rmm_groups g where g.id = e.group_id) as group_name,
                       e.wait_seconds, e.schedule, e.time_zone, e.next_at, e.last_at, e.paused,
                       e.pause_reason, e.finished_at, e.saved_by,
                       btrim(u.first_name || ' ' || u.last_name) as "saved_by_name!",
@@ -109,14 +112,15 @@ macro_rules! entries {
         .await?
         .into_iter()
         .map(|r| {
-            let target = match (r.target.as_str(), r.site_id, r.company_id) {
-                ("devices", _, _) => {
+            let target = match (r.target.as_str(), r.site_id.or(r.company_id).or(r.group_id)) {
+                ("devices", _) => {
                     Target::Devices(r.device_ids.into_iter().map(DeviceId::from_uuid).collect())
                 }
-                ("site", Some(id), _) => Target::Site(SiteId::from_uuid(id)),
-                ("company", _, Some(id)) => Target::Company(CompanyId::from_uuid(id)),
-                ("all", _, _) => Target::All,
-                (other, _, _) => return Err(corrupt(format_args!("target {other}"))),
+                ("site", Some(id)) => Target::Site(SiteId::from_uuid(id)),
+                ("company", Some(id)) => Target::Company(CompanyId::from_uuid(id)),
+                ("group", Some(id)) => Target::Group(DeviceGroupId::from_uuid(id)),
+                ("all", _) => Target::All,
+                (other, _) => return Err(corrupt(format_args!("target {other}"))),
             };
             Ok(ScheduledTask {
                 id: ScheduledTaskId::from_uuid(r.id),
@@ -134,6 +138,7 @@ macro_rules! entries {
                 target,
                 site_name: r.site_name,
                 company_name: r.company_name,
+                group_name: r.group_name,
                 wait: r.wait_seconds.map(i32::unsigned_abs),
                 schedule: r.schedule,
                 time_zone: r.time_zone,
@@ -206,18 +211,19 @@ pub async fn save(
     input: &Input,
     by: UserId,
 ) -> Result<ScheduledTask, Error> {
-    let (mut devices, mut site, mut company) = (Vec::new(), None, None);
+    let (mut devices, mut site, mut company, mut group) = (Vec::new(), None, None, None);
     match &input.target {
         Target::Devices(ids) => devices = ids.iter().map(DeviceId::as_uuid).collect::<Vec<Uuid>>(),
         Target::Site(id) => site = Some(id.as_uuid()),
         Target::Company(id) => company = Some(id.as_uuid()),
+        Target::Group(id) => group = Some(id.as_uuid()),
         Target::All => {}
     }
     sqlx::query!(
         "insert into rmm_scheduled_tasks (id, name, task_id, version_id, parameters, secrets,
              target, device_ids, site_id, company_id, wait_seconds, schedule, time_zone, next_at,
-             saved_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+             saved_by, group_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          on conflict (id) do update set
              name = excluded.name, task_id = excluded.task_id, version_id = excluded.version_id,
              parameters = excluded.parameters, secrets = excluded.secrets,
@@ -225,7 +231,7 @@ pub async fn save(
              site_id = excluded.site_id, company_id = excluded.company_id,
              wait_seconds = excluded.wait_seconds, schedule = excluded.schedule,
              time_zone = excluded.time_zone, next_at = excluded.next_at,
-             saved_by = excluded.saved_by, paused = false, pause_reason = null,
+             saved_by = excluded.saved_by, group_id = excluded.group_id, paused = false, pause_reason = null,
              finished_at = null",
         id.as_uuid(),
         input.name,
@@ -242,6 +248,7 @@ pub async fn save(
         input.time_zone,
         input.next_at,
         by.as_uuid(),
+        group,
     )
     .execute(&mut *conn)
     .await?;
@@ -410,56 +417,80 @@ pub async fn firings<'e>(
     .collect())
 }
 
-/// The companies a target reaches into now: what its user must have access
-/// to. Not for all devices, which needs access to every company.
-pub async fn companies_of<'e>(
-    ex: impl PgExecutor<'e>,
-    target: &Target,
-) -> Result<Vec<CompanyId>, Error> {
-    let (mut devices, mut site, mut company) = (Vec::new(), None, None);
+/// The companies a target reaches into: what its user must have access to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// All there are, and will be.
+    Everywhere,
+    /// None if the target is gone.
+    Companies(Vec<CompanyId>),
+}
+
+/// Where a target reaches now. A group reaches wherever its scope lets it,
+/// whoever is in it at the moment.
+pub async fn reach<'e>(ex: impl PgExecutor<'e>, target: &Target) -> Result<Reach, Error> {
+    let (mut devices, mut site, mut company, mut group) = (Vec::new(), None, None, None);
     match target {
         Target::Devices(ids) => devices = ids.iter().map(DeviceId::as_uuid).collect::<Vec<Uuid>>(),
         Target::Site(id) => site = Some(id.as_uuid()),
         Target::Company(id) => company = Some(id.as_uuid()),
-        Target::All => {}
+        Target::Group(id) => group = Some(id.as_uuid()),
+        Target::All => return Ok(Reach::Everywhere),
     }
-    Ok(sqlx::query_scalar!(
-        r#"select company_id as "id!" from rmm_devices where id = any($1)
+    let mut found = Vec::new();
+    for r in sqlx::query!(
+        r#"select company_id as id from rmm_devices where id = any($1)
            union select company_id from company_sites where id = $2 and archived_at is null
-           union select id from companies where id = $3 and archived_at is null"#,
+           union select id from companies where id = $3 and archived_at is null
+           union select coalesce(g.company_id, s.company_id) from rmm_groups g
+                 left join company_sites s on s.id = g.site_id
+                 where g.id = $4 and g.archived_at is null"#,
         &devices,
         site,
         company,
+        group,
     )
     .fetch_all(ex)
     .await?
-    .into_iter()
-    .map(CompanyId::from_uuid)
-    .collect())
+    {
+        match r.id {
+            Some(id) => found.push(CompanyId::from_uuid(id)),
+            None => return Ok(Reach::Everywhere),
+        }
+    }
+    Ok(Reach::Companies(found))
 }
 
 /// The same of every scheduled task, by its id.
-pub async fn companies<'e>(
+pub async fn reaches<'e>(
     ex: impl PgExecutor<'e>,
-) -> Result<HashMap<ScheduledTaskId, Vec<CompanyId>>, Error> {
-    let mut companies: HashMap<_, Vec<_>> = HashMap::new();
+) -> Result<HashMap<ScheduledTaskId, Reach>, Error> {
+    let mut reaches = HashMap::new();
     for r in sqlx::query!(
-        r#"select e.id, c.id as "company!" from rmm_scheduled_tasks e
+        r#"select e.id, c.id as company from rmm_scheduled_tasks e
            cross join lateral (
                select d.company_id as id from rmm_devices d where d.id = any(e.device_ids)
                union select s.company_id from company_sites s
                      where s.id = e.site_id and s.archived_at is null
                union select c.id from companies c
-                     where c.id = e.company_id and c.archived_at is null) c
+                     where c.id = e.company_id and c.archived_at is null
+               union select coalesce(g.company_id, s.company_id) from rmm_groups g
+                     left join company_sites s on s.id = g.site_id
+                     where g.id = e.group_id and g.archived_at is null
+               union select null where e.target = 'all') c
            where e.archived_at is null"#
     )
     .fetch_all(ex)
     .await?
     {
-        companies
+        let reach = reaches
             .entry(ScheduledTaskId::from_uuid(r.id))
-            .or_default()
-            .push(CompanyId::from_uuid(r.company));
+            .or_insert_with(|| Reach::Companies(Vec::new()));
+        match (r.company, reach) {
+            (Some(id), Reach::Companies(found)) => found.push(CompanyId::from_uuid(id)),
+            (None, reach) => *reach = Reach::Everywhere,
+            (Some(_), Reach::Everywhere) => {}
+        }
     }
-    Ok(companies)
+    Ok(reaches)
 }

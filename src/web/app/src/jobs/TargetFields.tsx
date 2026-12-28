@@ -10,13 +10,14 @@ import { companiesQueryOptions } from "../admin/companiesQuery";
 import { useAllCompanies } from "../auth/guards";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { devicePageQueryOptions, deviceQueryOptions, type DeviceView } from "../devices/queries";
+import { groupsQueryOptions } from "../groups/queries";
 import type { TargetValue } from "./target";
 import { devicesText } from "./words";
 
 /** More than this many are not named one by one. */
 const NAMED = 50;
 
-/** The devices a task is to run on: chosen ones, a site, a company, or all. */
+/** The devices a task is to run on: chosen ones, a site, a company, a group, or all. */
 export function TargetFields({
   value,
   onChange,
@@ -61,6 +62,7 @@ export function TargetFields({
             { value: "devices", label: "Devices" },
             { value: "site", label: "Site" },
             { value: "company", label: "Company" },
+            { value: "group", label: "Group" },
             ...(everywhere || value.kind === "all"
               ? [{ value: "all" as const, label: "All Devices" }]
               : []),
@@ -81,10 +83,45 @@ export function TargetFields({
         />
       )}
       {value.kind === "company" && company}
+      {value.kind === "group" && (
+        <GroupPicker value={value} onChange={onChange} disabled={disabled} />
+      )}
       {value.kind === "site" && (
         <SitePicker value={value} onChange={onChange} disabled={disabled} company={company} />
       )}
     </Stack>
+  );
+}
+
+function GroupPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: TargetValue;
+  onChange: (value: TargetValue) => void;
+  disabled: boolean;
+}) {
+  const everywhere = useAllCompanies();
+  const groups = useQuery(groupsQueryOptions);
+  return (
+    <Select
+      label="Group"
+      description="Whoever is in it when the task starts."
+      placeholder="Choose a group"
+      searchable
+      allowDeselect={false}
+      disabled={disabled}
+      nothingFoundMessage="No groups found"
+      // One of all companies reaches further than some users do.
+      data={(groups.data ?? [])
+        .filter((g) => everywhere || g.scope.kind !== "all" || g.id === value.group)
+        .map((g) => ({ value: g.id, label: g.name }))}
+      value={value.group}
+      onChange={(group) => {
+        onChange({ ...value, group });
+      }}
+    />
   );
 }
 
@@ -124,20 +161,34 @@ function SitePicker({
 
 const option = (d: DeviceView) => ({ value: d.id, label: `${d.name} (${d.company.name})` });
 
-function DevicePicker({
+/** Devices found by name. */
+export function DevicePicker({
   value,
   onChange,
-  disabled,
+  disabled = false,
+  companyId,
+  fits = () => true,
 }: {
   value: readonly string[];
   onChange: (devices: string[]) => void;
-  disabled: boolean;
+  disabled?: boolean;
+  /** Offers only this company's devices. */
+  companyId?: string;
+  /** Which of the devices found are offered. */
+  fits?: (device: DeviceView) => boolean;
 }) {
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 250);
   const many = value.length > NAMED;
   const found = useQuery({
-    ...devicePageQueryOptions({ q, sort: "name", order: "asc", offset: 0, limit: 50 }),
+    ...devicePageQueryOptions({
+      ...(companyId === undefined ? {} : { company_id: companyId }),
+      q,
+      sort: "name",
+      order: "asc",
+      offset: 0,
+      limit: 50,
+    }),
     enabled: !many,
   });
   const chosen = useQueries({
@@ -161,7 +212,7 @@ function DevicePicker({
       </Group>
     );
   }
-  const options = new Map((found.data?.items ?? []).map((d) => [d.id, option(d)]));
+  const options = new Map((found.data?.items ?? []).filter(fits).map((d) => [d.id, option(d)]));
   for (const [i, id] of value.entries()) {
     const device = chosen[i]?.data;
     options.set(id, device === undefined ? { value: id, label: "…" } : option(device));

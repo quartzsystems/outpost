@@ -25,7 +25,7 @@ import { Route as AppClientsRouteImport } from './routes/_app/clients'
 import { Route as AppCompaniesRouteRouteImport } from './routes/_app/companies/route'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDevicesRouteRouteImport } from './routes/_app/devices/route'
-import { Route as AppGroupsRouteImport } from './routes/_app/groups'
+import { Route as AppGroupsRouteRouteImport } from './routes/_app/groups/route'
 import { Route as AppPackagesRouteRouteImport } from './routes/_app/packages/route'
 import { Route as AppPatchingRouteImport } from './routes/_app/patching'
 import { Route as AppPoliciesRouteRouteImport } from './routes/_app/policies/route'
@@ -38,6 +38,8 @@ import { Route as AppCompaniesShortIdRouteRouteImport } from './routes/_app/comp
 import { Route as AppCompaniesNewRouteImport } from './routes/_app/companies/new'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
 import { Route as AppDevicesShortIdRouteImport } from './routes/_app/devices/$shortId'
+import { Route as AppGroupsIndexRouteImport } from './routes/_app/groups/index'
+import { Route as AppGroupsShortIdRouteImport } from './routes/_app/groups/$shortId'
 import { Route as AppPackagesIndexRouteImport } from './routes/_app/packages/index'
 import { Route as AppPackagesShortIdRouteImport } from './routes/_app/packages/$shortId'
 import { Route as AppPoliciesIndexRouteImport } from './routes/_app/policies/index'
@@ -142,7 +144,7 @@ const AppDevicesRouteRoute = AppDevicesRouteRouteImport.update({
   path: '/devices',
   getParentRoute: () => AppRoute,
 } as any)
-const AppGroupsRoute = AppGroupsRouteImport.update({
+const AppGroupsRouteRoute = AppGroupsRouteRouteImport.update({
   id: '/groups',
   path: '/groups',
   getParentRoute: () => AppRoute,
@@ -207,6 +209,16 @@ const AppDevicesShortIdRoute = AppDevicesShortIdRouteImport.update({
   id: '/$shortId',
   path: '/$shortId',
   getParentRoute: () => AppDevicesRouteRoute,
+} as any)
+const AppGroupsIndexRoute = AppGroupsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppGroupsRouteRoute,
+} as any)
+const AppGroupsShortIdRoute = AppGroupsShortIdRouteImport.update({
+  id: '/$shortId',
+  path: '/$shortId',
+  getParentRoute: () => AppGroupsRouteRoute,
 } as any)
 const AppPackagesIndexRoute = AppPackagesIndexRouteImport.update({
   id: '/',
@@ -452,6 +464,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/companies': typeof AppCompaniesRouteRouteWithChildren
   '/devices': typeof AppDevicesRouteRouteWithChildren
+  '/groups': typeof AppGroupsRouteRouteWithChildren
   '/packages': typeof AppPackagesRouteRouteWithChildren
   '/policies': typeof AppPoliciesRouteRouteWithChildren
   '/scheduled-tasks': typeof AppScheduledTasksRouteRouteWithChildren
@@ -462,7 +475,6 @@ export interface FileRoutesByFullPath {
   '/alerts': typeof AppAlertsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/groups': typeof AppGroupsRoute
   '/patching': typeof AppPatchingRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
@@ -472,6 +484,7 @@ export interface FileRoutesByFullPath {
   '/task-history/$shortId': typeof AppTaskHistoryShortIdRouteRouteWithChildren
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/groups/$shortId': typeof AppGroupsShortIdRoute
   '/packages/$shortId': typeof AppPackagesShortIdRoute
   '/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/scheduled-tasks/$shortId': typeof AppScheduledTasksShortIdRoute
@@ -489,6 +502,7 @@ export interface FileRoutesByFullPath {
   '/devices/$shortId/terminal': typeof DevicesShortIdTerminalRoute
   '/companies/': typeof AppCompaniesIndexRoute
   '/devices/': typeof AppDevicesIndexRoute
+  '/groups/': typeof AppGroupsIndexRoute
   '/packages/': typeof AppPackagesIndexRoute
   '/policies/': typeof AppPoliciesIndexRoute
   '/scheduled-tasks/': typeof AppScheduledTasksIndexRoute
@@ -525,10 +539,10 @@ export interface FileRoutesByTo {
   '/alerts': typeof AppAlertsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/groups': typeof AppGroupsRoute
   '/patching': typeof AppPatchingRoute
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/groups/$shortId': typeof AppGroupsShortIdRoute
   '/packages/$shortId': typeof AppPackagesShortIdRoute
   '/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/scheduled-tasks/$shortId': typeof AppScheduledTasksShortIdRoute
@@ -546,6 +560,7 @@ export interface FileRoutesByTo {
   '/devices/$shortId/terminal': typeof DevicesShortIdTerminalRoute
   '/companies': typeof AppCompaniesIndexRoute
   '/devices': typeof AppDevicesIndexRoute
+  '/groups': typeof AppGroupsIndexRoute
   '/packages': typeof AppPackagesIndexRoute
   '/policies': typeof AppPoliciesIndexRoute
   '/scheduled-tasks': typeof AppScheduledTasksIndexRoute
@@ -581,6 +596,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/_app/companies': typeof AppCompaniesRouteRouteWithChildren
   '/_app/devices': typeof AppDevicesRouteRouteWithChildren
+  '/_app/groups': typeof AppGroupsRouteRouteWithChildren
   '/_app/packages': typeof AppPackagesRouteRouteWithChildren
   '/_app/policies': typeof AppPoliciesRouteRouteWithChildren
   '/_app/scheduled-tasks': typeof AppScheduledTasksRouteRouteWithChildren
@@ -591,7 +607,6 @@ export interface FileRoutesById {
   '/_app/alerts': typeof AppAlertsRoute
   '/_app/clients': typeof AppClientsRoute
   '/_app/dashboard': typeof AppDashboardRoute
-  '/_app/groups': typeof AppGroupsRoute
   '/_app/patching': typeof AppPatchingRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
@@ -601,6 +616,7 @@ export interface FileRoutesById {
   '/_app/task-history/$shortId': typeof AppTaskHistoryShortIdRouteRouteWithChildren
   '/_app/companies/new': typeof AppCompaniesNewRoute
   '/_app/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/_app/groups/$shortId': typeof AppGroupsShortIdRoute
   '/_app/packages/$shortId': typeof AppPackagesShortIdRoute
   '/_app/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/_app/scheduled-tasks/$shortId': typeof AppScheduledTasksShortIdRoute
@@ -618,6 +634,7 @@ export interface FileRoutesById {
   '/devices/$shortId/terminal': typeof DevicesShortIdTerminalRoute
   '/_app/companies/': typeof AppCompaniesIndexRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
+  '/_app/groups/': typeof AppGroupsIndexRoute
   '/_app/packages/': typeof AppPackagesIndexRoute
   '/_app/policies/': typeof AppPoliciesIndexRoute
   '/_app/scheduled-tasks/': typeof AppScheduledTasksIndexRoute
@@ -653,6 +670,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/companies'
     | '/devices'
+    | '/groups'
     | '/packages'
     | '/policies'
     | '/scheduled-tasks'
@@ -663,7 +681,6 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/clients'
     | '/dashboard'
-    | '/groups'
     | '/patching'
     | '/settings'
     | '/companies/$shortId'
@@ -673,6 +690,7 @@ export interface FileRouteTypes {
     | '/task-history/$shortId'
     | '/companies/new'
     | '/devices/$shortId'
+    | '/groups/$shortId'
     | '/packages/$shortId'
     | '/policies/$shortId'
     | '/scheduled-tasks/$shortId'
@@ -690,6 +708,7 @@ export interface FileRouteTypes {
     | '/devices/$shortId/terminal'
     | '/companies/'
     | '/devices/'
+    | '/groups/'
     | '/packages/'
     | '/policies/'
     | '/scheduled-tasks/'
@@ -726,10 +745,10 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/clients'
     | '/dashboard'
-    | '/groups'
     | '/patching'
     | '/companies/new'
     | '/devices/$shortId'
+    | '/groups/$shortId'
     | '/packages/$shortId'
     | '/policies/$shortId'
     | '/scheduled-tasks/$shortId'
@@ -747,6 +766,7 @@ export interface FileRouteTypes {
     | '/devices/$shortId/terminal'
     | '/companies'
     | '/devices'
+    | '/groups'
     | '/packages'
     | '/policies'
     | '/scheduled-tasks'
@@ -781,6 +801,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_app/companies'
     | '/_app/devices'
+    | '/_app/groups'
     | '/_app/packages'
     | '/_app/policies'
     | '/_app/scheduled-tasks'
@@ -791,7 +812,6 @@ export interface FileRouteTypes {
     | '/_app/alerts'
     | '/_app/clients'
     | '/_app/dashboard'
-    | '/_app/groups'
     | '/_app/patching'
     | '/_app/settings'
     | '/_app/companies/$shortId'
@@ -801,6 +821,7 @@ export interface FileRouteTypes {
     | '/_app/task-history/$shortId'
     | '/_app/companies/new'
     | '/_app/devices/$shortId'
+    | '/_app/groups/$shortId'
     | '/_app/packages/$shortId'
     | '/_app/policies/$shortId'
     | '/_app/scheduled-tasks/$shortId'
@@ -818,6 +839,7 @@ export interface FileRouteTypes {
     | '/devices/$shortId/terminal'
     | '/_app/companies/'
     | '/_app/devices/'
+    | '/_app/groups/'
     | '/_app/packages/'
     | '/_app/policies/'
     | '/_app/scheduled-tasks/'
@@ -944,7 +966,7 @@ declare module '@tanstack/react-router' {
       id: '/_app/groups'
       path: '/groups'
       fullPath: '/groups'
-      preLoaderRoute: typeof AppGroupsRouteImport
+      preLoaderRoute: typeof AppGroupsRouteRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/packages': {
@@ -1030,6 +1052,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/devices/$shortId'
       preLoaderRoute: typeof AppDevicesShortIdRouteImport
       parentRoute: typeof AppDevicesRouteRoute
+    }
+    '/_app/groups/': {
+      id: '/_app/groups/'
+      path: '/'
+      fullPath: '/groups/'
+      preLoaderRoute: typeof AppGroupsIndexRouteImport
+      parentRoute: typeof AppGroupsRouteRoute
+    }
+    '/_app/groups/$shortId': {
+      id: '/_app/groups/$shortId'
+      path: '/$shortId'
+      fullPath: '/groups/$shortId'
+      preLoaderRoute: typeof AppGroupsShortIdRouteImport
+      parentRoute: typeof AppGroupsRouteRoute
     }
     '/_app/packages/': {
       id: '/_app/packages/'
@@ -1399,6 +1435,20 @@ const AppDevicesRouteRouteWithChildren = AppDevicesRouteRoute._addFileChildren(
   AppDevicesRouteRouteChildren,
 )
 
+interface AppGroupsRouteRouteChildren {
+  AppGroupsShortIdRoute: typeof AppGroupsShortIdRoute
+  AppGroupsIndexRoute: typeof AppGroupsIndexRoute
+}
+
+const AppGroupsRouteRouteChildren: AppGroupsRouteRouteChildren = {
+  AppGroupsShortIdRoute: AppGroupsShortIdRoute,
+  AppGroupsIndexRoute: AppGroupsIndexRoute,
+}
+
+const AppGroupsRouteRouteWithChildren = AppGroupsRouteRoute._addFileChildren(
+  AppGroupsRouteRouteChildren,
+)
+
 interface AppPackagesRouteRouteChildren {
   AppPackagesShortIdRoute: typeof AppPackagesShortIdRoute
   AppPackagesIndexRoute: typeof AppPackagesIndexRoute
@@ -1577,6 +1627,7 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 interface AppRouteChildren {
   AppCompaniesRouteRoute: typeof AppCompaniesRouteRouteWithChildren
   AppDevicesRouteRoute: typeof AppDevicesRouteRouteWithChildren
+  AppGroupsRouteRoute: typeof AppGroupsRouteRouteWithChildren
   AppPackagesRouteRoute: typeof AppPackagesRouteRouteWithChildren
   AppPoliciesRouteRoute: typeof AppPoliciesRouteRouteWithChildren
   AppScheduledTasksRouteRoute: typeof AppScheduledTasksRouteRouteWithChildren
@@ -1587,7 +1638,6 @@ interface AppRouteChildren {
   AppAlertsRoute: typeof AppAlertsRoute
   AppClientsRoute: typeof AppClientsRoute
   AppDashboardRoute: typeof AppDashboardRoute
-  AppGroupsRoute: typeof AppGroupsRoute
   AppPatchingRoute: typeof AppPatchingRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
 }
@@ -1595,6 +1645,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppCompaniesRouteRoute: AppCompaniesRouteRouteWithChildren,
   AppDevicesRouteRoute: AppDevicesRouteRouteWithChildren,
+  AppGroupsRouteRoute: AppGroupsRouteRouteWithChildren,
   AppPackagesRouteRoute: AppPackagesRouteRouteWithChildren,
   AppPoliciesRouteRoute: AppPoliciesRouteRouteWithChildren,
   AppScheduledTasksRouteRoute: AppScheduledTasksRouteRouteWithChildren,
@@ -1605,7 +1656,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppAlertsRoute: AppAlertsRoute,
   AppClientsRoute: AppClientsRoute,
   AppDashboardRoute: AppDashboardRoute,
-  AppGroupsRoute: AppGroupsRoute,
   AppPatchingRoute: AppPatchingRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
 }

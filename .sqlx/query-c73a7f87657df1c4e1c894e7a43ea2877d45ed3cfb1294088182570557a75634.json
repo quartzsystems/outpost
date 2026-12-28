@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_group_work (device_id) select distinct unnest($1::uuid[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c73a7f87657df1c4e1c894e7a43ea2877d45ed3cfb1294088182570557a75634"
+}

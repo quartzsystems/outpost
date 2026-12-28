@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select e.id, c.id as company from rmm_scheduled_tasks e\n           cross join lateral (\n               select d.company_id as id from rmm_devices d where d.id = any(e.device_ids)\n               union select s.company_id from company_sites s\n                     where s.id = e.site_id and s.archived_at is null\n               union select c.id from companies c\n                     where c.id = e.company_id and c.archived_at is null\n               union select coalesce(g.company_id, s.company_id) from rmm_groups g\n                     left join company_sites s on s.id = g.site_id\n                     where g.id = e.group_id and g.archived_at is null\n               union select null where e.target = 'all') c\n           where e.archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "3d36179be50af10d5f877a400df7c651f952ee833de74f144fabe4572f92a414"
+}

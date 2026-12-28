@@ -8,6 +8,7 @@ mod access;
 mod avatar;
 mod company;
 mod device;
+mod device_group;
 mod error;
 mod id;
 mod instance;
@@ -30,9 +31,14 @@ pub use device::{
     AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DeviceType, EnrollmentToken,
     MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken, OsFamily, friendly_name,
 };
+pub use device_group::{
+    AgentVersionOp, AmountOp, Condition, ConditionGroup, DeviceGroup, DeviceGroupInput, GroupScope,
+    HasOp, IsOp, MAX_CONDITIONS, Match, NameOp, RULES_FORMAT, Rules, SeenOp, SoftwareVersion,
+    TextOp, VersionOp, VersionTextOp,
+};
 pub use error::ValidationError;
 pub use id::{
-    AlertId, AuditId, CheckId, CompanyId, CompanyStatusId, CompanyTypeId, DeviceId,
+    AlertId, AuditId, CheckId, CompanyId, CompanyStatusId, CompanyTypeId, DeviceGroupId, DeviceId,
     EnrollmentTokenId, GroupId, JobId, PackageId, PolicyId, RoleId, RunId, ScheduledTaskId,
     SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UserId,
 };

@@ -10,9 +10,16 @@ export interface TargetValue {
   devices: readonly string[];
   company: string | null;
   site: string | null;
+  group: string | null;
 }
 
-export const NO_TARGET: TargetValue = { kind: "devices", devices: [], company: null, site: null };
+export const NO_TARGET: TargetValue = {
+  kind: "devices",
+  devices: [],
+  company: null,
+  site: null,
+  group: null,
+};
 
 export function targetValue(target: Target): TargetValue {
   switch (target.kind) {
@@ -22,6 +29,8 @@ export function targetValue(target: Target): TargetValue {
       return { ...NO_TARGET, kind: "site", site: target.site_id };
     case "company":
       return { ...NO_TARGET, kind: "company", company: target.company_id };
+    case "group":
+      return { ...NO_TARGET, kind: "group", group: target.group_id };
     case "all":
       return { ...NO_TARGET, kind: "all" };
   }
@@ -38,6 +47,8 @@ export function targetOf(value: TargetValue): Target | null {
       return value.site === null ? null : { kind: "site", site_id: value.site };
     case "company":
       return value.company === null ? null : { kind: "company", company_id: value.company };
+    case "group":
+      return value.group === null ? null : { kind: "group", group_id: value.group };
     case "all":
       return { kind: "all" };
   }

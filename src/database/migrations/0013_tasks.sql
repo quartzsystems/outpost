@@ -64,10 +64,11 @@ create table rmm_scheduled_tasks (
     -- The values of secret parameters, sealed with the 'commands' key and the
     -- id as associated data.
     secrets         bytea null,
-    target          text not null check (target in ('devices', 'site', 'company', 'all')),
+    target          text not null check (target in ('devices', 'site', 'company', 'group', 'all')),
     device_ids      uuid[] not null default '{}',
     site_id         uuid null references company_sites (id),
     company_id      uuid null references companies (id),
+    group_id        uuid null references rmm_groups (id),
     -- How long a run waits for its device; null for not at all.
     wait_seconds    integer null check (wait_seconds between 60 and 2592000),
     -- rmm::schedule::Schedule, in the time zone's local time.
@@ -88,6 +89,7 @@ create table rmm_scheduled_tasks (
     archived_at     timestamptz null,
     check ((target = 'site') = (site_id is not null)),
     check ((target = 'company') = (company_id is not null)),
+    check ((target = 'group') = (group_id is not null)),
     check ((target = 'devices') = (cardinality(device_ids) > 0))
 );
 
@@ -111,9 +113,10 @@ create table rmm_jobs (
     parameters        jsonb not null default '[]',
     -- As in rmm_scheduled_tasks; null again once every run has ended.
     secrets           bytea null,
-    target            text not null check (target in ('devices', 'site', 'company', 'all')),
+    target            text not null check (target in ('devices', 'site', 'company', 'group', 'all')),
     site_id           uuid null references company_sites (id),
     company_id        uuid null references companies (id),
+    group_id          uuid null references rmm_groups (id),
     -- A run whose device has not taken it by then is over.
     expires_at        timestamptz not null,
     created_at        timestamptz not null default now(),

@@ -277,6 +277,8 @@ pub enum DeviceSortOrder {
 pub struct DeviceListParams {
     /// Only devices of this company.
     pub company_id: Option<Uuid>,
+    /// Only devices in this group.
+    pub group_id: Option<Uuid>,
     /// Words that must each appear in the name or friendly name.
     pub q: Option<String>,
     /// Sort column (default name).
@@ -324,7 +326,7 @@ pub fn authorize_in(
             body = Problem, content_type = "application/problem+json"),
         (status = UNAUTHORIZED, description = "No valid session",
             body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such company",
+        (status = NOT_FOUND, description = "No such company or group",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
@@ -350,11 +352,20 @@ pub async fn list(
     let only = current.companies();
     let search = params.q.unwrap_or_default();
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
+    let group = match params.group_id {
+        Some(id) => Some(
+            crate::groups::visible(&mut conn, &current, &id.to_string())
+                .await?
+                .id,
+        ),
+        None => None,
+    };
     let page = db::devices::list(
         &mut conn,
         &db::devices::ListQuery {
             only: only.as_deref(),
             company,
+            group,
             search: &search,
             sort: match params.sort.unwrap_or_default() {
                 DeviceSortBy::Name => Sort::Name,

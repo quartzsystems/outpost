@@ -7,8 +7,8 @@
 use std::net::IpAddr;
 
 use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePolicy, Named, PackageId,
-    PolicyId, SiteId,
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceGroupId, DeviceId, DevicePolicy,
+    Named, PackageId, PolicyId, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -203,6 +203,8 @@ pub struct ListQuery<'a> {
     pub only: Option<&'a [CompanyId]>,
     /// Only devices of this company.
     pub company: Option<CompanyId>,
+    /// Only devices in this group.
+    pub group: Option<DeviceGroupId>,
     /// Words that must each appear in the name or friendly name.
     pub search: &'a str,
     pub sort: Sort,
@@ -223,6 +225,7 @@ pub struct ListPage {
 pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage, Error> {
     let only: Option<Vec<Uuid>> = q.only.map(|o| o.iter().map(|id| id.as_uuid()).collect());
     let company = q.company.map(|c| c.as_uuid());
+    let group = q.group.map(|g| g.as_uuid());
     let words = patterns(q.search);
     let devices = devices!(
         &mut *conn,
@@ -241,6 +244,8 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
            where d.archived_at is null
              and ($1::uuid[] is null or d.company_id = any($1))
              and ($2::uuid is null or d.company_id = $2)
+             and ($8::uuid is null or exists (
+                 select 1 from rmm_group_members m where m.group_id = $8 and m.device_id = d.id))
              and not exists (select 1 from unnest($3::text[]) w
                              where not (d.name ilike w or d.friendly_name ilike w))
            order by case when not $5 then k.word end asc nulls last,
@@ -256,6 +261,7 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
         q.descending,
         q.offset,
         q.limit,
+        group,
     )?;
     let counts = sqlx::query!(
         r#"select count(*) as "total!",
@@ -265,10 +271,13 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
            from rmm_devices d
            where d.archived_at is null
              and ($1::uuid[] is null or d.company_id = any($1))
-             and ($2::uuid is null or d.company_id = $2)"#,
+             and ($2::uuid is null or d.company_id = $2)
+             and ($4::uuid is null or exists (
+                 select 1 from rmm_group_members m where m.group_id = $4 and m.device_id = d.id))"#,
         only.as_deref(),
         company,
         &words,
+        group,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -490,6 +499,7 @@ mod tests {
         let all = ListQuery {
             only: None,
             company: None,
+            group: None,
             search: "",
             sort: Sort::Name,
             descending: false,

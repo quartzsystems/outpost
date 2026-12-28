@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.group_id, count(*) as \"n!\" from rmm_group_members m\n           join rmm_devices d on d.id = m.device_id\n           where $1::uuid[] is null or d.company_id = any($1)\n           group by m.group_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_group_members",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "3749419851bb9ac7d0d1c46107a95a55b9ea980344351e459152782a22342008"
+}

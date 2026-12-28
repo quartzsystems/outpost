@@ -74,6 +74,7 @@ async fn roles_list_built_in_and_custom_ones(pool: PgPool) {
         roles["built_in"][2]["permissions"],
         json!([
             "devices.manage",
+            "device_groups.manage",
             "scripts.run",
             "terminal.connect",
             "remote.connect",

@@ -1105,6 +1105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The groups a device is in, by name. */
+        get: operations["listGroupsOfDevice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/hardware": {
         parameters: {
             query?: never;
@@ -1305,6 +1322,117 @@ export interface paths {
          *     session does.
          */
         get: operations["deviceEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the groups of devices whose scope you can access, by name. */
+        get: operations["listDeviceGroups"];
+        put?: never;
+        /** Create a group: static, or dynamic with rules. */
+        post: operations["createDeviceGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count and name the devices rules match now, without saving anything. */
+        post: operations["previewDeviceGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one group, by id or short id. Its devices are those `listDevices`
+         *     gives for it.
+         */
+        get: operations["getDeviceGroup"];
+        /**
+         * Replace a group's name, description, scope and rules. Who is in it follows
+         *     at once.
+         */
+        put: operations["updateDeviceGroup"];
+        post?: never;
+        /** Delete a group nothing uses. */
+        delete: operations["deleteDeviceGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put devices into a static group. */
+        post: operations["addGroupDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups/{id}/devices/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take devices out of a static group. */
+        post: operations["removeGroupDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/groups/{id}/used-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What uses a group, of what you can access. */
+        get: operations["getDeviceGroupUsers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2657,6 +2785,70 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
+        /** @description A group with its rules. */
+        DeviceGroupDetail: components["schemas"]["DeviceGroupView"] & {
+            /** @description What the rules name, as far as it still exists and you can access it. */
+            names: components["schemas"]["RuleName"][];
+            rules: components["schemas"]["GroupRules"] | null;
+        };
+        /** @enum {string} */
+        DeviceGroupKind: "static" | "dynamic";
+        DeviceGroupList: {
+            items: components["schemas"]["DeviceGroupView"][];
+        };
+        /** @description What rules match now, of the devices you can access. */
+        DeviceGroupPreview: {
+            /** @description The first 20 by name. */
+            items: components["schemas"]["DeviceView"][];
+            /** Format: int64 */
+            matching: number;
+        };
+        /** @description Which devices a group can hold. */
+        DeviceGroupScope: {
+            /** @enum {string} */
+            kind: "all";
+        } | {
+            /** Format: uuid */
+            company_id: string;
+            /** @enum {string} */
+            kind: "company";
+        } | {
+            /** @enum {string} */
+            kind: "site";
+            /** Format: uuid */
+            site_id: string;
+        };
+        /** @description A saved set of devices. */
+        DeviceGroupView: {
+            /**
+             * Format: uuid
+             * @description The company of the scope, also for a site.
+             */
+            company_id: string | null;
+            company_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            created_by: components["schemas"]["StartedBy"];
+            description: string;
+            /**
+             * Format: int64
+             * @description How many devices are in it, of those you can access.
+             */
+            devices: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DeviceGroupKind"];
+            name: string;
+            scope: components["schemas"]["DeviceGroupScope"];
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/groups/123456789`.
+             */
+            short_id: number;
+            site_name: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         DeviceHardware: {
             hardware: components["schemas"]["HardwareView"] | null;
         };
@@ -2766,12 +2958,18 @@ export interface components {
             /** @enum {string} */
             type: "job_counts";
         } | {
+            group_ids: string[];
+            /** @enum {string} */
+            type: "group_members";
+        } | {
             pieces: components["schemas"]["OutputPiece"][];
             /** Format: uuid */
             run_id: string;
             /** @enum {string} */
             type: "run_output";
         };
+        /** @enum {string} */
+        DeviceType: "desktop" | "server";
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
         /** @description A managed device. */
@@ -2937,6 +3135,10 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
+        /** @enum {string} */
+        GroupAgentVersionOp: "is" | "below";
+        /** @enum {string} */
+        GroupAmountOp: "at_least" | "below";
         /** @description A group's fields; members and companies replace the old ones. */
         GroupBody: {
             /** @description Only someone with access to every company can turn it on. */
@@ -2949,6 +3151,180 @@ export interface components {
             /** @description 1 to 100 characters, unique ignoring case. */
             name: string;
         };
+        /** @description One thing to look at, and what it has to be. */
+        GroupCondition: {
+            /** @enum {string} */
+            field: "company";
+            /** Format: uuid */
+            id: string;
+            op: components["schemas"]["GroupIsOp"];
+        } | {
+            /** @enum {string} */
+            field: "site";
+            /** Format: uuid */
+            id: string;
+            op: components["schemas"]["GroupIsOp"];
+        } | {
+            /** @enum {string} */
+            field: "name";
+            op: components["schemas"]["GroupTextOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "friendly_name";
+            op: components["schemas"]["GroupTextOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "last_user";
+            op: components["schemas"]["GroupTextOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "operating_system";
+            op: components["schemas"]["GroupIsOp"];
+            value: components["schemas"]["OsFamily"];
+        } | {
+            /** @enum {string} */
+            field: "os_name";
+            op: components["schemas"]["GroupVersionTextOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "os_version";
+            op: components["schemas"]["GroupVersionTextOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "device_type";
+            value: components["schemas"]["DeviceType"];
+        } | {
+            /** @enum {string} */
+            field: "virtual";
+            value: boolean;
+        } | {
+            /** @enum {string} */
+            field: "architecture";
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "manufacturer";
+            op: components["schemas"]["GroupNameOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "model";
+            op: components["schemas"]["GroupNameOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "memory";
+            op: components["schemas"]["GroupAmountOp"];
+            /** Format: int32 */
+            value: number;
+        } | {
+            /** @enum {string} */
+            field: "software";
+            name: string;
+            name_op: components["schemas"]["GroupNameOp"];
+            op: components["schemas"]["GroupHasOp"];
+            version: components["schemas"]["GroupSoftwareVersion"] | null;
+        } | {
+            /** @enum {string} */
+            field: "agent_version";
+            op: components["schemas"]["GroupAgentVersionOp"];
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "restart_pending";
+            value: boolean;
+        } | {
+            /** Format: int32 */
+            days: number;
+            /** @enum {string} */
+            field: "last_seen";
+            op: components["schemas"]["GroupSeenOp"];
+        } | {
+            /** @enum {string} */
+            field: "update_compliance";
+            op: components["schemas"]["GroupAmountOp"];
+            /** Format: int32 */
+            value: number;
+        } | {
+            /** @enum {string} */
+            field: "update_policy";
+            /** Format: uuid */
+            id: string;
+            op: components["schemas"]["GroupIsOp"];
+        } | {
+            /** @enum {string} */
+            field: "package";
+            /** Format: uuid */
+            id: string;
+            op: components["schemas"]["GroupIsOp"];
+        } | {
+            /** @enum {string} */
+            field: "group";
+            /** Format: uuid */
+            id: string;
+            op: components["schemas"]["GroupIsOp"];
+        };
+        /** @description Conditions inside rules, for "A and (B or C)". */
+        GroupConditionGroup: {
+            conditions: components["schemas"]["GroupCondition"][];
+            match: components["schemas"]["GroupMatch"];
+        };
+        GroupDevices: {
+            device_ids: string[];
+        };
+        /** @enum {string} */
+        GroupHasOp: "has" | "does_not_have";
+        /** @enum {string} */
+        GroupIsOp: "is" | "is_not";
+        /**
+         * @description Whether all conditions have to hold, or any one of them.
+         * @enum {string}
+         */
+        GroupMatch: "all" | "any";
+        /** @enum {string} */
+        GroupNameOp: "is" | "contains";
+        /** @description Which devices a dynamic group holds. */
+        GroupRules: {
+            conditions: components["schemas"]["GroupCondition"][];
+            /** Format: int32 */
+            format: number;
+            groups: components["schemas"]["GroupConditionGroup"][];
+            match: components["schemas"]["GroupMatch"];
+        };
+        /** @enum {string} */
+        GroupSeenOp: "within" | "not_within";
+        GroupSoftwareVersion: {
+            op: components["schemas"]["GroupVersionOp"];
+            value: string;
+        };
+        /** @enum {string} */
+        GroupTextOp: "is" | "is_not" | "contains" | "does_not_contain" | "starts_with" | "ends_with";
+        /** @description Something that uses a group. */
+        GroupUser: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["GroupUserKind"];
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
+        /** @enum {string} */
+        GroupUserKind: "scheduled_task" | "group";
+        GroupUserList: {
+            items: components["schemas"]["GroupUser"][];
+        };
+        /** @enum {string} */
+        GroupVersionOp: "is" | "at_least" | "below";
+        /**
+         * @description For names of systems, which end in a version, and versions.
+         * @enum {string}
+         */
+        GroupVersionTextOp: "is" | "contains" | "at_least" | "below";
         /** @description A group of users. */
         GroupView: {
             /** @description New companies are added to the group as they are created. */
@@ -3054,7 +3430,7 @@ export interface components {
             short_id: number;
             started_by: components["schemas"]["StartedBy"] | null;
             target: components["schemas"]["TargetKind"];
-            /** @description The name of the site or company it was for. */
+            /** @description The name of the site, company or group it was for. */
             target_name: string | null;
             task_deleted: boolean;
             /** Format: uuid */
@@ -3264,6 +3640,11 @@ export interface components {
             shell?: components["schemas"]["TerminalShell"] | null;
         };
         /**
+         * @description The operating systems agents run on.
+         * @enum {string}
+         */
+        OsFamily: "windows" | "macos" | "linux";
+        /**
          * @description The operating system's family.
          * @enum {string}
          */
@@ -3349,7 +3730,7 @@ export interface components {
          * @description One permission a role may have.
          * @enum {string}
          */
-        PermissionView: "devices.manage" | "scripts.run" | "scripts.manage" | "terminal.connect" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        PermissionView: "devices.manage" | "device_groups.manage" | "scripts.run" | "scripts.manage" | "terminal.connect" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
         /**
          * @description What is wrong with one part of a request: a row or a parameter of a Script
          *     Editor task or, without either, the whole.
@@ -3411,6 +3792,10 @@ export interface components {
              * @description Another after every change.
              */
             version: number;
+        };
+        PreviewDeviceGroup: {
+            rules: components["schemas"]["GroupRules"];
+            scope: components["schemas"]["DeviceGroupScope"];
         };
         PreviewJob: {
             target: components["schemas"]["TaskTarget"];
@@ -3530,6 +3915,12 @@ export interface components {
              * @description How often its script was started in its last round.
              */
             tries: number;
+        };
+        /** @description The name of something a rule names. */
+        RuleName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /** @description Runs the same again on the devices where it failed. */
         RunAgain: {
@@ -3675,6 +4066,13 @@ export interface components {
             /** @description Empty in samples taken every second. */
             volumes: components["schemas"]["VolumeUseView"][];
         };
+        /** @description A group as it should be. */
+        SaveDeviceGroup: {
+            description: string;
+            name: string;
+            rules: components["schemas"]["GroupRules"] | null;
+            scope: components["schemas"]["DeviceGroupScope"];
+        };
         /** @description A package as it should be. */
         SavePackage: {
             description: string;
@@ -3808,7 +4206,7 @@ export interface components {
              */
             short_id: number;
             target: components["schemas"]["TaskTarget"];
-            /** @description The name of the site or company it is for. */
+            /** @description The name of the site, company or group it is for. */
             target_name: string | null;
             /** Format: uuid */
             task_id: string;
@@ -4000,7 +4398,7 @@ export interface components {
             name: string;
         };
         /** @enum {string} */
-        TargetKind: "devices" | "site" | "company" | "all";
+        TargetKind: "devices" | "site" | "company" | "group" | "all";
         /** @description How the devices of a target would fare. */
         TargetSummary: {
             /** @description Of those, the ones that are offline now. */
@@ -4218,6 +4616,11 @@ export interface components {
             company_id: string;
             /** @enum {string} */
             kind: "company";
+        } | {
+            /** Format: uuid */
+            group_id: string;
+            /** @enum {string} */
+            kind: "group";
         } | {
             /** @enum {string} */
             kind: "all";
@@ -7403,6 +7806,8 @@ export interface operations {
             query?: {
                 /** @description Only devices of this company. */
                 company_id?: string;
+                /** @description Only devices in this group. */
+                group_id?: string;
                 /** @description Words that must each appear in the name or friendly name. */
                 q?: string;
                 /** @description Sort column (default name). */
@@ -7447,7 +7852,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No such company */
+            /** @description No such company or group */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7594,6 +7999,38 @@ export interface operations {
             };
             /** @description Already archived */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listGroupsOfDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupList"];
+                };
+            };
+            /** @description No such device */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8070,6 +8507,407 @@ export interface operations {
             };
             /** @description No valid session */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDeviceGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDeviceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDeviceGroup"];
+            };
+        };
+        responses: {
+            /** @description The new group */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupDetail"];
+                };
+            };
+            /** @description Needs device_groups.manage, and for all companies access to them */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewDeviceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewDeviceGroup"];
+            };
+        };
+        responses: {
+            /** @description What they match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupPreview"];
+                };
+            };
+            /** @description No such company or site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid rules */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupDetail"];
+                };
+            };
+            /** @description No such group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDeviceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDeviceGroup"];
+            };
+        };
+        responses: {
+            /** @description The group as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGroupDetail"];
+                };
+            };
+            /** @description Needs device_groups.manage, and for all companies access to them */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such group, company or site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or rules that lead back to the group */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDeviceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs device_groups.manage, and for a group of all companies access to them */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Something uses it (`group_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addGroupDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupDevices"];
+            };
+        };
+        responses: {
+            /** @description They are in it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs device_groups.manage, and for a group of all companies access to them */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such group or device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The group is dynamic (`group_is_dynamic`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A device is outside the group's scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeGroupDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupDevices"];
+            };
+        };
+        responses: {
+            /** @description They are not in it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs device_groups.manage, and for a group of all companies access to them */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such group or device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The group is dynamic (`group_is_dynamic`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceGroupUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Group id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What uses it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupUserList"];
+                };
+            };
+            /** @description No such group */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

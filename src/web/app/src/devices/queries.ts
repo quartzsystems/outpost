@@ -33,6 +33,8 @@ export type DeviceSort =
 export interface DeviceListParams {
   /** Only this company's devices. */
   company_id?: string;
+  /** Only devices in this group. */
+  group_id?: string;
   q: string;
   sort: DeviceSort;
   order: "asc" | "desc";

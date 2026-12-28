@@ -31,8 +31,7 @@ const MAX_OFFLINE_MINUTES: u32 = 7 * 24 * 60;
 
 text_enum!(
     /// How bad it is when a check fails.
-    #[derive(PartialOrd, Ord, Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
+    #[derive(PartialOrd, Ord)]
     Severity("severity") { Warning = "warning", Critical = "critical" }
 );
 text_enum!(

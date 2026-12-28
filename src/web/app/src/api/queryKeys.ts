@@ -51,6 +51,12 @@ export const queryKeys = {
   packageDetails: ["packages", "detail"],
   /** Which package each site has, by company id or for all. */
   sitePackages: ["packages", "sites"],
+  /** Groups of devices: the prefix of one by short id, and what uses one, a device's and previews. */
+  deviceGroups: ["device-groups"],
+  deviceGroupDetails: ["device-groups", "detail"],
+  deviceGroupUsers: ["device-groups", "users"],
+  groupsOfDevice: ["device-groups", "device"],
+  deviceGroupPreviews: ["device-groups", "preview"],
   alerts: ["alerts"],
   /** Tasks: the prefix of the list, one task, and its versions. */
   tasks: ["tasks"],

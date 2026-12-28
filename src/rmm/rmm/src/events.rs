@@ -4,7 +4,12 @@
 
 //! The stream of device changes the web app keeps its tables current with.
 
-use std::{collections::HashSet, convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeSet, HashSet},
+    convert::Infallible,
+    sync::Arc,
+    time::Duration,
+};
 
 use authz::{Action, Resource};
 use axum::{
@@ -55,6 +60,8 @@ pub enum Event {
         job: JobId,
         counts: Arc<[(CompanyId, RunStatus, i64)]>,
     },
+    /// Devices that joined or left groups.
+    Groups(Arc<[db::device_groups::Change]>),
     /// What a run printed.
     Output {
         run: RunId,
@@ -99,6 +106,8 @@ pub enum DeviceStreamEvent {
     /// How many of a job's runs on devices you may see have which status.
     /// Not told for every single change.
     JobCounts { job_id: Uuid, counts: RunCountsView },
+    /// Devices joined or left these groups.
+    GroupMembers { group_ids: Vec<Uuid> },
     /// What a run you watch printed. Some of it may come again, or be left
     /// out until the run ends: go by the positions.
     RunOutput {
@@ -204,6 +213,16 @@ impl Watcher {
                 (mine != RunCountsView::default()).then(|| DeviceStreamEvent::JobCounts {
                     job_id: job.as_uuid(),
                     counts: mine,
+                })
+            }
+            Event::Groups(changes) => {
+                let groups: BTreeSet<Uuid> = changes
+                    .iter()
+                    .filter(|c| self.access.allows(c.company))
+                    .map(|c| c.group.as_uuid())
+                    .collect();
+                (!groups.is_empty()).then(|| DeviceStreamEvent::GroupMembers {
+                    group_ids: groups.into_iter().collect(),
                 })
             }
             Event::Output {
