@@ -18,6 +18,10 @@
 
 set -euo pipefail
 
+# Git Bash rewrites values that look like paths for the Windows programs it
+# starts, and one key in 64 begins with a slash.
+export MSYS2_ENV_CONV_EXCL="AGENT_SIGNING_KEY;OUTPOST_AGENT_PUBLIC_KEY"
+
 cd "$(dirname "$0")/.."
 
 PORT=18090

@@ -15,6 +15,7 @@
 //! [`downloads`] beside the API.
 
 mod agent;
+mod alerts;
 mod devices;
 mod downloads;
 mod enroll;
@@ -87,6 +88,7 @@ impl Rmm {
             tokio::join!(
                 self.clone().write_minutes(to_write),
                 self.clone().keep_streams(),
+                self.clone().watch_offline(),
             );
         }
     }
@@ -110,6 +112,11 @@ where
         .routes(routes!(devices::archive))
         .routes(routes!(metrics::history))
         .routes(routes!(live::watch))
+        .routes(routes!(alerts::list))
+        .routes(routes!(alerts::acknowledge))
+        .routes(routes!(alerts::close))
+        .routes(routes!(alerts::acknowledge_one))
+        .routes(routes!(alerts::close_one))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
         .routes(routes!(policies::assign_devices))

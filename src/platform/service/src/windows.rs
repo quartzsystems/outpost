@@ -65,17 +65,28 @@ fn failed(what: &str, e: windows_service::Error) -> Error {
     }
 }
 
+fn manager() -> Result<ServiceManager, Error> {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .map_err(|e| failed("the service manager", e))
+}
+
 /// The service, if it is registered.
 fn open(
     service: &Service,
     access: ServiceAccess,
 ) -> Result<Option<windows_service::service::Service>, Error> {
-    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
-        .map_err(|e| failed("the service manager", e))?;
-    match manager.open_service(service.windows_name, access) {
+    open_named(&manager()?, service.windows_name, access)
+}
+
+fn open_named(
+    manager: &ServiceManager,
+    name: &str,
+    access: ServiceAccess,
+) -> Result<Option<windows_service::service::Service>, Error> {
+    match manager.open_service(name, access) {
         Ok(s) => Ok(Some(s)),
         Err(e) if code(&e) == Some(NO_SUCH_SERVICE) => Ok(None),
-        Err(e) => Err(failed(service.windows_name, e)),
+        Err(e) => Err(failed(name, e)),
     }
 }
 
@@ -184,12 +195,20 @@ pub fn remove(service: &Service) -> Result<(), Error> {
 }
 
 pub fn state(service: &Service) -> Result<State, Error> {
-    let Some(s) = open(service, ServiceAccess::QUERY_STATUS)? else {
+    let manager = manager()?;
+    named_state(&manager, service.windows_name)
+}
+
+pub fn states(names: &[String]) -> Result<Vec<State>, Error> {
+    let manager = manager()?;
+    names.iter().map(|n| named_state(&manager, n)).collect()
+}
+
+fn named_state(manager: &ServiceManager, name: &str) -> Result<State, Error> {
+    let Some(s) = open_named(manager, name, ServiceAccess::QUERY_STATUS)? else {
         return Ok(State::Missing);
     };
-    let status = s
-        .query_status()
-        .map_err(|e| failed(service.windows_name, e))?;
+    let status = s.query_status().map_err(|e| failed(name, e))?;
     Ok(if status.current_state == ServiceState::Running {
         State::Running
     } else {

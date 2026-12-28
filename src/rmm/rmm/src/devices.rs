@@ -542,10 +542,12 @@ pub async fn update(
         );
     }
     let moved = after.site_id != before.site_id;
-    if moved {
-        // Another site may mean another policy.
-        db::alerts::close_removed(&mut tx).await?;
-    }
+    // Another site may mean another policy.
+    let closed = if moved {
+        db::alerts::close_removed(&mut tx).await?
+    } else {
+        Vec::new()
+    };
     let changed = !changes.is_empty();
     if changed {
         let entry = audit(
@@ -560,6 +562,7 @@ pub async fn update(
     tx.commit().await.map_err(ApiError::internal)?;
     if moved {
         rmm.agents.send_policies(&[id]).await?;
+        rmm.tell_of_alerts(&closed).await?;
     }
     if changed {
         rmm.updated(after.clone());
@@ -604,7 +607,7 @@ pub async fn archive(
     )?;
     not_archived(&device)?;
     db::devices::archive(&mut *tx, id).await?;
-    db::alerts::close_archived(&mut tx, id).await?;
+    let closed = db::alerts::close_archived(&mut tx, id).await?;
     let detail = serde_json::json!({
         "name": device.facts.host_name,
         "friendly_name": device.friendly_name,
@@ -618,6 +621,7 @@ pub async fn archive(
     tx.commit().await.map_err(ApiError::internal)?;
 
     rmm.agents.revoke(id);
+    rmm.tell_of_alerts(&closed).await?;
     rmm.agents.publish(DeviceEvent {
         company_id: device.company_id,
         device_id: id,

@@ -6,12 +6,17 @@
 //!
 //! It measures every few seconds. Of each minute one row goes to the server,
 //! by way of the queue on disk; the samples themselves only while somebody
-//! is looking. What the device is made of it reports when that changes.
+//! is looking. It runs the policy's checks on them, connected or not. What the
+//! device is made of it reports when that changes.
 
+mod checks;
 mod inventory;
 mod minutes;
 
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    time::Duration,
+};
 
 use agent::{Monitor, Monitoring, News};
 use facts::Meter;
@@ -20,13 +25,16 @@ use tokio::{
     task::spawn_blocking,
     time::{Instant, Interval, MissedTickBehavior, interval, interval_at},
 };
-use wire::{LiveSamples, SAMPLE_EVERY, Sample, record::Body};
+use wire::{AlertEvent, LiveSamples, SAMPLE_EVERY, Sample, alert_event, record::Body};
 
 use crate::{
+    checks::Checks,
     inventory::{Inventory, LOOK_EVERY},
     minutes::Minutes,
 };
 
+/// How often the policy's services are looked at.
+const SERVICES_EVERY: Duration = Duration::from_secs(30);
 /// Two minutes of samples, for whoever begins to look.
 const RECENT: usize = 24;
 
@@ -42,6 +50,7 @@ pub fn monitor(with: Monitoring) -> Monitor {
             recent: VecDeque::new(),
             live: Live::Off,
             inventory: None,
+            checks: Checks::load(with.state.join("checks.state")),
             with,
         }
         .run()
@@ -71,6 +80,7 @@ struct Watch {
     recent: VecDeque<Sample>,
     live: Live,
     inventory: Option<Inventory>,
+    checks: Checks,
 }
 
 /// Measures without holding up anything else: a volume may take its time.
@@ -84,6 +94,30 @@ async fn measure(slot: &mut Option<Box<Meter>>, volumes: bool) -> Option<Sample>
     .ok()?;
     *slot = Some(meter);
     sample
+}
+
+/// This device's clock, in seconds since 1970.
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .unwrap_or(0)
+}
+
+/// Asks the service manager, which may take its time.
+fn look_at_services(names: Vec<String>, to: &mpsc::Sender<HashMap<String, service::State>>) {
+    if names.is_empty() {
+        return;
+    }
+    if let Ok(to) = to.clone().try_reserve_owned() {
+        spawn_blocking(move || match service::states(&names) {
+            Ok(states) => {
+                to.send(names.into_iter().zip(states).collect());
+            }
+            Err(e) => tracing::warn!(error = %e, "cannot look at services"),
+        });
+    }
 }
 
 /// Looks at everything beside the sampling, for it takes a while.
@@ -103,10 +137,20 @@ impl Watch {
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut look = interval_at(Instant::now() + LOOK_EVERY, LOOK_EVERY);
         let (taken, mut inventories) = mpsc::channel(1);
+        let mut services = interval(SERVICES_EVERY);
+        services.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let (found, mut states) = mpsc::channel(1);
+        self.apply_policy();
         loop {
             tokio::select! {
                 _ = tick.tick() => self.sample().await,
                 () = self.live.due() => self.live_sample().await,
+                Ok(()) = self.with.policy.changed() => self.apply_policy(),
+                _ = services.tick() => look_at_services(self.checks.services(), &found),
+                Some(states) = states.recv() => {
+                    let events = self.checks.service_states(&states, Instant::now(), now());
+                    self.noticed(events);
+                }
                 _ = look.tick() => take_inventory(&taken),
                 Some(inventory) = inventories.recv() => self.report(inventory),
                 news = self.with.news.recv() => match news {
@@ -134,6 +178,31 @@ impl Watch {
         }
     }
 
+    fn apply_policy(&mut self) {
+        let policy = self.with.policy.borrow_and_update().clone();
+        self.checks.apply(policy.unwrap_or_default());
+    }
+
+    fn noticed(&self, events: Vec<AlertEvent>) {
+        if events.is_empty() {
+            return;
+        }
+        for event in events {
+            tracing::info!(
+                check = event.name,
+                subject = event.subject,
+                message = event.message,
+                "a check {}",
+                match event.kind() {
+                    alert_event::Kind::Opened => "fails",
+                    _ => "passes",
+                }
+            );
+            self.with.queues.push(Body::Alert(event));
+        }
+        self.checks.save();
+    }
+
     fn report(&mut self, inventory: Inventory) {
         self.with.outbox.push(inventory.hash());
         self.inventory = Some(inventory);
@@ -146,6 +215,8 @@ impl Watch {
         if let Some(minute) = self.minutes.add(&sample) {
             self.with.queues.push(Body::Minute(minute));
         }
+        let events = self.checks.sample(&sample, Instant::now());
+        self.noticed(events);
         if !matches!(self.live, Live::Off) {
             self.show(vec![sample.clone()]);
         }
@@ -223,6 +294,7 @@ mod tests {
             recent: VecDeque::new(),
             live: Live::Off,
             inventory: None,
+            checks: Checks::load(dir.path().join("checks")),
             with: Monitoring {
                 outbox: outbox.clone(),
                 queues: Queues::open(dir.path()),

@@ -92,9 +92,13 @@ fn rows(peer: Peer, m: Minute) -> Vec<Row> {
 
 /// Text the database takes, and no more than a name needs.
 pub(crate) fn clean(text: &str) -> String {
+    clean_to(text, 200)
+}
+
+pub(crate) fn clean_to(text: &str, most: usize) -> String {
     text.chars()
         .filter(|c| !c.is_control())
-        .take(200)
+        .take(most)
         .collect::<String>()
         .trim()
         .to_owned()

@@ -921,6 +921,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List alerts across every company you can access, a page at a time. */
+        get: operations["listAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/alerts/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge many alerts: they stay open, marked as seen by you. */
+        post: operations["acknowledgeAlerts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/alerts/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close many alerts by hand. One whose check still fails opens again only
+         *     after the check has passed.
+         */
+        post: operations["closeAlerts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/alerts/{id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge an alert: it stays open, marked as seen by you. */
+        post: operations["acknowledgeAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/alerts/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close an alert by hand. If its check still fails it opens again only after
+         *     the check has passed.
+         */
+        post: operations["closeAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/companies/{id}/policies": {
         parameters: {
             query?: never;
@@ -1188,7 +1279,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Changes to the devices you may see, as Server-Sent Events. Ends when the
+         * Changes to the devices and alerts you may see, and what the devices you
+         *     watch measure, as Server-Sent Events. Ends when the
          *     session does.
          */
         get: operations["deviceEvents"];
@@ -1624,6 +1716,80 @@ export interface components {
          * @enum {string}
          */
         AgentView: "rmm" | "remote";
+        AlertCompany: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
+        AlertDevice: {
+            /** Format: uuid */
+            id: string;
+            /** @description Its friendly name. */
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
+        AlertIds: {
+            /** @description 1 to 1000 alerts. */
+            ids: string[];
+        };
+        AlertPage: {
+            items: components["schemas"]["AlertView"][];
+            /**
+             * Format: int64
+             * @description How many match the search and severity.
+             */
+            matching: number;
+            /**
+             * Format: int64
+             * @description How many there are without them.
+             */
+            total: number;
+        };
+        AlertPolicy: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AlertSite: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Something that is, or was, wrong with a device. */
+        AlertView: {
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** @description The person's name. */
+            acknowledged_by: string | null;
+            /** @description The check's name when it failed. */
+            check: string;
+            close_reason: components["schemas"]["CloseReasonView"] | null;
+            /**
+             * Format: date-time
+             * @description Null while it is open.
+             */
+            closed_at: string | null;
+            /** @description The person's name, if somebody closed it. */
+            closed_by: string | null;
+            /** @description Where the device was when it opened, as is the site. */
+            company: components["schemas"]["AlertCompany"];
+            device: components["schemas"]["AlertDevice"];
+            /** Format: uuid */
+            id: string;
+            /** @description What is wrong, with the measured value. */
+            message: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** @description The one that has the check. */
+            policy: components["schemas"]["AlertPolicy"];
+            severity: components["schemas"]["SeverityView"];
+            site: components["schemas"]["AlertSite"];
+            /** @description The volume, where the check covers several; otherwise empty. */
+            subject: string;
+        };
         AssignPolicy: {
             /**
              * Format: uuid
@@ -1767,6 +1933,12 @@ export interface components {
          * @enum {string}
          */
         CheckedDevicesView: "all" | "desktops" | "servers";
+        /**
+         * @description Why an alert closed: its check passed again, somebody closed it, the
+         *     device's policy no longer has the check, or the device was archived.
+         * @enum {string}
+         */
+        CloseReasonView: "passed" | "by_hand" | "check_removed" | "device_archived";
         /** @description A company with its primary site. */
         CompanyDetail: components["schemas"]["CompanyView"] & {
             primary_site: components["schemas"]["SiteBody"] | null;
@@ -2050,6 +2222,10 @@ export interface components {
             samples: components["schemas"]["SampleView"][];
             /** @enum {string} */
             type: "samples";
+        } | {
+            alert: components["schemas"]["AlertView"];
+            /** @enum {string} */
+            type: "alert";
         };
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
@@ -5424,6 +5600,248 @@ export interface operations {
             };
             /** @description Too many failed attempts */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAlerts: {
+        parameters: {
+            query?: {
+                /** @description Open alerts, or closed ones (default open). */
+                status?: "open" | "closed";
+                company_id?: string;
+                site_id?: string;
+                device_id?: string;
+                severity?: "warning" | "critical";
+                /**
+                 * @description Words that must each appear in the check, the message or the device's
+                 *     name.
+                 */
+                q?: string;
+                /** @description Sort column (default opened). */
+                sort?: "severity" | "check" | "message" | "device" | "company" | "site" | "opened" | "acknowledged_by" | "closed";
+                /** @description Sort order (default desc). */
+                order?: "asc" | "desc";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acknowledgeAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertIds"];
+            };
+        };
+        responses: {
+            /** @description The alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertView"][];
+                };
+            };
+            /** @description Needs alerts.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such alert */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description None, or too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    closeAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertIds"];
+            };
+        };
+        responses: {
+            /** @description The alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertView"][];
+                };
+            };
+            /** @description Needs alerts.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such alert */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description None, or too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acknowledgeAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Alert id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertView"];
+                };
+            };
+            /** @description Needs alerts.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such alert */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    closeAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Alert id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertView"];
+                };
+            };
+            /** @description Needs alerts.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such alert */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

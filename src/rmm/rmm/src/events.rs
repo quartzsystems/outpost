@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 use crate::{
     Rmm,
+    alerts::AlertView,
     devices::{AgentView, DeviceView},
     live::SampleView,
 };
@@ -44,6 +45,8 @@ pub enum Event {
         company: CompanyId,
         samples: Arc<[SampleView]>,
     },
+    /// One is new or changed.
+    Alert(Arc<db::alerts::Alert>),
 }
 
 /// How often the session behind a stream is looked at again: it ends with the
@@ -75,6 +78,8 @@ pub enum DeviceStreamEvent {
         device_id: Uuid,
         samples: Vec<SampleView>,
     },
+    /// An alert opened, was acknowledged or closed.
+    Alert { alert: Box<AlertView> },
 }
 
 struct Watcher {
@@ -118,6 +123,13 @@ impl Watcher {
                     device_id: device.as_uuid(),
                     samples: samples.to_vec(),
                 }),
+            Event::Alert(alert) => {
+                self.access
+                    .allows(alert.company_id)
+                    .then(|| DeviceStreamEvent::Alert {
+                        alert: Box::new((*alert).clone().into()),
+                    })
+            }
         }
     }
 
@@ -184,7 +196,8 @@ fn ids(access: &CompanyAccess) -> Option<HashSet<model::CompanyId>> {
     }
 }
 
-/// Changes to the devices you may see, as Server-Sent Events. Ends when the
+/// Changes to the devices and alerts you may see, and what the devices you
+/// watch measure, as Server-Sent Events. Ends when the
 /// session does.
 #[utoipa::path(
     get,

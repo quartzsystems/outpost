@@ -117,6 +117,19 @@ impl Service {
     }
 }
 
+/// The states of any of the system's services, in the order of `names`: on
+/// Windows by their names with the service manager, on Linux of systemd's
+/// units. macOS has no such thing to ask for.
+#[cfg(not(target_os = "macos"))]
+pub fn states(names: &[String]) -> Result<Vec<State>, Error> {
+    platform::states(names)
+}
+
+#[cfg(target_os = "macos")]
+pub fn states(_: &[String]) -> Result<Vec<State>, Error> {
+    Err(Error::Failed("not on this system".into()))
+}
+
 /// Where everything is on this system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
@@ -197,6 +210,13 @@ mod tests {
         service.stop().unwrap();
         service.remove().unwrap();
         assert!(service.start().is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn any_service_can_be_looked_at() {
+        let names = ["EventLog", "OutpostNoSuchService"].map(str::to_owned);
+        assert_eq!(states(&names).unwrap(), [State::Running, State::Missing]);
     }
 
     #[test]

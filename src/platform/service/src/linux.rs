@@ -86,9 +86,49 @@ pub fn state(service: &Service) -> Result<State, Error> {
     )
 }
 
+pub fn states(names: &[String]) -> Result<Vec<State>, Error> {
+    let mut args = vec!["show", "--property=LoadState,ActiveState", "--"];
+    args.extend(names.iter().map(String::as_str));
+    let states = read_states(&tool("systemctl", &args)?);
+    if states.len() == names.len() {
+        Ok(states)
+    } else {
+        Err(Error::Failed("systemctl left something out".into()))
+    }
+}
+
+/// A block of lines for each unit, with an empty line between them.
+fn read_states(shown: &str) -> Vec<State> {
+    shown
+        .trim()
+        .split("\n\n")
+        .map(|unit| {
+            let is = |line: &str| unit.lines().any(|l| l == line);
+            if is("ActiveState=active") || is("ActiveState=reloading") {
+                State::Running
+            } else if is("LoadState=not-found") {
+                State::Missing
+            } else {
+                State::Stopped
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn units_are_told_apart() {
+        let shown = "LoadState=loaded\nActiveState=active\n\n\
+                     LoadState=not-found\nActiveState=inactive\n\n\
+                     LoadState=loaded\nActiveState=failed\n";
+        assert_eq!(
+            read_states(shown),
+            [State::Running, State::Missing, State::Stopped]
+        );
+    }
 
     #[test]
     fn each_unit_starts_its_own_program_where_it_is_installed() {

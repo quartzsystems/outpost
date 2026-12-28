@@ -18,8 +18,8 @@ use http::{
     extract::{Json, Path},
 };
 use model::{
-    Check, CheckId, CheckKind, CompanyId, DeviceId, FreeSpace, OffsetDateTime, Policy, PolicyId,
-    PolicyInput, PolicySettings, SiteId, Volumes,
+    AlertId, Check, CheckId, CheckKind, CompanyId, DeviceId, FreeSpace, OffsetDateTime, Policy,
+    PolicyId, PolicyInput, PolicySettings, SiteId, Volumes,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -488,13 +488,13 @@ pub async fn update(
         .await
         .map_err(missing)?;
     let affected = db::policies::affected(&mut *tx, Affected::Policy(id)).await?;
-    db::alerts::close_removed(&mut tx).await?;
+    let closed = db::alerts::close_removed(&mut tx).await?;
     changes.insert("policy".into(), input.name.into());
     let detail = serde_json::Value::Object(changes);
     db::audit::record(&mut *tx, &entry(&current, ip, "policy.update", id, detail)).await?;
     let view = view(&mut tx, &current, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
-    rmm.policies_changed(&affected).await?;
+    rmm.policies_changed(&affected, &closed).await?;
     Ok(axum::Json(view))
 }
 
@@ -598,7 +598,7 @@ pub async fn set_default(
     }
     db::policies::set_default(&mut tx, id).await?;
     let affected = db::policies::affected(&mut *tx, Affected::Default).await?;
-    db::alerts::close_removed(&mut tx).await?;
+    let closed = db::alerts::close_removed(&mut tx).await?;
     let detail = serde_json::json!({ "name": policy.name });
     db::audit::record(
         &mut *tx,
@@ -607,7 +607,7 @@ pub async fn set_default(
     .await?;
     let view = view(&mut tx, &current, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
-    rmm.policies_changed(&affected).await?;
+    rmm.policies_changed(&affected, &closed).await?;
     Ok(axum::Json(view))
 }
 
@@ -846,15 +846,21 @@ impl Rmm {
         for target in targets {
             affected.extend(db::policies::affected(&mut *tx, Affected::Target(*target)).await?);
         }
-        db::alerts::close_removed(&mut tx).await?;
+        let closed = db::alerts::close_removed(&mut tx).await?;
         tx.commit().await.map_err(ApiError::internal)?;
-        self.policies_changed(&affected).await
+        self.policies_changed(&affected, &closed).await
     }
 
     /// Sends these devices the policy they have now, and tells whoever is
-    /// watching. Call it once the change is committed.
-    pub(crate) async fn policies_changed(&self, devices: &[DeviceId]) -> ApiResult<()> {
+    /// watching, also of the alerts that closed for it. Call it once the
+    /// change is committed.
+    pub(crate) async fn policies_changed(
+        &self,
+        devices: &[DeviceId],
+        closed: &[AlertId],
+    ) -> ApiResult<()> {
         self.agents.send_policies(devices).await?;
+        self.tell_of_alerts(closed).await?;
         self.devices_changed(devices).await?;
         Ok(())
     }

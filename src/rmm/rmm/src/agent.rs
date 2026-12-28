@@ -92,8 +92,10 @@ impl Rmm {
             }
             Body::PolicyApplied(p) => self.agents.policy_applied(peer, &p).await,
             Body::Records(r) => {
-                if r.queue() == wire::Queue::Minutes {
-                    self.take_minutes(peer, r);
+                match r.queue() {
+                    wire::Queue::Minutes => self.take_minutes(peer, r),
+                    wire::Queue::Alerts => self.take_alerts(peer, r).await?,
+                    wire::Queue::Unspecified => {}
                 }
                 Ok(())
             }
