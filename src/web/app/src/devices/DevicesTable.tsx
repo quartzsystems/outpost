@@ -130,7 +130,7 @@ export function DevicesTable({
       sortable: true,
       render: (d) => <FriendlyName device={d} />,
     },
-    { key: "remote", header: "Remote", render: (d) => <RemoteMenu name={d.name} /> },
+    { key: "remote", header: "Remote", render: (d) => <RemoteMenu device={d} /> },
     { key: "device_type", header: "Device Type", sortable: true, render: deviceType },
     ...(showCompany ? [company] : []),
     { key: "site", header: "Site", sortable: true, render: (d) => d.site.name },

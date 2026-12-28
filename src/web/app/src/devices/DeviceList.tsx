@@ -23,6 +23,7 @@ import {
   IconChevronDown,
   IconDownload,
   IconFilter,
+  IconListCheck,
   IconSearch,
   IconShieldCheck,
 } from "@tabler/icons-react";
@@ -31,6 +32,7 @@ import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
+import { RunModal } from "../jobs/RunModal";
 import { AssignPolicyModal } from "../policies/AssignPolicyModal";
 import { DevicesTable } from "./DevicesTable";
 import { DownloadAgentModal } from "./DownloadAgentModal";
@@ -47,6 +49,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   useDeviceEvents();
   const canManage = useCan("devices.manage");
   const canAssign = useCan("policies.manage");
+  const canRun = useCan("scripts.run");
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 250);
   const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
@@ -54,6 +57,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [running, setRunning] = useState(false);
 
   const list = useQuery(
     devicePageQueryOptions({
@@ -92,16 +96,26 @@ export function DeviceList({ companyId }: { companyId?: string }) {
       </Group>
 
       <Group gap="sm">
-        <Menu position="bottom-start">
-          <Menu.Target>
-            <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
-              Run
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown miw="10rem" mih="2.5rem">
-            {null}
-          </Menu.Dropdown>
-        </Menu>
+        {canRun && (
+          <Menu position="bottom-start">
+            <Menu.Target>
+              <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
+                Run
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown miw="10rem">
+              <Menu.Item
+                leftSection={<IconListCheck aria-hidden size="1rem" stroke={1.75} />}
+                disabled={chosen.length === 0}
+                onClick={() => {
+                  setRunning(true);
+                }}
+              >
+                Task
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        )}
         {(canManage || canAssign) && (
           <Menu position="bottom-start">
             <Menu.Target>
@@ -208,6 +222,13 @@ export function DeviceList({ companyId }: { companyId?: string }) {
         </Group>
       )}
 
+      <RunModal
+        opened={running}
+        devices={chosen}
+        onClose={() => {
+          setRunning(false);
+        }}
+      />
       <AssignPolicyModal
         devices={assigning ? chosen : []}
         onClose={() => {

@@ -6,9 +6,12 @@ import {
   IconBell,
   IconBuilding,
   IconBuildingCommunity,
+  IconCalendarTime,
   IconDeviceDesktop,
   IconDevices,
+  IconHistory,
   IconLayoutDashboard,
+  IconListCheck,
   IconRefresh,
   IconRobot,
   IconSettings,
@@ -24,8 +27,8 @@ import { SidebarDropdown } from "./SidebarDropdown";
 import { SidebarLink } from "./SidebarLink";
 
 /**
- * The navigation outside a company: seven items, of which Clients, Endpoints
- * and Settings hold pages. Settings is there for users who may open any of it.
+ * The navigation outside a company: seven items, of which Clients, Endpoints,
+ * Automations and Settings hold pages. Settings is there for users who may open any of it.
  */
 export function MainSidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -50,7 +53,11 @@ export function MainSidebar() {
         {page("Policies", "/policies", IconShieldCheck)}
       </SidebarDropdown>
       {page("Alerts", "/alerts", IconBell)}
-      {page("Automations", "/automations", IconRobot)}
+      <SidebarDropdown id="main.automations" label="Automations" icon={IconRobot}>
+        {page("Tasks", "/tasks", IconListCheck)}
+        {page("Scheduled Tasks", "/scheduled-tasks", IconCalendarTime)}
+        {page("Task History", "/task-history", IconHistory)}
+      </SidebarDropdown>
       {page("Patching", "/patching", IconRefresh)}
       {hasSettings && (
         <SidebarDropdown id="main.settings" label="Settings" icon={IconSettings}>

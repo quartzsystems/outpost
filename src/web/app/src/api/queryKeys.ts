@@ -50,6 +50,22 @@ export const queryKeys = {
   /** Which policy a company and its sites have, by company id. */
   companyPolicies: ["policies", "company"],
   alerts: ["alerts"],
+  /** Tasks: the prefix of the list, one task, and its versions. */
+  tasks: ["tasks"],
+  taskDetails: ["tasks", "detail"],
+  taskVersions: ["tasks", "versions"],
+  taskSettings: ["settings", "tasks"],
+  /** Jobs: the prefix of the pages, one job by short id, and who started any. */
+  jobs: ["jobs"],
+  jobPages: ["jobs", "page"],
+  jobDetails: ["jobs", "detail"],
+  jobStarters: ["jobs", "starters"],
+  /** Runs: the prefix of a job's, a device's and single ones. */
+  runs: ["runs"],
+  runDetails: ["runs", "detail"],
+  /** What runs printed, by run id. */
+  runOutput: ["run-output"],
+  scheduledTasks: ["scheduled-tasks"],
   /** Settings' Activity Logs: a page of them by filter, and the kinds of action. */
   activityLog: ["activity-log"],
   activityLogCategories: ["activity-log", "categories"],

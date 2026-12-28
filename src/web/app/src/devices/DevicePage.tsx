@@ -29,6 +29,7 @@ import { ApiProblem } from "../api/problem";
 import { useCan } from "../auth/guards";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { usePageTitle } from "../components/usePageTitle";
+import { DeviceTasks } from "../jobs/DeviceTasks";
 import { PolicyPicker } from "../policies/PolicyPicker";
 import { SOURCE } from "../policies/words";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
@@ -39,6 +40,7 @@ import { FriendlyName } from "./FriendlyName";
 import { InventoryTab, SoftwareTab } from "./Inventory";
 import { OsIcon } from "./OsIcon";
 import { useUpdateDevice, type DeviceView } from "./queries";
+import { RemoteMenu } from "./RemoteMenu";
 import { StatusDot } from "./StatusDot";
 import { useDeviceEvents } from "./useDeviceEvents";
 import { clockText, dateTime, deviceType, osText, statusText } from "./words";
@@ -106,17 +108,20 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
             </Badge>
           )}
         </Group>
-        {canManage && (
-          <Button
-            variant="default"
-            leftSection={<IconArchive aria-hidden size="1rem" />}
-            onClick={() => {
-              setArchiving(true);
-            }}
-          >
-            Archive
-          </Button>
-        )}
+        <Group gap="sm">
+          {device.archived_at === null && <RemoteMenu device={device} size="sm" />}
+          {canManage && (
+            <Button
+              variant="default"
+              leftSection={<IconArchive aria-hidden size="1rem" />}
+              onClick={() => {
+                setArchiving(true);
+              }}
+            >
+              Archive
+            </Button>
+          )}
+        </Group>
       </Group>
 
       <Tabs defaultValue="overview" keepMounted={false}>
@@ -130,6 +135,7 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
           >
             Alerts
           </Tabs.Tab>
+          <Tabs.Tab value="tasks">Tasks</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="overview" pt="md">
           <Overview device={device} started={started} canManage={canManage} />
@@ -142,6 +148,9 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
         </Tabs.Panel>
         <Tabs.Panel value="alerts" pt="md">
           <AlertList deviceId={device.id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="tasks" pt="md">
+          <DeviceTasks device={device} />
         </Tabs.Panel>
       </Tabs>
 

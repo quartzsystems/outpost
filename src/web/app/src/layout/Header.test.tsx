@@ -67,7 +67,7 @@ describe("header", () => {
         .getAllByRole("button", { expanded: true })
         .map((b) => b.textContent)
         .filter((name) => name !== ""),
-    ).toEqual(["Clients", "Endpoints", "Settings"]);
+    ).toEqual(["Clients", "Endpoints", "Automations", "Settings"]);
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Dashboard", "/dashboard"],
       ["Clients", "/clients"],
@@ -75,7 +75,9 @@ describe("header", () => {
       ["Groups", "/groups"],
       ["Policies", "/policies"],
       ["Alerts", "/alerts"],
-      ["Automations", "/automations"],
+      ["Tasks", "/tasks"],
+      ["Scheduled Tasks", "/scheduled-tasks"],
+      ["Task History", "/task-history"],
       ["Patching", "/patching"],
       ["Settings", "/settings"],
     ]);
@@ -105,7 +107,9 @@ describe("header", () => {
       "Groups",
       "Policies",
       "Alerts",
-      "Automations",
+      "Tasks",
+      "Scheduled Tasks",
+      "Task History",
       "Patching",
     ]);
     expect(nav.queryByRole("button", { name: "Settings" })).toBeNull();
@@ -178,6 +182,7 @@ describe("sign out", () => {
     signIn(ADA);
     respond("GET", "/api/v1/company-types", 200, []);
     respond("GET", "/api/v1/company-statuses", 200, []);
+    respond("GET", "/api/v1/rmm/task-settings", 200, { output_days: 90 });
     const { router } = renderApp("/settings/general");
     await screen.findByRole("heading", { level: 1, name: "General" });
     const sidebar = await settingsNav();
@@ -190,6 +195,7 @@ describe("sign out", () => {
       ["Export Data", "/settings/export"],
       ["General", "/settings/general"],
       ["Alerts", "/settings/alerts"],
+      ["Tasks", "/settings/tasks"],
       ["Company Sidebar", "/settings/company-sidebar"],
       ["Company Types", "/settings/company-types"],
       ["Company Statuses", "/settings/company-statuses"],
@@ -415,7 +421,6 @@ describe("pages", () => {
     ["/dashboard", "Dashboard"],
     ["/groups", "Groups"],
     ["/alerts", "Alerts"],
-    ["/automations", "Automations"],
     ["/patching", "Patching"],
   ])("%s shows its title and nothing more", async (path, title) => {
     signIn(GRACE);

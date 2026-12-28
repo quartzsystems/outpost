@@ -8,6 +8,8 @@ import type { Schemas } from "./client";
 export class ApiProblem extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** Where the request is wrong, when that can be said. */
+  readonly problems: readonly Schemas["PlacedProblem"][];
 
   constructor(status: number, problem: unknown) {
     const p = (problem ?? {}) as Partial<Schemas["Problem"]>;
@@ -15,5 +17,6 @@ export class ApiProblem extends Error {
     this.name = "ApiProblem";
     this.status = status;
     this.code = p.code;
+    this.problems = p.problems ?? [];
   }
 }

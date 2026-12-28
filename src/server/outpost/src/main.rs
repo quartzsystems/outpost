@@ -60,7 +60,23 @@ enum Command {
     },
 }
 
+/// Windows gives the main thread 1 MB, which a debug build's routes alone
+/// can fill.
+const STACK: usize = 8 << 20;
+
 fn main() -> Result<ExitCode> {
+    let main = std::thread::Builder::new()
+        .name("main".into())
+        .stack_size(STACK)
+        .spawn(run)?;
+    match main.join() {
+        Ok(ended) => ended,
+        // It has said why.
+        Err(_) => Ok(ExitCode::from(101)),
+    }
+}
+
+fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     if let Command::Openapi = cli.command {
         println!("{}", api::openapi().to_pretty_json()?);

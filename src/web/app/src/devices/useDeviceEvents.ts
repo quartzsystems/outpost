@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import type { Schemas } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { patchAlert } from "../alerts/queries";
+import { addOutput } from "../jobs/output";
+import { patchCounts, patchRuns } from "../jobs/queries";
 import { addSamples } from "./metrics";
 import { patchDevice } from "./queries";
 
@@ -19,7 +21,7 @@ const RELOAD_EVERY = 2000;
 const RECONNECT_AFTER = 5000;
 
 /**
- * Keeps the devices and alerts shown up to date from the server's event stream
+ * Keeps the devices, alerts, jobs and runs shown up to date from the server's event stream
  * while the calling page is open and in view. Returns how often the stream has
  * started, 0 while it has not: what is asked for live comes only over it.
  */
@@ -46,6 +48,15 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     void queryClient.invalidateQueries({ queryKey: queryKeys.devices });
     void queryClient.invalidateQueries({ queryKey: queryKeys.alerts });
   };
+  let reloadJobs: number | undefined;
+  /** Jobs and runs change often, and mostly say how in the event itself. */
+  const reloadJobsSoon = () => {
+    reloadJobs ??= window.setTimeout(() => {
+      reloadJobs = undefined;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+    }, RELOAD_EVERY);
+  };
   const reloadSoon = () => {
     reload ??= window.setTimeout(() => {
       reload = undefined;
@@ -58,6 +69,18 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       addSamples(queryClient, event.device_id, event.samples);
       return;
     }
+    if (event.type === "run_output") {
+      addOutput(queryClient, event.run_id, event.pieces);
+      return;
+    }
+    if (event.type === "runs") {
+      if (patchRuns(queryClient, event.runs)) reloadJobsSoon();
+      return;
+    }
+    if (event.type === "job_counts") {
+      if (patchCounts(queryClient, event.job_id, event.counts)) reloadJobsSoon();
+      return;
+    }
     // An answer already on its way may be from before this event.
     if (event.type !== "reset" && queryClient.isFetching({ queryKey: queryKeys.devices }) > 0) {
       reloadSoon();
@@ -66,6 +89,8 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       case "reset":
         // The stream has just started, or missed something.
         reloadLists();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
         onStart();
         break;
       case "alert":
@@ -127,6 +152,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisibility);
     window.clearTimeout(reload);
+    window.clearTimeout(reloadJobs);
     close();
   };
 }

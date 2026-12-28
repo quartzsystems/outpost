@@ -9,6 +9,7 @@ import {
   IconDatabaseImport,
   IconHistory,
   IconLayoutSidebar,
+  IconListCheck,
   IconProgressCheck,
   IconSettings,
   IconUserShield,
@@ -27,6 +28,7 @@ export interface AdminPage {
   to:
     | "/settings/general"
     | "/settings/alerts"
+    | "/settings/tasks"
     | "/settings/users"
     | "/settings/roles"
     | "/settings/groups"
@@ -98,6 +100,13 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     label: "Alerts",
     to: "/settings/alerts",
     icon: IconBell,
+    requires: "settings.manage",
+    section: "Settings",
+  },
+  {
+    label: "Tasks",
+    to: "/settings/tasks",
+    icon: IconListCheck,
     requires: "settings.manage",
     section: "Settings",
   },

@@ -108,12 +108,14 @@ describe("Devices", () => {
     });
   });
 
-  it("offers Run, Manage and the filters, and Remote for later", async () => {
+  it("offers Run, Manage and the filters, and says why there is no terminal", async () => {
     const { user, table } = await openDevices();
     expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["General"]);
     await user.click(screen.getByRole("button", { name: "Run" }));
-    expect(within(await screen.findByRole("menu")).queryAllByRole("menuitem")).toEqual([]);
+    // For the selected devices, of which there are none.
+    const task = await screen.findByRole<HTMLButtonElement>("menuitem", { name: "Task" });
+    expect(task.disabled).toBe(true);
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(screen.queryByRole("menu")).toBeNull();
@@ -124,13 +126,13 @@ describe("Devices", () => {
     expect(items.map((i) => i.textContent)).toEqual(["Terminal", "Remote Desktop"]);
     for (const item of items) expect((item as HTMLButtonElement).disabled).toBe(true);
     await user.hover(items[0]?.parentElement as HTMLElement);
-    expect(await screen.findByText("Arrives in a later release")).toBeTruthy();
+    expect(await screen.findByText("The device is offline")).toBeTruthy();
   });
 
   it("leaves managing out for users who may not", async () => {
     signIn(GRACE);
     const { table } = await openDevices();
-    expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage" })).toBeNull();
     expect(table.queryByRole("button", { name: /Edit friendly name/ })).toBeNull();
     expect(table.getByText("Front desk")).toBeTruthy();

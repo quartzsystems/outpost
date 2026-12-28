@@ -17,7 +17,7 @@ use std::{
 use rustix::{
     fs::{Mode, OFlags},
     io::{FdFlags, fcntl_setfd},
-    process::{Pid, Signal, getsid, getuid, ioctl_tiocsctty, kill_process, setsid},
+    process::{Pid, Signal, getuid, ioctl_tiocsctty, kill_process, setsid},
     pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt},
     termios::{Winsize, tcsetwinsize},
 };
@@ -232,11 +232,12 @@ fn lead_session(command: &mut Command) {
     unsafe { command.pre_exec(begin) };
 }
 
-/// A process: its id, its parent's, and whether it is only a name left for
-/// its parent to read.
+/// A process: its id, its parent's and its session's, which is 0 for the
+/// kernel's own, and whether it is only a name left for its parent to read.
 struct Process {
     id: Pid,
     parent: i32,
+    session: i32,
     is_gone: bool,
 }
 
@@ -255,6 +256,8 @@ fn processes() -> Vec<Process> {
                 id: Pid::from_raw(id)?,
                 is_gone: fields.next()? == "Z",
                 parent: fields.next()?.parse().ok()?,
+                // Between them is its process group.
+                session: fields.nth(1)?.parse().ok()?,
             })
         })
         .collect()
@@ -272,8 +275,11 @@ fn processes() -> Vec<Process> {
         .lines()
         .filter_map(|line| {
             let mut fields = line.split_ascii_whitespace();
+            let id = Pid::from_raw(fields.next()?.parse().ok()?)?;
             Some(Process {
-                id: Pid::from_raw(fields.next()?.parse().ok()?)?,
+                id,
+                session: rustix::process::getsid(Some(id))
+                    .map_or(0, |session| session.as_raw_nonzero().get()),
                 parent: fields.next()?.parse().ok()?,
                 is_gone: fields.next()?.starts_with('Z'),
             })
@@ -287,7 +293,7 @@ fn everything(leader: Pid) -> Vec<Pid> {
     let processes = processes();
     let mut found: Vec<Pid> = processes
         .iter()
-        .filter(|p| p.id == leader || getsid(Some(p.id)) == Ok(leader))
+        .filter(|p| p.id == leader || p.session == leader.as_raw_nonzero().get())
         .map(|p| p.id)
         .collect();
     let mut at = 0;

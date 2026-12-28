@@ -51,6 +51,17 @@ const WHOLE: Record<string, ActionWords> = {
   "device.update_refused": { by: "An agent", verb: "refused an update, on", noun: "the device" },
   "enrollment_token.revoke": { verb: "revoked", noun: "an enrollment token" },
   "data.import": { verb: "imported data" },
+  "job.create": { verb: "ran", noun: "the task" },
+  "job.cancel": { verb: "stopped", noun: "the task" },
+  "scheduled_task.pause": { verb: "paused", noun: "the scheduled task" },
+  "scheduled_task.resume": { verb: "resumed", noun: "the scheduled task" },
+  "terminal.open": { verb: "opened a terminal on", noun: "the device" },
+  "terminal.end": { verb: "ended a terminal on", noun: "the device" },
+  "device.command_refused": {
+    by: "An agent",
+    verb: "refused a command, on",
+    noun: "the device",
+  },
 };
 
 const VERBS: Record<string, string> = {
@@ -66,6 +77,8 @@ const NOUNS: Record<string, string> = {
   group: "the group",
   device: "the device",
   site: "the site",
+  task: "the task",
+  scheduled_task: "the scheduled task",
   enrollment_token: "an enrollment token",
 };
 
@@ -92,6 +105,10 @@ export function categoryLabel(category: string): string {
     site: "Sites",
     device: "Devices",
     enrollment_token: "Enrollment tokens",
+    task: "Tasks",
+    job: "Task runs",
+    scheduled_task: "Scheduled tasks",
+    terminal: "Terminals",
     data: "Data",
   };
   return labels[category] ?? category;
