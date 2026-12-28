@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select name, version, publisher, installed_on from rmm_device_software\n         where device_id = $1 order by lower(name), version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_software",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_software",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "publisher",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_software",
+            "name": "publisher"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "installed_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_software",
+            "name": "installed_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f0f8c446038d898fb0d6218702cc59b9032010ae3c11c57d2db0b0d1297fa98f"
+}

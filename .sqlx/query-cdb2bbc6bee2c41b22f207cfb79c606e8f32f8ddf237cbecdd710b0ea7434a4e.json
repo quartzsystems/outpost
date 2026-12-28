@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_metric_samples (device_id, at, metric, label, average, maximum)\n         select * from unnest($1::uuid[], $2::timestamptz[], $3::smallint[], $4::text[],\n                              $5::double precision[], $6::double precision[])\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "Int2Array",
+        "TextArray",
+        "Float8Array",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cdb2bbc6bee2c41b22f207cfb79c606e8f32f8ddf237cbecdd710b0ea7434a4e"
+}

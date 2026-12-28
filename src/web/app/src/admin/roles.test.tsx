@@ -52,11 +52,11 @@ describe("Admin / Roles", () => {
     await user.click(technician);
     expect(technician.getAttribute("aria-expanded")).toBe("true");
     // Everything on devices but policies.
-    expect(builtIn.getAllByRole("img", { name: "Allowed" }).length).toBe(4);
+    expect(builtIn.getAllByRole("img", { name: "Allowed" }).length).toBe(5);
 
     const custom = within(screen.getByRole("table", { name: "Custom roles" }));
     expect(custom.getByText("Help desk")).toBeTruthy();
-    expect(custom.getByText("2 of 12")).toBeTruthy();
+    expect(custom.getByText("2 of 13")).toBeTruthy();
     expect(custom.getByText("2 users")).toBeTruthy();
   });
 

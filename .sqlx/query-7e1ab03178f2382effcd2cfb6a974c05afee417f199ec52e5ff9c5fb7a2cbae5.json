@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_alert_emails where sent_at < now() - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7e1ab03178f2382effcd2cfb6a974c05afee417f199ec52e5ff9c5fb7a2cbae5"
+}

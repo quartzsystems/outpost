@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_hardware\n           (device_id, sha256, manufacturer, model, serial_number, firmware_version, cpu_model,\n            cpu_cores, cpu_threads, memory_bytes, disks, volumes, adapters)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n         on conflict (device_id) do update set\n            sha256 = excluded.sha256, manufacturer = excluded.manufacturer,\n            model = excluded.model, serial_number = excluded.serial_number,\n            firmware_version = excluded.firmware_version, cpu_model = excluded.cpu_model,\n            cpu_cores = excluded.cpu_cores, cpu_threads = excluded.cpu_threads,\n            memory_bytes = excluded.memory_bytes, disks = excluded.disks,\n            volumes = excluded.volumes, adapters = excluded.adapters,\n            reported_at = now(), changed_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7df025b4b75c5d823106ff34281a339fa836de2924a5745b38681f02ef128c71"
+}

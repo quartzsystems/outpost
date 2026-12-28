@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from rmm_devices d\n           join rmm_device_policies e on e.device_id = d.id\n           where d.archived_at is null\n             and (e.policy_id = $1 or d.company_id = $2 or d.site_id = $3 or d.id = $4\n                  or ($5 and e.source = 'default'))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "29ada02f8cff1f20564dc9cbcd6ab90a19b092715a1b9aa388c82d418a44205d"
+}

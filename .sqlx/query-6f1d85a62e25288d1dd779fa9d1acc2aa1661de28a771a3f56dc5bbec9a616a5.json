@@ -1,0 +1,157 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.id, p.short_id, p.name, p.description, p.settings, p.version, p.is_default,\n                  p.is_built_in, p.created_at, p.updated_at,\n                  (select count(*) from rmm_policy_assignments a\n                   join companies c on c.id = a.company_id and c.archived_at is null\n                   where a.policy_id = p.id and ($1::uuid[] is null or c.id = any($1)))\n                      as \"companies!\",\n                  (select count(*) from rmm_policy_assignments a\n                   join company_sites s on s.id = a.site_id and s.archived_at is null\n                   join companies c on c.id = s.company_id and c.archived_at is null\n                   where a.policy_id = p.id and ($1::uuid[] is null or c.id = any($1)))\n                      as \"sites!\",\n                  (select count(*) from rmm_policy_assignments a\n                   join rmm_devices d on d.id = a.device_id and d.archived_at is null\n                   join companies c on c.id = d.company_id and c.archived_at is null\n                   where a.policy_id = p.id and ($1::uuid[] is null or c.id = any($1)))\n                      as \"devices!\"\n           from rmm_policies p\n           where p.archived_at is null\n           order by lower(p.name), p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "settings",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_default",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "is_default"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_built_in",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "is_built_in"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "companies!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "sites!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "devices!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6f1d85a62e25288d1dd779fa9d1acc2aa1661de28a771a3f56dc5bbec9a616a5"
+}

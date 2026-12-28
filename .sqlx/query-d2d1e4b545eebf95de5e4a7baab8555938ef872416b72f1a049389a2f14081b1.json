@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select device_id as \"device_id!\", policy_id as \"policy_id!\"\n           from rmm_device_policies where device_id = any($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_policies",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "policy_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_policies",
+            "name": "policy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "d2d1e4b545eebf95de5e4a7baab8555938ef872416b72f1a049389a2f14081b1"
+}

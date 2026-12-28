@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_alert_emails (id) values ($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2791eb238dbce66b73a0be226a0cdae0f8818ea3a6e7d4a3c260865598f4bda0"
+}

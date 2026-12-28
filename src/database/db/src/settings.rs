@@ -6,8 +6,8 @@
 //! defaults.
 
 use model::{
-    Avatar, BrandingSettings, EmailSettings, ImageFormat, OffsetDateTime, SecuritySettings,
-    SidebarLayout,
+    AlertSettings, Avatar, BrandingSettings, EmailSettings, ImageFormat, OffsetDateTime,
+    SecuritySettings, SidebarLayout,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use sqlx::PgExecutor;
@@ -18,6 +18,7 @@ const SECURITY: &str = "security";
 const COMPANY_SIDEBAR: &str = "company_sidebar";
 const BRANDING: &str = "branding";
 const EMAIL: &str = "email";
+const ALERTS: &str = "alerts";
 
 /// What the stored SMTP password is sealed to, with the `auth` instance key.
 pub const EMAIL_PASSWORD_ROW: &[u8] = b"settings:email:password";
@@ -96,6 +97,22 @@ pub async fn email_for_update<'e>(ex: impl PgExecutor<'e>) -> Result<EmailSettin
 
 pub async fn set_email<'e>(ex: impl PgExecutor<'e>, settings: &EmailSettings) -> Result<(), Error> {
     set(ex, EMAIL, settings).await
+}
+
+/// Who is told of alerts, and how long measurements are kept.
+pub async fn alerts<'e>(ex: impl PgExecutor<'e>) -> Result<AlertSettings, Error> {
+    get(ex, ALERTS).await
+}
+
+pub async fn alerts_for_update<'e>(ex: impl PgExecutor<'e>) -> Result<AlertSettings, Error> {
+    get_for_update(ex, ALERTS).await
+}
+
+pub async fn set_alerts<'e>(
+    ex: impl PgExecutor<'e>,
+    settings: &AlertSettings,
+) -> Result<(), Error> {
+    set(ex, ALERTS, settings).await
 }
 
 /// The instance's own logo.

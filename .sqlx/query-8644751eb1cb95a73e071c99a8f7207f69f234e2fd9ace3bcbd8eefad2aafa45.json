@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_alerts set email_due_at = null where id = any($1) and closed_at is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8644751eb1cb95a73e071c99a8f7207f69f234e2fd9ace3bcbd8eefad2aafa45"
+}

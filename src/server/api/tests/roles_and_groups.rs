@@ -76,7 +76,8 @@ async fn roles_list_built_in_and_custom_ones(pool: PgPool) {
             "devices.manage",
             "scripts.run",
             "remote.connect",
-            "patching.manage"
+            "patching.manage",
+            "alerts.manage"
         ])
     );
     assert_eq!(roles["built_in"][3]["permissions"], json!([]));

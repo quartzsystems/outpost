@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_software (device_id, name, version, publisher, installed_on)\n         select $1, * from unnest($2::text[], $3::text[], $4::text[], $5::date[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "DateArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "887574190f35bc662cd893ae1f379701208cecc25b60c3fcf883fd1e96b17c17"
+}

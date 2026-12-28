@@ -308,6 +308,7 @@ impl Agents {
                 public_key: &credentials.public_key,
                 server_host: &host,
                 ip,
+                clock_offset: None,
             },
         )
         .await?;

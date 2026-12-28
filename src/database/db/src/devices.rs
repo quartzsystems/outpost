@@ -6,77 +6,114 @@
 
 use std::net::IpAddr;
 
-use model::{AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, SiteId};
+use model::{
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePolicy, PolicyId, SiteId,
+};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use crate::{Error, companies::patterns};
 
-/// Builds a [`Device`] from a query record with its columns.
-macro_rules! to_device {
-    ($r:expr) => {
-        Device {
-            id: DeviceId::from_uuid($r.id),
-            short_id: $r.short_id,
-            company_id: CompanyId::from_uuid($r.company_id),
-            company_short_id: $r.company_short_id,
-            company_name: $r.company_name,
-            site_id: SiteId::from_uuid($r.site_id),
-            site_name: $r.site_name,
-            friendly_name: $r.friendly_name,
-            facts: DeviceFacts {
-                host_name: $r.name,
-                os_family: stored(&$r.os_family)?,
-                os_name: $r.os_name,
-                os_version: $r.os_version,
-                arch: $r.arch,
-                device_type: stored(&$r.device_type)?,
-                is_virtual: $r.is_virtual,
-                last_user: $r.last_user,
-                last_restart: $r.last_restart_at,
-            },
-            rmm: AgentSeen {
-                version: $r.rmm_version,
-                first_seen_at: $r.rmm_first_seen_at,
-                last_seen_at: $r.rmm_last_seen_at,
-            },
-            remote: AgentSeen {
-                version: $r.remote_version,
-                first_seen_at: $r.remote_first_seen_at,
-                last_seen_at: $r.remote_last_seen_at,
-            },
-            last_ip: $r.last_ip,
-            created_at: $r.created_at,
-            updated_at: $r.updated_at,
-            archived_at: $r.archived_at,
-        }
+/// Devices with everything about them, for a `where` clause and what follows.
+macro_rules! devices {
+    ($ex:expr, $rest:literal $(, $arg:expr)* $(,)?) => {
+        sqlx::query!(
+            r#"select d.id, d.short_id, d.company_id, c.short_id as company_short_id,
+                      c.name as company_name, d.site_id, s.name as site_name, d.name,
+                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,
+                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,
+                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,
+                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,
+                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,
+                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,
+                      p.name as policy_name, p.version as policy_version,
+                      e.source as "policy_source!", n.open as "open_alerts!",
+                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at
+               from rmm_devices d
+               join companies c on c.id = d.company_id
+               join company_sites s on s.id = d.site_id
+               join rmm_device_policies e on e.device_id = d.id
+               join rmm_policies p on p.id = e.policy_id
+               cross join lateral (select count(*) as open, min(a.severity) as worst
+                                   from rmm_alerts a
+                                   where a.device_id = d.id and a.closed_at is null) n "# + $rest
+            $(, $arg)*
+        )
+        .fetch_all($ex)
+        .await?
+        .into_iter()
+        .map(|r| {
+            Ok(Device {
+                id: DeviceId::from_uuid(r.id),
+                short_id: r.short_id,
+                company_id: CompanyId::from_uuid(r.company_id),
+                company_short_id: r.company_short_id,
+                company_name: r.company_name,
+                site_id: SiteId::from_uuid(r.site_id),
+                site_name: r.site_name,
+                friendly_name: r.friendly_name,
+                facts: DeviceFacts {
+                    host_name: r.name,
+                    os_family: stored(&r.os_family)?,
+                    os_name: r.os_name,
+                    os_version: r.os_version,
+                    arch: r.arch,
+                    device_type: stored(&r.device_type)?,
+                    is_virtual: r.is_virtual,
+                    last_user: r.last_user,
+                    last_restart: r.last_restart_at,
+                },
+                rmm: AgentSeen {
+                    version: r.rmm_version,
+                    first_seen_at: r.rmm_first_seen_at,
+                    last_seen_at: r.rmm_last_seen_at,
+                },
+                remote: AgentSeen {
+                    version: r.remote_version,
+                    first_seen_at: r.remote_first_seen_at,
+                    last_seen_at: r.remote_last_seen_at,
+                },
+                last_ip: r.last_ip,
+                clock_offset: r.clock_offset,
+                policy: DevicePolicy {
+                    id: PolicyId::from_uuid(r.policy_id),
+                    short_id: r.policy_short_id,
+                    name: r.policy_name,
+                    version: r.policy_version,
+                    source: stored(&r.policy_source)?,
+                    rmm_version: r.rmm_policy_version,
+                    remote_version: r.remote_policy_version,
+                    remote_access: r.remote_access,
+                },
+                open_alerts: r.open_alerts,
+                // "critical" sorts before "warning".
+                worst_alert: r.worst_alert.as_deref().map(stored).transpose()?,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+                archived_at: r.archived_at,
+            })
+        })
+        .collect::<Result<Vec<Device>, Error>>()
     };
 }
 
-fn stored<T: std::str::FromStr<Err = model::ValidationError>>(text: &str) -> Result<T, Error> {
+pub(crate) fn stored<T: std::str::FromStr<Err = model::ValidationError>>(
+    text: &str,
+) -> Result<T, Error> {
     text.parse()
         .map_err(|e: model::ValidationError| Error::Corrupt(e.to_string()))
 }
 
 pub async fn get<'e>(ex: impl PgExecutor<'e>, id: DeviceId) -> Result<Device, Error> {
-    let r = sqlx::query!(
-        r#"select d.id, d.short_id, d.company_id, c.short_id as company_short_id,
-                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,
-                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,
-                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,
-                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,
-                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,
-                  d.archived_at
-           from rmm_devices d
-           join companies c on c.id = d.company_id
-           join company_sites s on s.id = d.site_id
-           where d.id = $1"#,
-        id.as_uuid(),
-    )
-    .fetch_optional(ex)
-    .await?
-    .ok_or(Error::NotFound)?;
-    Ok(to_device!(r))
+    devices!(ex, "where d.id = $1", id.as_uuid())?
+        .pop()
+        .ok_or(Error::NotFound)
+}
+
+/// Those of these devices that exist, in no order.
+pub async fn get_many<'e>(ex: impl PgExecutor<'e>, ids: &[DeviceId]) -> Result<Vec<Device>, Error> {
+    let ids: Vec<Uuid> = ids.iter().map(DeviceId::as_uuid).collect();
+    devices!(ex, "where d.id = any($1)", &ids)
 }
 
 /// [`get`], locking the device's row until the transaction ends.
@@ -115,6 +152,8 @@ pub enum Sort {
     LastUser,
     LastRestart,
     Os,
+    /// By the worst severity, then how many.
+    Alerts,
 }
 
 impl Sort {
@@ -128,6 +167,7 @@ impl Sort {
             Self::LastUser => "last_user",
             Self::LastRestart => "last_restart",
             Self::Os => "os",
+            Self::Alerts => "alerts",
         }
     }
 }
@@ -160,18 +200,9 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
     let only: Option<Vec<Uuid>> = q.only.map(|o| o.iter().map(|id| id.as_uuid()).collect());
     let company = q.company.map(|c| c.as_uuid());
     let words = patterns(q.search);
-    let rows = sqlx::query!(
-        r#"select d.id, d.short_id, d.company_id, c.short_id as company_short_id,
-                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,
-                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,
-                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,
-                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,
-                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,
-                  d.archived_at
-           from rmm_devices d
-           join companies c on c.id = d.company_id
-           join company_sites s on s.id = d.site_id
-           cross join lateral (select case $4::text
+    let devices = devices!(
+        &mut *conn,
+        r#"cross join lateral (select case $4::text
                    when 'name' then lower(d.name)
                    when 'friendly_name' then lower(d.friendly_name)
                    when 'device_type' then d.device_type || case when d.is_virtual then ' v' else '' end
@@ -179,6 +210,8 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
                    when 'site' then lower(s.name)
                    when 'last_user' then lower(d.last_user)
                    when 'os' then lower(d.os_name || ' ' || d.os_version)
+                   when 'alerts' then case n.worst when 'critical' then '2' when 'warning' then '1'
+                                      else '0' end || to_char(n.open, 'FM000000')
                end as word,
                case $4::text when 'last_restart' then d.last_restart_at end as moment) k
            where d.archived_at is null
@@ -199,9 +232,7 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
         q.descending,
         q.offset,
         q.limit,
-    )
-    .fetch_all(&mut *conn)
-    .await?;
+    )?;
     let counts = sqlx::query!(
         r#"select count(*) as "total!",
                   count(*) filter (where not exists (
@@ -218,10 +249,7 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
     .fetch_one(&mut *conn)
     .await?;
     Ok(ListPage {
-        devices: rows
-            .into_iter()
-            .map(|r| Ok(to_device!(r)))
-            .collect::<Result<_, Error>>()?,
+        devices,
         matching: counts.matching,
         total: counts.total,
     })
@@ -325,6 +353,8 @@ pub struct Connected<'a> {
     pub public_key: &'a [u8],
     pub server_host: &'a str,
     pub ip: Option<IpAddr>,
+    /// How many seconds its clock is ahead; `None` if it did not say.
+    pub clock_offset: Option<i32>,
 }
 
 /// Notes that an agent connected. False, and nothing is noted, if the device
@@ -338,6 +368,7 @@ pub async fn connected<'e>(
         r#"update rmm_devices set
                server_host = $4,
                last_ip = coalesce($5::text::inet, last_ip),
+               clock_offset = coalesce($7, clock_offset),
                rmm_version = case when $2 then $3 else rmm_version end,
                rmm_first_seen_at = case when $2 then coalesce(rmm_first_seen_at, now())
                                    else rmm_first_seen_at end,
@@ -353,6 +384,7 @@ pub async fn connected<'e>(
         c.server_host,
         c.ip.map(|ip| ip.to_string()),
         c.public_key,
+        c.clock_offset,
     )
     .execute(ex)
     .await?;
@@ -497,6 +529,7 @@ mod tests {
             public_key: &[1; 32],
             server_host: "a.example",
             ip,
+            clock_offset: Some(-40),
         };
         assert!(connected(&mut *conn, id, &c).await.unwrap());
         let other_key = Connected {
@@ -509,6 +542,7 @@ mod tests {
         assert!(d.rmm.first_seen_at.is_some());
         assert_eq!(d.remote, AgentSeen::default());
         assert_eq!(d.last_ip.as_deref(), Some("203.0.113.5"));
+        assert_eq!(d.clock_offset, Some(-40));
         let before = d.updated_at;
         seen(
             &mut *conn,

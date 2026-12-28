@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_alerts a set closed_at = greatest(now(), a.opened_at),\n                  close_reason = 'check_removed'\n           from rmm_device_policies e\n           join rmm_policies p on p.id = e.policy_id\n           where a.closed_at is null and e.device_id = a.device_id\n             and not exists (select 1 from jsonb_array_elements(p.settings -> 'checks') c\n                             where (c ->> 'id')::uuid = a.check_id and (c ->> 'enabled')::boolean)\n           returning a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "62db41c9ead2314951ccb4d2623f7ad3d70051ecd32ac0952b734b9cc95f8142"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                  c.name as company_name, d.site_id, s.name as site_name, d.name, d.friendly_name,\n                  d.os_family, d.os_name, d.os_version, d.arch, d.device_type, d.is_virtual,\n                  d.last_user, d.last_restart_at, d.rmm_version, d.rmm_first_seen_at,\n                  d.rmm_last_seen_at, d.remote_version, d.remote_first_seen_at,\n                  d.remote_last_seen_at, host(d.last_ip) as last_ip, d.created_at, d.updated_at,\n                  d.archived_at\n           from rmm_devices d\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           cross join lateral (select case $4::text\n                   when 'name' then lower(d.name)\n                   when 'friendly_name' then lower(d.friendly_name)\n                   when 'device_type' then d.device_type || case when d.is_virtual then ' v' else '' end\n                   when 'company' then lower(c.name)\n                   when 'site' then lower(s.name)\n                   when 'last_user' then lower(d.last_user)\n                   when 'os' then lower(d.os_name || ' ' || d.os_version)\n               end as word,\n               case $4::text when 'last_restart' then d.last_restart_at end as moment) k\n           where d.archived_at is null\n             and ($1::uuid[] is null or d.company_id = any($1))\n             and ($2::uuid is null or d.company_id = $2)\n             and not exists (select 1 from unnest($3::text[]) w\n                             where not (d.name ilike w or d.friendly_name ilike w))\n           order by case when not $5 then k.word end asc nulls last,\n                    case when $5 then k.word end desc nulls last,\n                    case when not $5 then k.moment end asc nulls last,\n                    case when $5 then k.moment end desc nulls last,\n                    lower(d.name), d.id\n           offset $6 limit $7",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      e.source as \"policy_source!\", n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -264,6 +264,117 @@
       },
       {
         "ordinal": 24,
+        "name": "clock_offset",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "clock_offset"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "rmm_policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "rmm_policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "remote_policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "remote_access",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "remote_access"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "policy_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "policy_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "policy_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "policy_source!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_policies",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 33,
+        "name": "open_alerts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 34,
+        "name": "worst_alert",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 35,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -274,7 +385,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 36,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -285,7 +396,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 37,
         "name": "archived_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -298,13 +409,7 @@
     ],
     "parameters": {
       "Left": [
-        "UuidArray",
-        "Uuid",
-        "TextArray",
-        "Text",
-        "Bool",
-        "Int8",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -332,10 +437,21 @@
       true,
       true,
       null,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
       false,
       false,
       true
     ]
   },
-  "hash": "c787448cb7667dbc6da9507d141fa17e12ce865fd78f3634a9730388b1286f53"
+  "hash": "002692153b8064496f5254685078827bbe0a94d2e04c428194fad4a2f50fa430"
 }

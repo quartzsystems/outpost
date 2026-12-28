@@ -125,3 +125,15 @@ id_type!(
     /// Identifies an enrollment token (not the token itself).
     EnrollmentTokenId
 );
+id_type!(
+    /// Identifies a policy.
+    PolicyId
+);
+id_type!(
+    /// Identifies a check of a policy.
+    CheckId
+);
+id_type!(
+    /// Identifies an alert.
+    AlertId
+);

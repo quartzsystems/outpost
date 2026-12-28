@@ -84,6 +84,8 @@ pub enum PermissionView {
     PatchingManage,
     #[serde(rename = "policies.manage")]
     PoliciesManage,
+    #[serde(rename = "alerts.manage")]
+    AlertsManage,
     #[serde(rename = "companies.create")]
     CompaniesCreate,
     #[serde(rename = "companies.edit")]
@@ -117,6 +119,7 @@ impl From<model::Permission> for PermissionView {
             P::RemoteConnect => Self::RemoteConnect,
             P::PatchingManage => Self::PatchingManage,
             P::PoliciesManage => Self::PoliciesManage,
+            P::AlertsManage => Self::AlertsManage,
             P::CompaniesCreate => Self::CompaniesCreate,
             P::CompaniesEdit => Self::CompaniesEdit,
             P::CompaniesArchive => Self::CompaniesArchive,

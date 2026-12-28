@@ -30,6 +30,8 @@ pub enum Permission {
     PatchingManage,
     /// Create policies and assign them.
     PoliciesManage,
+    /// Acknowledge and close alerts.
+    AlertsManage,
     /// Create companies; needs access to all companies.
     CompaniesCreate,
     /// Rename the companies the user can access.
@@ -55,12 +57,13 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::DevicesManage,
         Self::ScriptsRun,
         Self::RemoteConnect,
         Self::PatchingManage,
         Self::PoliciesManage,
+        Self::AlertsManage,
         Self::CompaniesCreate,
         Self::CompaniesEdit,
         Self::CompaniesArchive,
@@ -81,6 +84,7 @@ impl Permission {
             Self::RemoteConnect => "remote.connect",
             Self::PatchingManage => "patching.manage",
             Self::PoliciesManage => "policies.manage",
+            Self::AlertsManage => "alerts.manage",
             Self::CompaniesCreate => "companies.create",
             Self::CompaniesEdit => "companies.edit",
             Self::CompaniesArchive => "companies.archive",
@@ -245,6 +249,7 @@ impl BuiltInRole {
                 RemoteConnect,
                 PatchingManage,
                 PoliciesManage,
+                AlertsManage,
                 CompaniesCreate,
                 CompaniesEdit,
                 CompaniesArchive,
@@ -253,9 +258,13 @@ impl BuiltInRole {
                 ActivityLogsView,
                 DataImport,
             ]),
-            Self::Technician => {
-                PermissionSet::of(&[DevicesManage, ScriptsRun, RemoteConnect, PatchingManage])
-            }
+            Self::Technician => PermissionSet::of(&[
+                DevicesManage,
+                ScriptsRun,
+                RemoteConnect,
+                PatchingManage,
+                AlertsManage,
+            ]),
             Self::ReadOnly => PermissionSet::EMPTY,
         }
     }
@@ -583,7 +592,8 @@ mod tests {
                 "devices.manage",
                 "scripts.run",
                 "remote.connect",
-                "patching.manage"
+                "patching.manage",
+                "alerts.manage"
             ]
         );
     }

@@ -1,0 +1,270 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select a.id, a.device_id, d.short_id as device_short_id,\n                      d.friendly_name as device_name, a.company_id,\n                      c.short_id as company_short_id, c.name as company_name, a.site_id,\n                      s.name as site_name, a.policy_id, p.name as policy_name, a.check_id,\n                      a.check_name, a.severity, a.subject, a.message, a.opened_at,\n                      a.acknowledged_at, a.closed_at, a.close_reason,\n                      btrim(ack.first_name || ' ' || ack.last_name) as acknowledged_by,\n                      btrim(clo.first_name || ' ' || clo.last_name) as closed_by\n               from rmm_alerts a\n               join rmm_devices d on d.id = a.device_id\n               join companies c on c.id = a.company_id\n               join company_sites s on s.id = a.site_id\n               join rmm_policies p on p.id = a.policy_id\n               left join users ack on ack.id = a.acknowledged_by\n               left join users clo on clo.id = a.closed_by where a.id = any($1) order by a.opened_at, a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "device_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "device_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "company_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "site_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "policy_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "policy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "policy_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "check_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "check_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "check_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "check_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "acknowledged_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "acknowledged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "close_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "close_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "acknowledged_by",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "closed_by",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "668bb6ffce92286fec91fd905069899b411f6f166e5ae50523912caec1d394f0"
+}

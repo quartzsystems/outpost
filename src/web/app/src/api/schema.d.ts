@@ -1986,7 +1986,7 @@ export interface components {
          * @description One permission a role may have.
          * @enum {string}
          */
-        PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
         /** @description An RFC 9457 problem document. */
         Problem: {
             /** @description Stable, machine-readable problem code, for example `unauthorized`. */

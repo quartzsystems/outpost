@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select metric, label,\n                  case when $4 then date_trunc('hour', at, 'UTC') else at end as \"at!\",\n                  avg(average) as \"average!\", max(maximum) as maximum\n           from rmm_metric_samples\n           where device_id = $1 and metric = any($2) and at >= $3\n           group by 1, 2, 3 order by 1, 2, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "metric",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "rmm_metric_samples",
+            "name": "metric"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_metric_samples",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "average!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "maximum",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2Array",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7c046d11613e6872b86e67b8b28fdcb1af4c9e5524661d275d38cc917116b309"
+}

@@ -8,7 +8,9 @@ use std::{fmt, str::FromStr};
 
 use time::OffsetDateTime;
 
-use crate::{CompanyId, DeviceId, EnrollmentTokenId, SiteId, ValidationError};
+use crate::{
+    CompanyId, DeviceId, DevicePolicy, EnrollmentTokenId, Severity, SiteId, ValidationError,
+};
 
 /// The longest friendly name, in characters.
 pub const MAX_FRIENDLY_NAME_CHARS: usize = 100;
@@ -47,6 +49,8 @@ macro_rules! text_enum {
         }
     };
 }
+
+pub(crate) use text_enum;
 
 text_enum!(
     /// The operating systems agents run on.
@@ -159,6 +163,13 @@ pub struct Device {
     pub remote: AgentSeen,
     /// The address its agents last connected from.
     pub last_ip: Option<String>,
+    /// How far its clock was ahead of the server's when it last connected, in
+    /// seconds; negative when behind.
+    pub clock_offset: Option<i32>,
+    pub policy: DevicePolicy,
+    pub open_alerts: i64,
+    /// Of its open alerts.
+    pub worst_alert: Option<Severity>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub archived_at: Option<OffsetDateTime>,

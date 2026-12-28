@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_alerts set closed_at = greatest($4, opened_at), close_reason = 'passed'\n                 where device_id = $1 and check_id = $2 and subject = $3 and closed_at is null\n                 returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "59453432778ad0df683acf7d8ccfc7c220e43db67bbab24f7f5de566c3b377eb"
+}

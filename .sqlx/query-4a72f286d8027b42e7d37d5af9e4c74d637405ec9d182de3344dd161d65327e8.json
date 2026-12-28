@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.relname as \"name!\" from pg_inherits i\n           join pg_class c on c.oid = i.inhrelid\n           where i.inhparent = 'rmm_metric_samples'::regclass",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Name",
+        "origin": {
+          "Table": {
+            "table": "pg_class",
+            "name": "relname"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4a72f286d8027b42e7d37d5af9e4c74d637405ec9d182de3344dd161d65327e8"
+}

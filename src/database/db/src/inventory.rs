@@ -1,0 +1,254 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What devices are made of and what is installed on them, as last reported.
+
+use model::{DeviceId, OffsetDateTime};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sqlx::{PgConnection, PgExecutor};
+use time::Date;
+
+use crate::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiskKind {
+    Ssd,
+    HardDisk,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disk {
+    pub model: String,
+    pub size_bytes: i64,
+    /// `None` where the system does not tell.
+    pub kind: Option<DiskKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Volume {
+    pub name: String,
+    pub file_system: String,
+    pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Adapter {
+    pub name: String,
+    pub hardware_address: String,
+    pub ip_addresses: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Hardware {
+    pub manufacturer: String,
+    pub model: String,
+    pub serial_number: String,
+    pub firmware_version: String,
+    pub cpu_model: String,
+    pub cpu_cores: i32,
+    pub cpu_threads: i32,
+    pub memory_bytes: i64,
+    pub disks: Vec<Disk>,
+    pub volumes: Vec<Volume>,
+    pub adapters: Vec<Adapter>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Software {
+    pub name: String,
+    pub version: String,
+    pub publisher: String,
+    pub installed_on: Option<Date>,
+}
+
+/// Notes that the device still has the inventory with this hash. False if the
+/// server has another one, or none.
+pub async fn confirm<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+    sha256: &[u8],
+) -> Result<bool, Error> {
+    let done = sqlx::query!(
+        "update rmm_device_hardware set reported_at = now() where device_id = $1 and sha256 = $2",
+        device.as_uuid(),
+        sha256,
+    )
+    .execute(ex)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+fn json<T: Serialize>(items: &[T]) -> Result<serde_json::Value, Error> {
+    serde_json::to_value(items).map_err(|e| Error::Corrupt(e.to_string()))
+}
+
+fn read<T: DeserializeOwned>(items: serde_json::Value) -> Result<Vec<T>, Error> {
+    serde_json::from_value(items).map_err(|e| Error::Corrupt(e.to_string()))
+}
+
+/// Replaces a device's inventory. Call it in a transaction.
+pub async fn replace(
+    conn: &mut PgConnection,
+    device: DeviceId,
+    sha256: &[u8],
+    h: &Hardware,
+    software: &[Software],
+) -> Result<(), Error> {
+    sqlx::query!(
+        "insert into rmm_device_hardware
+           (device_id, sha256, manufacturer, model, serial_number, firmware_version, cpu_model,
+            cpu_cores, cpu_threads, memory_bytes, disks, volumes, adapters)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         on conflict (device_id) do update set
+            sha256 = excluded.sha256, manufacturer = excluded.manufacturer,
+            model = excluded.model, serial_number = excluded.serial_number,
+            firmware_version = excluded.firmware_version, cpu_model = excluded.cpu_model,
+            cpu_cores = excluded.cpu_cores, cpu_threads = excluded.cpu_threads,
+            memory_bytes = excluded.memory_bytes, disks = excluded.disks,
+            volumes = excluded.volumes, adapters = excluded.adapters,
+            reported_at = now(), changed_at = now()",
+        device.as_uuid(),
+        sha256,
+        h.manufacturer,
+        h.model,
+        h.serial_number,
+        h.firmware_version,
+        h.cpu_model,
+        h.cpu_cores,
+        h.cpu_threads,
+        h.memory_bytes,
+        json(&h.disks)?,
+        json(&h.volumes)?,
+        json(&h.adapters)?,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "delete from rmm_device_software where device_id = $1",
+        device.as_uuid()
+    )
+    .execute(&mut *conn)
+    .await?;
+    let column = |f: fn(&Software) -> &String| software.iter().map(f).cloned().collect::<Vec<_>>();
+    let dates: Vec<Option<Date>> = software.iter().map(|s| s.installed_on).collect();
+    sqlx::query!(
+        "insert into rmm_device_software (device_id, name, version, publisher, installed_on)
+         select $1, * from unnest($2::text[], $3::text[], $4::text[], $5::date[])",
+        device.as_uuid(),
+        &column(|s| &s.name),
+        &column(|s| &s.version),
+        &column(|s| &s.publisher),
+        &dates as &[Option<Date>],
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// A device's hardware and when it last reported it, if it ever has.
+pub async fn hardware<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+) -> Result<Option<(Hardware, OffsetDateTime)>, Error> {
+    sqlx::query!(
+        "select manufacturer, model, serial_number, firmware_version, cpu_model, cpu_cores,
+                cpu_threads, memory_bytes, disks, volumes, adapters, reported_at
+         from rmm_device_hardware where device_id = $1",
+        device.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?
+    .map(|r| {
+        Ok((
+            Hardware {
+                manufacturer: r.manufacturer,
+                model: r.model,
+                serial_number: r.serial_number,
+                firmware_version: r.firmware_version,
+                cpu_model: r.cpu_model,
+                cpu_cores: r.cpu_cores,
+                cpu_threads: r.cpu_threads,
+                memory_bytes: r.memory_bytes,
+                disks: read(r.disks)?,
+                volumes: read(r.volumes)?,
+                adapters: read(r.adapters)?,
+            },
+            r.reported_at,
+        ))
+    })
+    .transpose()
+}
+
+/// A device's software by name.
+pub async fn software<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+) -> Result<Vec<Software>, Error> {
+    Ok(sqlx::query!(
+        "select name, version, publisher, installed_on from rmm_device_software
+         where device_id = $1 order by lower(name), version",
+        device.as_uuid()
+    )
+    .fetch_all(ex)
+    .await?
+    .into_iter()
+    .map(|r| Software {
+        name: r.name,
+        version: r.version,
+        publisher: r.publisher,
+        installed_on: r.installed_on,
+    })
+    .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::enrollment::tests::{enroll, facts, site};
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn an_inventory_is_replaced_as_a_whole(pool: PgPool) {
+        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+        let (acme, hq) = site(conn, "Acme", "HQ").await;
+        let device = enroll(conn, acme, hq, 1, &facts("a")).await;
+        assert!(hardware(&mut *conn, device).await.unwrap().is_none());
+        assert!(!confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+
+        let h = Hardware {
+            model: "R650".into(),
+            memory_bytes: 1 << 36,
+            disks: vec![Disk {
+                model: "NVMe".into(),
+                size_bytes: 1 << 40,
+                kind: Some(DiskKind::Ssd),
+            }],
+            ..Hardware::default()
+        };
+        let program = |name: &str| Software {
+            name: name.into(),
+            version: "1".into(),
+            publisher: String::new(),
+            installed_on: Date::from_ordinal_date(2026, 40).ok(),
+        };
+        let two = [program("b"), program("A")];
+        replace(conn, device, &[1; 32], &h, &two).await.unwrap();
+        assert!(confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+        assert_eq!(hardware(&mut *conn, device).await.unwrap().unwrap().0, h);
+        let names = |s: Vec<Software>| s.into_iter().map(|s| s.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(software(&mut *conn, device).await.unwrap()),
+            ["A", "b"]
+        );
+        replace(conn, device, &[2; 32], &h, &two[..1])
+            .await
+            .unwrap();
+        assert_eq!(names(software(&mut *conn, device).await.unwrap()), ["b"]);
+        assert!(!confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+    }
+}

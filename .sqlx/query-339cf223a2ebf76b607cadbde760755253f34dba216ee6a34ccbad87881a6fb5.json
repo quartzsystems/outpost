@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_alerts set acknowledged_at = now(), acknowledged_by = $2\n         where id = any($1) and closed_at is null and acknowledged_at is null returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "339cf223a2ebf76b607cadbde760755253f34dba216ee6a34ccbad87881a6fb5"
+}

@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select a.site_id, a.device_id, d.short_id as \"device_short_id?\",\n                  coalesce(d.friendly_name, s.name, c.name) as \"name!\",\n                  c.id as company_id, c.short_id as company_short_id, c.name as company_name\n           from rmm_policy_assignments a\n           left join rmm_devices d on d.id = a.device_id\n           left join company_sites s on s.id = a.site_id\n           join companies c on c.id = coalesce(a.company_id, s.company_id, d.company_id)\n           where a.policy_id = $1 and c.archived_at is null and s.archived_at is null\n             and d.archived_at is null and ($2::uuid[] is null or c.id = any($2))\n           order by a.device_id is not null, a.site_id is not null, lower(c.name),\n                    lower(coalesce(d.friendly_name, s.name)), a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policy_assignments",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policy_assignments",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "device_short_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "company_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5bbe5e9d77c22a501c7401479c2d8b76ab0fc36bb293875722e5ac78fb02f9c4"
+}

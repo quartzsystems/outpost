@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_alerts\n             (id, device_id, company_id, site_id, policy_id, check_id, check_name, severity,\n              subject, message, opened_at, closed_at, close_reason, email_due_at)\n           select $1, d.id, d.company_id, d.site_id,\n                  coalesce((select id from rmm_policies where id = $3), p.id),\n                  $4, $5, $6, $7, $8, $9,\n                  case when has.it then null else greatest(now(), $9) end,\n                  case when has.it then null else 'check_removed' end,\n                  case when has.it and $10 and (p.settings ->> 'email')::boolean then now() end\n           from rmm_devices d\n           join rmm_device_policies e on e.device_id = d.id\n           join rmm_policies p on p.id = e.policy_id\n           cross join lateral (select exists (\n               select 1 from jsonb_array_elements(p.settings -> 'checks') c\n               where (c ->> 'id')::uuid = $4 and (c ->> 'enabled')::boolean) as it) has\n           where d.id = $2 and d.archived_at is null\n           on conflict (device_id, check_id, subject) where closed_at is null do nothing\n           returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d0ab4b14ede67225d94c64c6b65495511f7a507589c513a4fe08fdf5328a2dd3"
+}

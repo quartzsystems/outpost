@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.site_id, p.id, p.short_id, p.name,\n                  case when of_site.id is not null then 'site'\n                       when of_company.id is not null then 'company'\n                       else 'default' end as \"source!\"\n           from (select null::uuid as site_id\n                 union all\n                 select id from company_sites where company_id = $1 and archived_at is null) t\n           left join rmm_policy_assignments of_site on of_site.site_id = t.site_id\n           left join rmm_policy_assignments of_company on of_company.company_id = $1\n           left join rmm_policies usual on usual.is_default\n           join rmm_policies p on p.id = coalesce(of_site.policy_id, of_company.policy_id, usual.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "edd403c04ce8a30f51d4e9c20454c8b1bf4080ce1a87fd70b641f8642438ef34"
+}

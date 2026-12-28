@@ -100,6 +100,19 @@ pub enum Action {
     /// Create an enrollment token for a site of the company.
     EnrollmentTokenCreate,
     EnrollmentTokenRevoke,
+    /// See policies, and where in one's companies they are assigned.
+    PolicyList,
+    /// Create, edit or delete a policy, or choose the instance's default:
+    /// every company shares them.
+    PolicyManage,
+    /// Assign a policy to the company or anything in it, or clear it.
+    PolicyAssign,
+    /// List the alerts of the companies one can access.
+    AlertList,
+    /// See the company's alerts.
+    AlertRead,
+    /// Acknowledge or close the company's alerts.
+    AlertManage,
     /// See one's own second-factor status.
     MfaRead,
     /// Set up, confirm or turn off one's own second factor, or get new
@@ -202,6 +215,18 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
             DeviceUpdate | DeviceArchive | EnrollmentTokenCreate | EnrollmentTokenRevoke,
             Resource::Company(company),
         ) => actor.can(P::DevicesManage) && actor.in_company(company),
+        (PolicyList | AlertList, Resource::Instance) => true,
+        // A policy may be in use in any company, the actor's or not.
+        (PolicyManage, Resource::Instance) => {
+            actor.can(P::PoliciesManage) && actor.access.companies.is_all()
+        }
+        (PolicyAssign, Resource::Company(company)) => {
+            actor.can(P::PoliciesManage) && actor.in_company(company)
+        }
+        (AlertRead, Resource::Company(company)) => actor.in_company(company),
+        (AlertManage, Resource::Company(company)) => {
+            actor.can(P::AlertsManage) && actor.in_company(company)
+        }
         (MfaRead | MfaManage, Resource::User(user)) => user == actor.user_id,
         (UserMfaReset, Resource::User(_)) => actor.can(P::UsersManage),
         (PasswordChangeOwn, Resource::User(user)) => user == actor.user_id,
@@ -372,6 +397,38 @@ mod tests {
             );
             assert!(!ok(&reader, action, Resource::Company(acme)), "{action:?}");
         }
+    }
+
+    #[test]
+    fn policies_and_alerts_follow_permissions_and_access() {
+        let acme = CompanyId::new();
+        let other = CompanyId::new();
+        let only_acme = CompanyAccess::Only([acme].into());
+        let limited = access(Role::Manager, only_acme.clone());
+        let limited = actor(Role::Manager, &limited);
+        let everywhere = all(Role::Manager);
+        let everywhere = actor(Role::Manager, &everywhere);
+        let t = access(Role::Technician, only_acme.clone());
+        let technician = actor(Role::Technician, &t);
+        let r = access(Role::ReadOnly, only_acme);
+        let reader = actor(Role::ReadOnly, &r);
+
+        // Policies belong to every company; assigning is within one.
+        assert!(ok(&everywhere, Action::PolicyManage, Resource::Instance));
+        for a in [&limited, &technician, &reader] {
+            assert!(!ok(a, Action::PolicyManage, Resource::Instance));
+            assert!(ok(a, Action::PolicyList, Resource::Instance));
+            assert!(ok(a, Action::AlertList, Resource::Instance));
+            assert!(ok(a, Action::AlertRead, Resource::Company(acme)));
+            assert!(!ok(a, Action::AlertRead, Resource::Company(other)));
+        }
+        let assigns = |a, company| ok(a, Action::PolicyAssign, Resource::Company(company));
+        assert!(assigns(&limited, acme) && !assigns(&limited, other));
+        assert!(!assigns(&technician, acme) && !assigns(&reader, acme));
+
+        let manages = |a, company| ok(a, Action::AlertManage, Resource::Company(company));
+        assert!(manages(&limited, acme) && manages(&technician, acme));
+        assert!(!manages(&technician, other) && !manages(&reader, acme));
     }
 
     #[test]

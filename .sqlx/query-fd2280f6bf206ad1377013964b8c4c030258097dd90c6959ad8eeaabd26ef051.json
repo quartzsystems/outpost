@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices set\n               rmm_policy_version = case when $2 then $3 else rmm_policy_version end,\n               remote_policy_version = case when $2 then remote_policy_version else $3 end,\n               remote_access = case when $2 then remote_access else $4 end\n           where id = $1 and case when $2 then rmm_policy_version is distinct from $3\n                             else (remote_policy_version, remote_access)\n                                  is distinct from ($3, $4) end",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd2280f6bf206ad1377013964b8c4c030258097dd90c6959ad8eeaabd26ef051"
+}

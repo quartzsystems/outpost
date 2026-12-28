@@ -54,6 +54,7 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
     "remote.connect",
     "patching.manage",
     "policies.manage",
+    "alerts.manage",
     "companies.create",
     "companies.edit",
     "companies.archive",
@@ -72,6 +73,7 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
     "remote.connect",
     "patching.manage",
     "policies.manage",
+    "alerts.manage",
     "companies.create",
     "companies.edit",
     "companies.archive",
@@ -80,7 +82,13 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
     "activity_logs.view",
     "data.import",
   ],
-  technician: ["devices.manage", "scripts.run", "remote.connect", "patching.manage"],
+  technician: [
+    "devices.manage",
+    "scripts.run",
+    "remote.connect",
+    "patching.manage",
+    "alerts.manage",
+  ],
   read_only: [],
 };
 

@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select manufacturer, model, serial_number, firmware_version, cpu_model, cpu_cores,\n                cpu_threads, memory_bytes, disks, volumes, adapters, reported_at\n         from rmm_device_hardware where device_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "manufacturer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "manufacturer"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "serial_number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "serial_number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "firmware_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "firmware_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cpu_model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "cpu_model"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cpu_cores",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "cpu_cores"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cpu_threads",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "cpu_threads"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "memory_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "memory_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "disks",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "disks"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "volumes",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "volumes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "adapters",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "adapters"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_hardware",
+            "name": "reported_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "206c248fab5d7da2cb31f76c53a5c34d129cb543ca1abd67599dba40db0c9d64"
+}
