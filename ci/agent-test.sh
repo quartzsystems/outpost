@@ -128,13 +128,20 @@ make_certificates() {
   (
     cd "$work"
     export MSYS_NO_PATHCONV=1
-    openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=Outpost test authority" \
-      -keyout ca.key -out ca.crt \
-      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
-    openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout tls.key -out tls.csr
-    printf '%s\n' "subjectAltName=DNS:localhost" "basicConstraints=CA:FALSE" \
-      "extendedKeyUsage=serverAuth" "keyUsage=digitalSignature,keyEncipherment" > tls.ext
-    openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 \
+    # Every extension by name, none from the system's openssl.cnf: macOS
+    # refuses an authority with one missing or there twice.
+    printf '%s\n' "[req]" "distinguished_name = name" "prompt = no" "[name]" \
+      "CN = Outpost test authority" "[authority]" "basicConstraints = critical,CA:TRUE" \
+      "keyUsage = critical,keyCertSign,cRLSign" "subjectKeyIdentifier = hash" > ca.cnf
+    openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7 -config ca.cnf \
+      -extensions authority -keyout ca.key -out ca.crt
+    printf '%s\n' "[req]" "distinguished_name = name" "prompt = no" "[name]" \
+      "CN = localhost" > tls.cnf
+    openssl req -newkey rsa:2048 -nodes -config tls.cnf -keyout tls.key -out tls.csr
+    printf '%s\n' "subjectAltName = DNS:localhost" "basicConstraints = critical,CA:FALSE" \
+      "extendedKeyUsage = serverAuth" "keyUsage = critical,digitalSignature,keyEncipherment" \
+      "subjectKeyIdentifier = hash" "authorityKeyIdentifier = keyid" > tls.ext
+    openssl x509 -req -sha256 -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 \
       -extfile tls.ext -out tls.crt
   ) > "$work/openssl.log" 2>&1 || { cat "$work/openssl.log"; exit 1; }
 }
