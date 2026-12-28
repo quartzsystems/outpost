@@ -13,7 +13,7 @@ default:
     @just --list
 
 # Everything CI checks. Must pass before every commit.
-check: fmt-check clippy deny check-sqlx test check-headers check-version check-layers shellcheck
+check: fmt-check clippy deny check-sqlx test web-check check-headers check-version check-layers shellcheck check-api
 
 # Format all Rust code.
 fmt:
@@ -69,3 +69,48 @@ prepare:
 check-sqlx:
     sqlx migrate run --source src/database/migrations
     cargo sqlx prepare --workspace --check -- --all-targets
+
+# Install the web app's dependencies from bun.lock.
+web-install:
+    cd src/web/app && bun install --frozen-lockfile
+
+# Test, type-check and lint the web app. The tests run first: Vite's router
+# plugin regenerates src/routeTree.gen.ts on the way.
+web-check: web-install
+    cd src/web/app && bun run test
+    cd src/web/app && bun run typecheck
+    cd src/web/app && bun run lint
+
+# Run the web app's tests in watch mode.
+web-test:
+    cd src/web/app && bun x vitest
+
+# Build the web app into src/web/app/dist.
+web-build: web-install
+    cd src/web/app && bun run build
+
+# Static release binary with the web UI embedded (Linux, needs musl-tools).
+build: web-build
+    cargo build --release --locked --target x86_64-unknown-linux-musl -p outpost
+    @echo "built target/x86_64-unknown-linux-musl/release/outpost"
+
+# Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
+# Open http://localhost:5174; /api is proxied to the server.
+dev: db-up web-install
+    mkdir -p .dev
+    test -f .dev/master.key || (head -c 32 /dev/urandom | base64 > .dev/master.key && chmod 600 .dev/master.key)
+    cargo run -q -p outpost -- migrate
+    trap 'kill 0' EXIT INT TERM; OUTPOST_MASTER_KEY_FILE=.dev/master.key OUTPOST_DATA_DIR=.dev cargo run -p outpost -- serve & (cd src/web/app && bun run dev) & wait
+
+# Print the generated TypeScript API schema, with license header.
+_api-schema:
+    @printf '%s\n' "// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is" "// licensed under the terms of the MIT license which can be found in the" "// root directory of this project." ""
+    @cargo run -q -p outpost -- openapi | (cd src/web/app && bun x --bun openapi-typescript)
+
+# Regenerate src/web/app/src/api/schema.d.ts from `outpost openapi`.
+gen-api:
+    just _api-schema > src/web/app/src/api/schema.d.ts
+
+# Fail if the checked-in schema.d.ts differs from `outpost openapi`.
+check-api:
+    just _api-schema | diff -u src/web/app/src/api/schema.d.ts - && echo "schema.d.ts is current"

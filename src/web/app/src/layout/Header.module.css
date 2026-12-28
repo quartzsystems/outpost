@@ -1,0 +1,83 @@
+/*
+ * Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+ * licensed under the terms of the MIT license which can be found in the
+ * root directory of this project.
+ */
+
+/* One line across the full width; nothing wraps or overflows. */
+.bar {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  padding-inline: var(--mantine-spacing-md);
+  overflow: hidden;
+  white-space: nowrap;
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+}
+
+.spacer {
+  flex: 1 1 0;
+  min-width: var(--mantine-spacing-xs);
+}
+
+.focusable {
+  &:focus-visible {
+    outline: 2px solid var(--mantine-primary-color-filled);
+    outline-offset: -2px;
+  }
+}
+
+.menuButton {
+  align-self: center;
+  flex: none;
+}
+
+.brand {
+  composes: focusable;
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-inline-end: var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-sm);
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    padding-inline-end: var(--mantine-spacing-xs);
+  }
+}
+
+/* Fills the bar's height, with a square hover; darker while its menu is open. */
+.user {
+  composes: focusable;
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  flex: none;
+  padding-inline: var(--mantine-spacing-md);
+  color: var(--mantine-color-text);
+
+  @mixin hover {
+    background-color: var(--mantine-color-dark-6);
+  }
+
+  &[data-expanded] {
+    background-color: var(--mantine-color-dark-5);
+  }
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+}
+
+.userName {
+  max-width: 14rem;
+}
+
+/* Menu labels are mostly lowercase, whose middle sits below the line box's;
+   centered on the box, an icon looks high. Lower it to between the middle of
+   the capitals and of the lowercase letters. */
+.menuIcon {
+  transform: translateY(calc(0.0625rem * var(--mantine-scale)));
+}
