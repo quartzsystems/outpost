@@ -80,7 +80,7 @@ beforeEach(() => {
 
 async function openUsers() {
   const user = userEvent.setup();
-  const { router } = renderApp("/admin/users");
+  const { router } = renderApp("/settings/users");
   const table = await screen.findByRole(
     "table",
     { name: "Users" },
@@ -200,7 +200,7 @@ describe("Admin / Users", () => {
     );
     expect(
       crumbs.getByRole("link", { name: "Users" }).getAttribute("href"),
-    ).toBe("/admin/users");
+    ).toBe("/settings/users");
     expect(crumbs.getByText("New User").getAttribute("aria-current")).toBe(
       "page",
     );
@@ -260,7 +260,7 @@ describe("Admin / Users", () => {
       await screen.findByRole("heading", { name: "Edit User" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe(
-      `/admin/users/${String(GRACE.short_id)}/edit`,
+      `/settings/users/${String(GRACE.short_id)}/edit`,
     );
     const email = screen.getByLabelText<HTMLInputElement>("Email");
     expect(email.value).toBe("grace@example.com");
@@ -494,7 +494,7 @@ describe("Admin / Users", () => {
   });
 
   it("says so when the user to edit does not exist", async () => {
-    renderApp("/admin/users/999999999/edit");
+    renderApp("/settings/users/999999999/edit");
     expect(
       await screen.findByText(
         "There is no such user. They may have been deleted.",

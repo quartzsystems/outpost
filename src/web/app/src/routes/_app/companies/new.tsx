@@ -48,7 +48,7 @@ function NewCompanyPage() {
           types={types.data}
           statuses={statuses.data}
           onDone={() => {
-            void navigate({ to: "/companies" });
+            void navigate({ to: "/clients" });
           }}
         />
       )}

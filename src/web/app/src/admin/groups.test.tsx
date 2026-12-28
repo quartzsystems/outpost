@@ -38,7 +38,7 @@ beforeEach(() => {
 describe("Admin / Groups", () => {
   it("lists groups with their members and companies", async () => {
     signIn(ADA);
-    renderApp("/admin/groups");
+    renderApp("/settings/groups");
     const table = within(await screen.findByRole("table", { name: "Groups" }, { timeout: 5000 }));
     expect(table.getByText("Tier 1")).toBeTruthy();
     expect(table.getByText("Help desk")).toBeTruthy();
@@ -57,7 +57,7 @@ describe("Admin / Groups", () => {
       groups = [...groups, created];
       return result(201, created);
     });
-    renderApp("/admin/groups/new");
+    renderApp("/settings/groups/new");
     expect(await screen.findByRole("heading", { level: 1, name: "New Group" })).toBeTruthy();
     await user.type(await screen.findByLabelText("Name"), "Tier 2");
     await user.click(screen.getByLabelText("Members", { selector: "input" }));
@@ -84,7 +84,7 @@ describe("Admin / Groups", () => {
       TIER1,
       { ...TIER1, id: "mine", short_id: 200000003, name: "Mine", member_ids: [ADA.id] },
     ];
-    renderApp("/admin/groups");
+    renderApp("/settings/groups");
     const table = within(await screen.findByRole("table", { name: "Groups" }, { timeout: 5000 }));
     expect(
       table.getByRole<HTMLButtonElement>("button", { name: "Delete Tier 1" }).disabled,
@@ -101,7 +101,7 @@ describe("Admin / Groups", () => {
       groups = [];
       return result(204);
     });
-    renderApp("/admin/groups");
+    renderApp("/settings/groups");
     await user.click(await screen.findByRole("button", { name: "Delete Tier 1" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Delete Group" }));
     await user.click(dialog.getByRole("button", { name: "Delete Group" }));

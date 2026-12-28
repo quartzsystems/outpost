@@ -63,7 +63,7 @@ describe("login page", () => {
     signIn(ADA);
     const { router } = renderApp("/forgot-password");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/dashboard");
     });
   });
 
@@ -144,18 +144,18 @@ describe("login page", () => {
     await user.type(password, "right password");
     await user.keyboard("{Enter}");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/dashboard");
     });
     // GET /me again after login, then the page.
     expect(api.GET.mock.calls.filter(([path]) => path === "/api/v1/me")).toHaveLength(2);
   });
 
   it.each([
-    ["/companies", "/companies"],
+    ["/clients", "/clients"],
     ["/companies/123?tab=sites", "/companies/123?tab=sites"],
-    ["//evil.example/steal", "/companies"],
-    ["https://evil.example/", "/companies"],
-    ["/\\evil.example", "/companies"],
+    ["//evil.example/steal", "/dashboard"],
+    ["https://evil.example/", "/dashboard"],
+    ["/\\evil.example", "/dashboard"],
   ])("honors redirect=%s only if it is a safe path", async (redirect, landing) => {
     acceptLogin();
     const { user, email, password, router } = await openLogin(
@@ -203,7 +203,7 @@ describe("two-factor sign-in", () => {
     // Six digits are sent without pressing the button.
     await user.type(code, "123 456");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/dashboard");
     });
     expect(sent).toEqual({ code: "123 456" });
   });
@@ -232,7 +232,7 @@ describe("two-factor sign-in", () => {
     const field = screen.getByLabelText("Recovery code");
     await user.type(field, "abcd-efgh-jkmn-pqrs{Enter}");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/dashboard");
     });
     expect(sent).toEqual({ recovery_code: "abcd-efgh-jkmn-pqrs" });
   });
@@ -300,7 +300,7 @@ describe("setting up two-factor authentication when the instance requires it", (
     await user.click(screen.getByLabelText("I have saved my recovery codes"));
     await user.click(proceed);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/clients");
     });
   });
 
@@ -371,7 +371,7 @@ describe("choosing a new password after signing in with a temporary one", () => 
     await user.type(screen.getByLabelText("Repeat new password"), "one only I know");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/clients");
     });
     expect(sent()).toEqual({ current_password: "temporary password", new_password: "one only I know" });
   });
@@ -403,10 +403,10 @@ describe("choosing a new password after signing in with a temporary one", () => 
 
   it("sends a session that must change it from the app to the card, asking the current one", async () => {
     respond("GET", "/api/v1/me", 200, { ...sessionFor(ADA), password_change_required: true });
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/login");
-    expect(router.state.location.search).toEqual({ redirect: "/companies" });
+    expect(router.state.location.search).toEqual({ redirect: "/clients" });
     expect(screen.getByLabelText("Current password")).toBeTruthy();
   });
 });

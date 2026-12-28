@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// Admin / Company Sidebar: the headers of the sidebar inside a
+// Settings / Company Sidebar: the headers of the sidebar inside a
 // company and the pages under each, for every company (the
 // default) or for one in its place.
 

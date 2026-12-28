@@ -2,10 +2,10 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-/** The lists of labels kept in Admin. */
+/** The lists of labels kept in Settings. */
 export type AdminLabelKind = "type" | "status";
 
-/** How the Admin pages name one of those lists. */
+/** How the Settings pages name one of those lists. */
 export interface LabelKindText {
   /** Page title, such as "Company Types". */
   title: string;

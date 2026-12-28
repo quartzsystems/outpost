@@ -10,6 +10,8 @@
 export interface ActionWords {
   verb: string;
   noun?: string;
+  /** Who did it when no user did, such as an agent. */
+  by?: string;
 }
 
 /** Actions said in words of their own. */
@@ -39,6 +41,15 @@ const WHOLE: Record<string, ActionWords> = {
   "company.logo_set": { verb: "changed the company's logo" },
   "company.logo_remove": { verb: "removed the company's logo" },
   "company.quick_notes_update": { verb: "updated the Quick Notes" },
+  "device.enroll": { by: "An agent", verb: "enrolled", noun: "the device" },
+  "device.enroll_again": { by: "An agent", verb: "enrolled again", noun: "the device" },
+  "device.update_rolled_back": {
+    by: "An agent",
+    verb: "went back to its version from before an update, on",
+    noun: "the device",
+  },
+  "device.update_refused": { by: "An agent", verb: "refused an update, on", noun: "the device" },
+  "enrollment_token.revoke": { verb: "revoked", noun: "an enrollment token" },
   "data.import": { verb: "imported data" },
 };
 
@@ -53,6 +64,9 @@ const NOUNS: Record<string, string> = {
   user: "the user",
   role: "the role",
   group: "the group",
+  device: "the device",
+  site: "the site",
+  enrollment_token: "an enrollment token",
 };
 
 /** The words for an audit action, or the action itself for one not known here. */
@@ -75,6 +89,9 @@ export function categoryLabel(category: string): string {
     group: "Groups",
     settings: "Settings",
     company: "Companies",
+    site: "Sites",
+    device: "Devices",
+    enrollment_token: "Enrollment tokens",
     data: "Data",
   };
   return labels[category] ?? category;

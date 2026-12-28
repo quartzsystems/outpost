@@ -37,7 +37,7 @@ describe("Admin / Company Sidebar", () => {
       saved.push(body);
       return result(200, body);
     });
-    renderApp("/admin/company-sidebar");
+    renderApp("/settings/company-sidebar");
 
     const name = await screen.findByRole(
       "textbox",
@@ -98,7 +98,7 @@ describe("Admin / Company Sidebar", () => {
       customized = false;
       return result(204);
     });
-    renderApp("/admin/company-sidebar");
+    renderApp("/settings/company-sidebar");
 
     await user.click(
       await screen.findByLabelText("Layout For", { selector: "input" }, { timeout: 5000 }),

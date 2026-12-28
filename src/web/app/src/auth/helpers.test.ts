@@ -12,9 +12,9 @@ const ORIGIN = "https://docs.example.com";
 
 describe("safeRedirect", () => {
   it.each([
-    ["/companies", "/companies"],
+    ["/clients", "/clients"],
     ["/companies/123?tab=sites#top", "/companies/123?tab=sites#top"],
-    ["/admin", "/admin"],
+    ["/settings", "/settings"],
   ])("honors the same-origin path %s", (input, expected) => {
     expect(safeRedirect(input, ORIGIN)).toBe(expected);
   });
@@ -33,7 +33,7 @@ describe("safeRedirect", () => {
     "javascript:alert(1)",
     "/\t/evil.example",
     "/login",
-    "/login?redirect=/admin",
+    "/login?redirect=/settings",
     "/",
   ])("ignores %j", (input) => {
     expect(safeRedirect(input, ORIGIN)).toBe(HOME_PATH);

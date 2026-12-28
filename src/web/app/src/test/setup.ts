@@ -40,3 +40,20 @@ window.ResizeObserver = ResizeObserverStub;
 window.HTMLElement.prototype.scrollIntoView = () => undefined;
 
 window.scrollTo = () => undefined;
+
+/** An event stream that stays silent; tests send on it with `sendEvent`. */
+export class EventSourceStub {
+  static readonly CLOSED = 2;
+  static open = new Set<EventSourceStub>();
+  readyState = 1;
+  onmessage: ((message: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    EventSourceStub.open.add(this);
+  }
+  close(): void {
+    this.readyState = EventSourceStub.CLOSED;
+    EventSourceStub.open.delete(this);
+  }
+}
+window.EventSource = EventSourceStub as unknown as typeof EventSource;

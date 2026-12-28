@@ -24,15 +24,15 @@ beforeEach(() => {
 describe("route guards", () => {
   it("sends a signed-out visitor from a page to the login page and back", async () => {
     signIn(null);
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/companies" });
-    expect(router.state.location.href).toBe("/login?redirect=%2Fcompanies");
+    expect(router.state.location.search).toEqual({ redirect: "/clients" });
+    expect(router.state.location.href).toBe("/login?redirect=%2Fclients");
   });
 
-  it.each(["/companies", "/admin"])("guards %s the same way", async (path) => {
+  it.each(["/clients", "/settings"])("guards %s the same way", async (path) => {
     signIn(null);
     const { router } = renderApp(path);
     await waitFor(() => {
@@ -61,7 +61,7 @@ describe("route guards", () => {
     signIn(GRACE);
     const signedIn = renderApp("/");
     await waitFor(() => {
-      expect(signedIn.router.state.location.pathname).toBe("/companies");
+      expect(signedIn.router.state.location.pathname).toBe("/dashboard");
     });
   });
 
@@ -69,41 +69,41 @@ describe("route guards", () => {
     signIn(GRACE);
     const { router } = renderApp("/login?redirect=%2Fcompanies");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/dashboard");
     });
   });
 
-  it("shows the not-authorized page to a member at /admin", async () => {
+  it("shows the not-authorized page to a member at /settings", async () => {
     signIn(GRACE);
-    const { router } = renderApp("/admin");
+    const { router } = renderApp("/settings");
     expect(await screen.findByRole("heading", { name: "Not authorized" })).toBeTruthy();
-    // With no Admin page to open, /admin stays put.
-    expect(router.state.location.pathname).toBe("/admin");
+    // With no settings page to open, /settings stays put.
+    expect(router.state.location.pathname).toBe("/settings");
     expect(document.title).toBe("Not authorized — Outpost");
   });
 
-  it("opens Admin on the first page a manager may see", async () => {
+  it("opens Settings on the first page a manager may see", async () => {
     signIn({ ...GRACE, role: "manager" });
     respond("GET", "/api/v1/users", 200, []);
     respond("GET", "/api/v1/roles", 200, { built_in: [], custom: [] });
     respond("GET", "/api/v1/groups", 200, []);
     respond("GET", "/api/v1/companies", 200, { items: [], matching: 0, total: 0 });
-    const { router } = renderApp("/admin");
+    const { router } = renderApp("/settings");
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeTruthy();
-    expect(router.state.location.pathname).toBe("/admin/users");
-    // Settings, Roles and Export are for administrators only.
-    const sidebar = within(screen.getByRole("navigation", { name: "Sidebar" }));
-    expect(sidebar.queryByText("Settings")).toBeNull();
-    expect(sidebar.queryByText("Roles")).toBeNull();
-    expect(sidebar.getByText("Groups")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/settings/users");
+    // General, Roles and Export are for administrators only.
+    const list = within(screen.getByRole("navigation", { name: "Settings" }));
+    expect(list.queryByText("General")).toBeNull();
+    expect(list.queryByText("Roles")).toBeNull();
+    expect(list.getByText("Groups")).toBeTruthy();
   });
 
-  it("lets an admin into /admin", async () => {
+  it("lets an admin into /settings", async () => {
     signIn(ADA);
     respond("GET", "/api/v1/users", 200, []);
-    const { router } = renderApp("/admin");
+    const { router } = renderApp("/settings");
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeTruthy();
-    expect(router.state.location.pathname).toBe("/admin/users");
+    expect(router.state.location.pathname).toBe("/settings/users");
     expect(screen.queryByText("Not authorized")).toBeNull();
   });
 
@@ -117,7 +117,7 @@ describe("route guards", () => {
   it("shows a loader, not the login page, while the session is unknown", () => {
     // A request that never settles.
     respondWith("GET", "/api/v1/me", () => new Promise(() => undefined));
-    renderApp("/companies");
+    renderApp("/clients");
     expect(screen.getByLabelText("Loading")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Outpost" })).toBeNull();
   });
@@ -126,7 +126,7 @@ describe("route guards", () => {
 describe("a 401 inside the app", () => {
   it("clears the cache and goes to the login page with the way back", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/companies?page=2");
+    const { router, queryClient } = renderApp("/clients?page=2");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     queryClient.setQueryData(["something", "else"], 42);
@@ -137,7 +137,7 @@ describe("a 401 inside the app", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/companies?page=2" });
+    expect(router.state.location.search).toEqual({ redirect: "/clients?page=2" });
     expect(queryClient.getQueryData(queryKeys.session)).toBeNull();
     expect(queryClient.getQueryData(["something", "else"])).toBeUndefined();
   });
@@ -155,13 +155,13 @@ describe("a 401 inside the app", () => {
 
   it("is left alone for a wrong password or code while signed in", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/companies");
+    const { router, queryClient } = renderApp("/clients");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     const handler = setUnauthorizedHandler.mock.calls[0]?.[0] as (r: Request) => void;
     handler(new Request("http://localhost/api/v1/me/mfa/totp/enroll"));
     handler(new Request("http://localhost/api/v1/auth/mfa/verify"));
-    expect(router.state.location.pathname).toBe("/companies");
+    expect(router.state.location.pathname).toBe("/clients");
     expect(queryClient.getQueryData(queryKeys.session)).not.toBeNull();
   });
 });
@@ -169,19 +169,19 @@ describe("a 401 inside the app", () => {
 describe("two-factor authentication required by the instance", () => {
   it("sends a user without it to the login card to set it up, then back", async () => {
     respond("GET", "/api/v1/me", 200, { ...sessionFor(GRACE), mfa_enrollment_required: true });
-    const { router } = renderApp("/companies?page=2");
+    const { router } = renderApp("/clients?page=2");
     expect(
       await screen.findByRole("heading", { name: "Set up two-factor authentication" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/login");
-    expect(router.state.location.search).toEqual({ redirect: "/companies?page=2" });
+    expect(router.state.location.search).toEqual({ redirect: "/clients?page=2" });
     // The password is asked again: this page did not see it.
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
   it("goes there when a request is refused for it", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/companies");
+    const { router, queryClient } = renderApp("/clients");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     respond("GET", "/api/v1/me", 200, { ...sessionFor(GRACE), mfa_enrollment_required: true });
@@ -190,7 +190,7 @@ describe("two-factor authentication required by the instance", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/companies" });
+    expect(router.state.location.search).toEqual({ redirect: "/clients" });
     expect(
       await screen.findByRole("heading", { name: "Set up two-factor authentication" }),
     ).toBeTruthy();

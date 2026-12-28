@@ -40,7 +40,7 @@ import {
   type SecuritySettings,
 } from "./settings";
 
-/** Admin / Settings: instance settings, one tab per area. */
+/** Settings / General: instance settings, one tab per area. */
 export function SettingsPage() {
   return (
     <RequirePermission permission="settings.manage">
@@ -50,10 +50,10 @@ export function SettingsPage() {
 }
 
 function Settings() {
-  usePageTitle("Settings");
+  usePageTitle("General");
   return (
     <Stack gap="md">
-      <Title order={1}>Settings</Title>
+      <Title order={1}>General</Title>
       <Tabs defaultValue="branding" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="branding" leftSection={<IconPalette size="1rem" aria-hidden />}>
@@ -141,7 +141,7 @@ function SecurityForm({ saved }: { saved: SecuritySettings }) {
         if (queryClient.getQueryData(sessionQueryOptions.queryKey)?.mfa_enrollment_required) {
           void navigate({
             to: "/login",
-            search: { redirect: "/admin/settings" },
+            search: { redirect: "/settings/general" },
             replace: true,
           });
         }

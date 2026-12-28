@@ -65,14 +65,14 @@ describe("Activity Logs", () => {
   it("lists who did what, where, and filters by user and kind", async () => {
     signIn(ADA);
     const user = userEvent.setup();
-    renderApp("/admin/activity-logs");
+    renderApp("/settings/activity-logs");
     const table = within(
       await screen.findByRole("table", { name: "Activity log" }, { timeout: 5000 }),
     );
     expect(screen.getByText("2 entries")).toBeTruthy();
     expect(table.getByText("updated the user")).toBeTruthy();
     expect(table.getByRole("link", { name: "Grace Hopper" }).getAttribute("href")).toBe(
-      `/admin/users/${String(GRACE.short_id)}/edit`,
+      `/settings/users/${String(GRACE.short_id)}/edit`,
     );
     expect(table.getByRole("link", { name: "Acme Corp" })).toBeTruthy();
     expect(table.getAllByText("203.0.113.7")).toHaveLength(2);
@@ -97,7 +97,7 @@ describe("Activity Logs", () => {
 
   it("is not for users without the permission", async () => {
     signIn(GRACE);
-    renderApp("/admin/activity-logs");
+    renderApp("/settings/activity-logs");
     expect(await screen.findByRole("heading", { name: "Not authorized" })).toBeTruthy();
     expect(queries).toEqual([]);
   });
@@ -107,6 +107,8 @@ describe("actionWords", () => {
   it("says what an action did, by its parts or in words of its own", () => {
     expect(actionWords("group.create")).toEqual({ verb: "created", noun: "the group" });
     expect(actionWords("auth.login")).toEqual({ verb: "signed in" });
+    expect(actionWords("device.archive")).toEqual({ verb: "archived", noun: "the device" });
+    expect(actionWords("device.enroll")).toMatchObject({ by: "An agent", verb: "enrolled" });
     expect(actionWords("something.new")).toEqual({ verb: "something.new" });
   });
 });

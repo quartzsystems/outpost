@@ -160,7 +160,7 @@ export function UsersTable({ users, roles, groups, companies, onDelete }: Props)
                     <button type="button" {...props} />
                   ) : (
                     <Link
-                      to="/admin/users/$shortId/edit"
+                      to="/settings/users/$shortId/edit"
                       params={{ shortId: String(user.short_id) }}
                       {...props}
                     />

@@ -45,7 +45,7 @@ beforeEach(() => {
 describe("Admin / label lists", () => {
   it("lists types with how many companies have each, under Settings", async () => {
     signIn(ADA);
-    renderApp("/admin/company-types");
+    renderApp("/settings/company-types");
     const table = within(
       await screen.findByRole(
         "table",
@@ -101,7 +101,7 @@ describe("Admin / label lists", () => {
       matching: 0,
       total: 0,
     });
-    renderApp("/admin/company-types");
+    renderApp("/settings/company-types");
     await screen.findByRole(
       "table",
       { name: "Company Types" },
@@ -156,7 +156,7 @@ describe("Admin / label lists", () => {
       code: "name_taken",
       detail: "That name is already in use.",
     });
-    renderApp("/admin/company-types");
+    renderApp("/settings/company-types");
     await user.click(await screen.findByRole("button", { name: "New" }));
     const add = within(await screen.findByRole("dialog", { name: "New Type" }));
     await user.type(add.getByLabelText(/Name/), "client");
@@ -168,7 +168,7 @@ describe("Admin / label lists", () => {
 
   it("is only for those who change settings", async () => {
     signIn(GRACE);
-    renderApp("/admin/company-types");
+    renderApp("/settings/company-types");
     expect(
       await screen.findByRole("heading", { level: 1, name: "Not authorized" }),
     ).toBeTruthy();

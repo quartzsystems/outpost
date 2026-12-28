@@ -56,7 +56,7 @@ beforeEach(() => {
 describe("Companies", () => {
   it("shows recents, favorites and the list with a count", async () => {
     signIn(ADA);
-    renderApp("/companies");
+    renderApp("/clients");
     const recents = within(await screen.findByRole("region", { name: "Recents" }));
     expect(recents.getByText("Globex")).toBeTruthy();
     expect(recents.getByText("G")).toBeTruthy();
@@ -84,7 +84,7 @@ describe("Companies", () => {
       starred = request.params?.path?.id;
       return result(204);
     });
-    renderApp("/companies");
+    renderApp("/clients");
     await user.click(await screen.findByRole("button", { name: "Add Globex to favorites" }));
     await waitFor(() => {
       expect(starred).toBe(GLOBEX.id);
@@ -94,7 +94,7 @@ describe("Companies", () => {
   it("sorts on the server and searches", async () => {
     signIn(ADA);
     const user = userEvent.setup();
-    renderApp("/companies");
+    renderApp("/clients");
     const table = within(await screen.findByRole("table", { name: "Companies" }));
     const name = table.getByRole("button", { name: "Name" });
     expect(name.closest("th")?.getAttribute("aria-sort")).toBe("ascending");
@@ -127,7 +127,7 @@ describe("Companies", () => {
       items = items.filter((o) => o.id !== id);
       return result(200, {});
     });
-    renderApp("/companies");
+    renderApp("/clients");
     await user.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
     expect(screen.getByText("2 selected")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Archive" }));
@@ -140,7 +140,7 @@ describe("Companies", () => {
 
   it("hides New, Edit and Archive from read-only users", async () => {
     signIn(GRACE);
-    renderApp("/companies");
+    renderApp("/clients");
     const table = within(await screen.findByRole("table", { name: "Companies" }));
     expect(screen.queryByRole("link", { name: "New" })).toBeNull();
     expect(table.queryByRole("link", { name: "Edit Acme Corp" })).toBeNull();
@@ -231,7 +231,7 @@ describe("Companies", () => {
       limits.push(request.params?.query?.limit);
       return result(200, ACTIVITY);
     });
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     const table = within(await screen.findByRole("table", { name: "Companies" }));
     await user.click(table.getByRole("link", { name: "Acme Corp" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Acme Corp" })).toBeTruthy();
@@ -249,7 +249,7 @@ describe("Companies", () => {
     expect(limits).toEqual([6]);
     const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
     expect(crumbs.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Companies",
+      "Clients",
       "Acme Corp",
       "Home",
     ]);
@@ -270,7 +270,7 @@ describe("Companies", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Patching" })).toBeTruthy();
     expect(document.title).toBe("Patching — Acme Corp — Outpost");
     expect(crumbs.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Companies",
+      "Clients",
       "Acme Corp",
       "Patching",
     ]);

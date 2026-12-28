@@ -33,6 +33,10 @@ beforeEach(() => {
   });
 });
 
+async function settingsNav() {
+  return within(await screen.findByRole("navigation", { name: "Settings" }));
+}
+
 async function mainNav() {
   return within(await screen.findByRole("navigation", { name: "Sidebar" }));
 }
@@ -40,11 +44,11 @@ async function mainNav() {
 describe("header", () => {
   it("is a header landmark with the logo linking home", async () => {
     signIn(GRACE);
-    renderApp("/companies");
+    renderApp("/clients");
     const header = await screen.findByRole("banner");
     expect(header.tagName).toBe("HEADER");
     const brand = within(header).getByRole("link", { name: "Outpost home" });
-    expect(brand.getAttribute("href")).toBe("/companies");
+    expect(brand.getAttribute("href")).toBe("/dashboard");
     // The full logo from sm up, the mark alone below.
     const logos = [...brand.querySelectorAll("img")].map((img) => img.getAttribute("src") ?? "");
     expect(logos).toHaveLength(2);
@@ -53,41 +57,61 @@ describe("header", () => {
 
   it("has no navigation of its own: the sidebar holds it all", async () => {
     signIn(ADA);
-    renderApp("/companies");
+    renderApp("/clients");
     const header = await screen.findByRole("banner");
     expect(within(header).queryByRole("navigation")).toBeNull();
     expect(within(header).getAllByRole("link")).toHaveLength(1);
     const nav = await mainNav();
-    expect(nav.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Management",
-      "Settings",
+    expect(
+      nav
+        .getAllByRole("button", { expanded: true })
+        .map((b) => b.textContent)
+        .filter((name) => name !== ""),
+    ).toEqual(["Clients", "Endpoints", "Settings"]);
+    expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Dashboard", "/dashboard"],
+      ["Clients", "/clients"],
+      ["Devices", "/devices"],
+      ["Device Groups", "/device-groups"],
+      ["Alerts", "/alerts"],
+      ["Automations", "/automations"],
+      ["Patching", "/patching"],
+      ["Settings", "/settings"],
     ]);
   });
 
   it("opens the sidebar from the menu button, until a link is followed", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    renderApp("/companies");
+    renderApp("/clients");
     const nav = await mainNav();
     await user.click(screen.getByRole("button", { name: "Open menu" }));
     expect(screen.getByRole("button", { name: "Close menu" }).getAttribute("aria-expanded")).toBe(
       "true",
     );
-    await user.click(nav.getByRole("link", { name: "Roles" }));
+    await user.click(nav.getByRole("link", { name: "Alerts" }));
     expect(await screen.findByRole("button", { name: "Open menu" })).toBeTruthy();
   });
 
-  it("shows a member only Companies", async () => {
+  it("leaves Settings out for a member", async () => {
     signIn(GRACE);
-    renderApp("/companies");
+    renderApp("/clients");
     const nav = await mainNav();
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Companies"]);
-    expect(nav.queryByRole("heading")).toBeNull();
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Dashboard",
+      "Clients",
+      "Devices",
+      "Device Groups",
+      "Alerts",
+      "Automations",
+      "Patching",
+    ]);
+    expect(nav.queryByRole("button", { name: "Settings" })).toBeNull();
   });
 
   it("shows the first and last name joined, with an accessible name", async () => {
     signIn(ADA);
-    renderApp("/companies");
+    renderApp("/clients");
     const button = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(within(button).getByText("Ada Lovelace")).toBeTruthy();
   });
@@ -95,16 +119,16 @@ describe("header", () => {
   it("marks the entry of the current page, and moves the mark when another is followed", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     const nav = await mainNav();
     const current = () =>
       nav.getAllByRole("link").flatMap((a) => (a.getAttribute("aria-current") ? [a.textContent] : []));
-    expect(current()).toEqual(["Companies"]);
-    await user.click(nav.getByRole("link", { name: "Users" }));
+    expect(current()).toEqual(["Clients"]);
+    await user.click(nav.getByRole("link", { name: "Settings" }));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/admin/users");
+      expect(router.state.location.pathname).toBe("/settings/users");
     });
-    expect(current()).toEqual(["Users"]);
+    expect(current()).toEqual(["Settings"]);
     await waitFor(() => {
       expect(document.title).toBe("Users — Outpost");
     });
@@ -120,106 +144,108 @@ describe("header", () => {
     const { router } = renderApp("/companies/123/devices");
     expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeTruthy();
     const nav = await mainNav();
-    expect(nav.queryByRole("link", { name: "Users" })).toBeNull();
+    expect(nav.queryByRole("link", { name: "Dashboard" })).toBeNull();
     const back = nav.getByRole("link", { name: "All Companies" });
     expect(back.getAttribute("aria-current")).toBeNull();
     await user.click(back);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/companies");
+      expect(router.state.location.pathname).toBe("/clients");
     });
   });
 });
 
 describe("sign out", () => {
-  it("opens Admin on its first page, and for administrators only", async () => {
+  it("opens Settings on its first page, and for administrators only", async () => {
     signIn(ADA);
-    const { unmount } = renderApp("/admin");
+    const { unmount } = renderApp("/settings");
     await screen.findByRole("heading", { level: 1, name: "Users" });
-    expect((await mainNav()).getByRole("link", { name: "Users" }).getAttribute("aria-current")).toBe(
+    expect((await settingsNav()).getByRole("link", { name: "Users" }).getAttribute("aria-current")).toBe(
       "page",
     );
     unmount();
 
     signIn(GRACE);
-    renderApp("/admin");
+    renderApp("/settings");
     expect(await screen.findByRole("heading", { name: "Not authorized" })).toBeTruthy();
   });
 
-  it("lists the Admin pages in the sidebar, and each one opens", async () => {
+  it("lists the settings pages beside them, and each one opens", async () => {
     const user = userEvent.setup();
     signIn(ADA);
     respond("GET", "/api/v1/company-types", 200, []);
     respond("GET", "/api/v1/company-statuses", 200, []);
-    const { router } = renderApp("/admin/settings");
-    await screen.findByRole("heading", { level: 1, name: "Settings" });
-    const sidebar = within(screen.getByRole("navigation", { name: "Sidebar" }));
+    const { router } = renderApp("/settings/general");
+    await screen.findByRole("heading", { level: 1, name: "General" });
+    const sidebar = await settingsNav();
     const pages = [
-      ["Companies", "/companies"],
-      ["Users", "/admin/users"],
-      ["Roles", "/admin/roles"],
-      ["Groups", "/admin/groups"],
-      ["Activity Logs", "/admin/activity-logs"],
-      ["Import Data", "/admin/import"],
-      ["Export Data", "/admin/export"],
-      ["Settings", "/admin/settings"],
-      ["Company Sidebar", "/admin/company-sidebar"],
-      ["Company Types", "/admin/company-types"],
-      ["Company Statuses", "/admin/company-statuses"],
+      ["Users", "/settings/users"],
+      ["Roles", "/settings/roles"],
+      ["Groups", "/settings/groups"],
+      ["Activity Logs", "/settings/activity-logs"],
+      ["Import Data", "/settings/import"],
+      ["Export Data", "/settings/export"],
+      ["General", "/settings/general"],
+      ["Company Sidebar", "/settings/company-sidebar"],
+      ["Company Types", "/settings/company-types"],
+      ["Company Statuses", "/settings/company-statuses"],
     ];
     expect(sidebar.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
       pages,
     );
-    for (const [name, path] of pages.slice(1)) {
+    for (const [name, path] of pages) {
       await user.click(sidebar.getByRole("link", { name }));
       expect(await screen.findByRole("heading", { level: 1, name })).toBeTruthy();
       expect(router.state.location.pathname).toBe(path);
       expect(sidebar.getByRole("link", { name }).getAttribute("aria-current")).toBe("page");
       expect(document.title).toBe(`${name ?? ""} — Outpost`);
       const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-      expect(crumbs.getAllByRole("link").map((a) => a.textContent)).toEqual(["Admin", name]);
+      expect(crumbs.getAllByRole("link").map((a) => a.textContent)).toEqual(["Settings", name]);
     }
   });
 
   it("shows breadcrumbs that link to each level", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     const bar = () => within(screen.getByRole("navigation", { name: "Breadcrumb" }));
     await screen.findByRole("heading", { level: 1, name: "Companies" });
-    expect(bar().getAllByRole("link").map((a) => a.textContent)).toEqual(["Companies"]);
+    expect(bar().getAllByRole("link").map((a) => a.textContent)).toEqual(["Clients"]);
 
-    await router.navigate({ to: "/admin/settings" });
-    await screen.findByRole("heading", { level: 1, name: "Settings" });
-    const [admin, settings] = bar().getAllByRole("link");
-    expect([admin?.textContent, admin?.getAttribute("href")]).toEqual(["Admin", "/admin"]);
+    await router.navigate({ to: "/settings/general" });
+    await screen.findByRole("heading", { level: 1, name: "General" });
+    const [settings, general] = bar().getAllByRole("link");
     expect([settings?.textContent, settings?.getAttribute("href")]).toEqual([
       "Settings",
-      "/admin/settings",
+      "/settings",
     ]);
-    expect(settings?.getAttribute("aria-current")).toBe("page");
-    expect(admin?.getAttribute("aria-current")).toBeNull();
+    expect([general?.textContent, general?.getAttribute("href")]).toEqual([
+      "General",
+      "/settings/general",
+    ]);
+    expect(general?.getAttribute("aria-current")).toBe("page");
+    expect(settings?.getAttribute("aria-current")).toBeNull();
 
-    // The Admin crumb works, and opens the section's first page.
-    await router.navigate({ to: "/companies" });
+    // The Settings crumb works, and opens the section's first page.
+    await router.navigate({ to: "/clients" });
     await screen.findByRole("heading", { level: 1, name: "Companies" });
-    await router.navigate({ to: "/admin/settings" });
-    await screen.findByRole("heading", { level: 1, name: "Settings" });
-    await user.click(bar().getByRole("link", { name: "Admin" }));
+    await router.navigate({ to: "/settings/general" });
+    await screen.findByRole("heading", { level: 1, name: "General" });
+    await user.click(bar().getByRole("link", { name: "Settings" }));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/admin/users");
+      expect(router.state.location.pathname).toBe("/settings/users");
     });
   });
 
   it("shows the profile picture, or the default one without it", async () => {
     const url = `/api/v1/users/${ADA.id}/avatar?v=1`;
     signIn({ ...ADA, avatar_url: url });
-    const { unmount } = renderApp("/companies");
+    const { unmount } = renderApp("/clients");
     const button = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(button.querySelector("img")?.getAttribute("src")).toBe(url);
     unmount();
 
     signIn(ADA);
-    renderApp("/companies");
+    renderApp("/clients");
     const plain = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(plain.querySelector("img")).toBeNull();
     // The default picture: the filled silhouette.
@@ -230,9 +256,9 @@ describe("sign out", () => {
     const user = userEvent.setup();
     signIn(ADA);
     respond("POST", "/api/v1/auth/logout", 204);
-    const { router, queryClient } = renderApp("/companies");
+    const { router, queryClient } = renderApp("/clients");
     await mainNav();
-    await router.navigate({ to: "/companies" });
+    await router.navigate({ to: "/clients" });
     await screen.findByRole("heading", { name: "Companies" });
 
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
@@ -268,7 +294,7 @@ describe("sign out", () => {
       sent = body;
       return result(204);
     });
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     await mainNav();
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
     await user.click(await screen.findByRole("menuitem", { name: "Account Settings" }));
@@ -339,7 +365,7 @@ describe("sign out", () => {
       sessions = [here];
       return result(204);
     });
-    renderApp("/companies");
+    renderApp("/clients");
     await mainNav();
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sessions" }));
@@ -359,7 +385,7 @@ describe("sign out", () => {
     const user = userEvent.setup();
     signIn(GRACE);
     respond("POST", "/api/v1/auth/logout", 500);
-    const { router } = renderApp("/companies");
+    const { router } = renderApp("/clients");
     await user.click(await screen.findByRole("button", { name: "Grace Hopper" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => {
@@ -369,9 +395,31 @@ describe("sign out", () => {
 });
 
 describe("pages", () => {
+  it.each([
+    ["/dashboard", "Dashboard"],
+    ["/device-groups", "Device Groups"],
+    ["/alerts", "Alerts"],
+    ["/automations", "Automations"],
+    ["/patching", "Patching"],
+  ])("%s shows its title and nothing more", async (path, title) => {
+    signIn(GRACE);
+    renderApp(path);
+    expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
+    expect(screen.queryByText("This section is not built yet.")).toBeNull();
+    expect(document.title).toBe(`${title} — Outpost`);
+  });
+
+  it("/companies leads to Clients", async () => {
+    signIn(GRACE);
+    const { router } = renderApp("/companies");
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/clients");
+    });
+  });
+
   it("Import Data is a placeholder with its title", async () => {
     signIn(ADA);
-    renderApp("/admin/import");
+    renderApp("/settings/import");
     expect(await screen.findByRole("heading", { level: 1, name: "Import Data" })).toBeTruthy();
     expect(screen.getByText("This section is not built yet.")).toBeTruthy();
     expect(document.title).toBe("Import Data — Outpost");

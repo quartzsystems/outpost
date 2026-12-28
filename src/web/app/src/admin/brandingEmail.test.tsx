@@ -58,7 +58,7 @@ describe("Admin / Settings / Branding", () => {
       saved.push(body);
       return result(200, { ...(body as object), logo_url: logoUrl });
     });
-    renderApp("/admin/settings");
+    renderApp("/settings/general");
     expect(await screen.findByRole("heading", { name: "Theme" }, { timeout: 5000 })).toBeTruthy();
 
     await user.upload(
@@ -89,7 +89,7 @@ describe("Admin / Settings / Branding", () => {
 
   it("refuses a site URL that is not a web address", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/settings");
+    renderApp("/settings/general");
     const url = await screen.findByLabelText("Site URL", undefined, {
       timeout: 5000,
     });
@@ -102,7 +102,7 @@ describe("Admin / Settings / Branding", () => {
 describe("Admin / Settings / Email", () => {
   async function openEmail() {
     const user = userEvent.setup();
-    renderApp("/admin/settings");
+    renderApp("/settings/general");
     await user.click(await screen.findByRole("tab", { name: "Email" }, { timeout: 5000 }));
     await screen.findByLabelText("Host");
     return user;

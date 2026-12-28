@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-export const HOME_PATH = "/companies";
+export const HOME_PATH = "/dashboard";
 
 /**
  * Where to go after signing in. `redirect` is honored only if it is a

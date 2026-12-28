@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// Admin / Groups: the groups and the changes that can be made to them.
+// Settings / Groups: the groups and the changes that can be made to them.
 
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Schemas } from "../api/client";

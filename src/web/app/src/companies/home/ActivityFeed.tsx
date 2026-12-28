@@ -79,7 +79,7 @@ export function ActivityFeed({ company }: { company: string }) {
 
 function Entry({ entry: e }: { entry: ActivityEntry }) {
   const words = actionWords(e.action);
-  const who = e.actor_name ?? "Someone";
+  const who = e.actor_name ?? words.by ?? "Someone";
   return (
     <li className={classes.entry}>
       <UserAvatar user={{ avatar_url: e.actor_avatar_url }} size="md" />

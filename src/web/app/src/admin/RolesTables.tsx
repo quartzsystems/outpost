@@ -145,7 +145,7 @@ export function CustomRolesTable({
               aria-label={`Edit ${role.name}`}
               renderRoot={(props) => (
                 <Link
-                  to="/admin/roles/$shortId/edit"
+                  to="/settings/roles/$shortId/edit"
                   params={{ shortId: String(role.short_id) }}
                   {...props}
                 />

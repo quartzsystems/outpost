@@ -2,42 +2,59 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { IconBuilding } from "@tabler/icons-react";
-import { useLocation } from "@tanstack/react-router";
-import { ADMIN_SECTIONS, adminPagesFor } from "../admin/pages";
+import {
+  IconBell,
+  IconBuilding,
+  IconBuildingCommunity,
+  IconDeviceDesktop,
+  IconDevices,
+  IconLayoutDashboard,
+  IconRefresh,
+  IconRobot,
+  IconSettings,
+  IconStack2,
+  IconTool,
+} from "@tabler/icons-react";
+import { useLocation, type LinkProps } from "@tanstack/react-router";
+import { adminPagesFor } from "../admin/pages";
 import { usePermissions } from "../auth/guards";
 import classes from "./Sidebar.module.css";
+import { SidebarDropdown } from "./SidebarDropdown";
 import { SidebarLink } from "./SidebarLink";
-import { SidebarSection } from "./SidebarSection";
 
 /**
- * The navigation outside a company: Companies, then the headers of
- * Admin with the pages the user may open under each.
+ * The navigation outside a company: seven items, of which Clients, Endpoints
+ * and Settings hold pages. Settings is there for users who may open any of it.
  */
 export function MainSidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const pages = adminPagesFor(usePermissions());
-  const isOpen = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
+  const hasSettings = adminPagesFor(usePermissions()).length > 0;
+  const page = (label: string, to: NonNullable<LinkProps["to"]>, icon: typeof IconBell) => (
+    <SidebarLink
+      label={label}
+      icon={icon}
+      active={pathname === to || pathname.startsWith(`${to}/`)}
+      link={{ to }}
+    />
+  );
   return (
     <div className={classes.top}>
-      <SidebarLink
-        label="Companies"
-        icon={IconBuilding}
-        active={isOpen("/companies")}
-        link={{ to: "/companies" }}
-      />
-      {ADMIN_SECTIONS.map((section) => {
-        const under = pages.filter((p) => p.section === section);
-        // A header with nothing under it is left out.
-        if (under.length === 0) return null;
-        return (
-          <SidebarSection key={section} id={`main.${section.toLowerCase()}`} title={section}>
-            {under.map(({ label, to, icon }) => (
-              <SidebarLink key={to} label={label} icon={icon} active={isOpen(to)} link={{ to }} />
-            ))}
-          </SidebarSection>
-        );
-      })}
+      {page("Dashboard", "/dashboard", IconLayoutDashboard)}
+      <SidebarDropdown id="main.clients" label="Clients" icon={IconBuildingCommunity}>
+        {page("Clients", "/clients", IconBuilding)}
+      </SidebarDropdown>
+      <SidebarDropdown id="main.endpoints" label="Endpoints" icon={IconDevices}>
+        {page("Devices", "/devices", IconDeviceDesktop)}
+        {page("Device Groups", "/device-groups", IconStack2)}
+      </SidebarDropdown>
+      {page("Alerts", "/alerts", IconBell)}
+      {page("Automations", "/automations", IconRobot)}
+      {page("Patching", "/patching", IconRefresh)}
+      {hasSettings && (
+        <SidebarDropdown id="main.settings" label="Settings" icon={IconSettings}>
+          {page("Settings", "/settings", IconTool)}
+        </SidebarDropdown>
+      )}
     </div>
   );
 }

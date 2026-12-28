@@ -17,7 +17,7 @@ import { SidebarSection } from "./SidebarSection";
 
 /**
  * The sidebar inside one company: the way back to all of them, Home, then the headers of its layout
- * (its own, or the default set in Admin) with the pages under each.
+ * (its own, or the default set in Settings) with the pages under each.
  */
 export function CompanySidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -44,8 +44,7 @@ export function CompanySidebar() {
         label="All Companies"
         icon={IconArrowLeft}
         active={false}
-        // Not marked as the current page, though its address starts this one's.
-        link={{ to: "/companies", activeOptions: { exact: true } }}
+        link={{ to: "/clients" }}
       />
       {link(COMPANY_HOME)}
       {layout.data?.groups

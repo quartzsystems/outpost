@@ -88,3 +88,37 @@
     margin-inline: 0;
   }
 }
+
+/* A main sidebar item that opens to show its pages: like an entry, with an
+   arrow on the right. */
+.dropdown {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  height: calc(2rem * var(--mantine-scale));
+  padding-inline: var(--mantine-spacing-md);
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+
+  @mixin hover {
+    color: var(--mantine-color-text);
+    background-color: var(--mantine-color-dark-6);
+  }
+}
+
+.dropdownIcon {
+  flex: none;
+}
+
+.dropdownLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdownPages .item {
+  padding-inline-start: calc(var(--mantine-spacing-md) * 2);
+}

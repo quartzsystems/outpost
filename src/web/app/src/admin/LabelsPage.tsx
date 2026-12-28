@@ -25,7 +25,7 @@ import { LABEL_LISTS, type LabelList, type LabelRow } from "./labelLists";
 import { LabelNameModal } from "./LabelNameModal";
 
 /**
- * Admin page for one list of labels, such as company types
+ * Settings page for one list of labels, such as company types
  * or statuses: add, rename and archive.
  */
 export function LabelsPage({ kind }: { kind: AdminLabelKind }) {

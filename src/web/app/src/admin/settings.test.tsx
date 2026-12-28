@@ -39,16 +39,16 @@ beforeEach(() => {
 
 async function openSettings() {
   const user = userEvent.setup();
-  const { router } = renderApp("/admin/settings");
-  expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+  const { router } = renderApp("/settings/general");
+  expect(await screen.findByRole("heading", { level: 1, name: "General" })).toBeTruthy();
   await user.click(screen.getByRole("tab", { name: "Security" }));
   await screen.findByLabelText("Minimum Length");
   return { user, router };
 }
 
-describe("Admin / Settings", () => {
+describe("Settings / General", () => {
   it("opens at Branding, before Security and Email", async () => {
-    renderApp("/admin/settings");
+    renderApp("/settings/general");
     const tabs = await screen.findAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Branding", "Security", "Email"]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
@@ -57,7 +57,7 @@ describe("Admin / Settings", () => {
 
   it("has a Security tab with the current settings", async () => {
     await openSettings();
-    expect(document.title).toBe("Settings — Outpost");
+    expect(document.title).toBe("General — Outpost");
     expect(screen.getByRole("tab", { name: "Security" }).getAttribute("aria-selected")).toBe(
       "true",
     );
@@ -163,7 +163,7 @@ describe("Admin / Settings", () => {
       expect(router.state.location.pathname).toBe("/login");
     });
     expect(router.state.location.search).toEqual({
-      redirect: "/admin/settings",
+      redirect: "/settings/general",
     });
     expect(
       await screen.findByRole("heading", {
@@ -174,7 +174,7 @@ describe("Admin / Settings", () => {
 
   it("is only for those who change settings", async () => {
     signIn(GRACE);
-    renderApp("/admin/settings");
+    renderApp("/settings/general");
     expect(await screen.findByText("Not authorized")).toBeTruthy();
   });
 });

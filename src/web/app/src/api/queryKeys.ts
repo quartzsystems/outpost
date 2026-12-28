@@ -28,9 +28,16 @@ export const queryKeys = {
   /** A company's home page and its activity feed, by company short id. */
   companyHome: ["companies", "home"],
   companyActivity: ["companies", "activity"],
+  /** A company's sites with their addresses, by company id. */
+  companySites: ["companies", "sites"],
   companyTypes: ["company-types"],
   companyStatuses: ["company-statuses"],
-  /** Admin's Activity Logs: a page of them by filter, and the kinds of action. */
+  /** Devices: the prefix of the lists and of one device, by short id. */
+  devices: ["devices"],
+  devicePages: ["devices", "page"],
+  deviceDetails: ["devices", "detail"],
+  enrollmentTokens: ["enrollment-tokens"],
+  /** Settings' Activity Logs: a page of them by filter, and the kinds of action. */
   activityLog: ["activity-log"],
   activityLogCategories: ["activity-log", "categories"],
 } as const;

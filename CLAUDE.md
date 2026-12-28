@@ -42,9 +42,14 @@ logos or their UI assets anywhere in code, docs or UI.
   library or global state library. Style with Mantine props and theme, CSS modules
   where needed; no hex colors or pixel font sizes in components. The theme lives
   only in `src/web/app/src/theme.ts`. Nothing is loaded from another origin.
-- Navigation is the left sidebar only: headers with pages under them
-  (`layout/MainSidebar.tsx`, and `CompanySidebar.tsx` inside a company).
-  The header bar has no tabs; do not add any.
+- Navigation is the left sidebar only. The main one (`layout/MainSidebar.tsx`) has
+  exactly seven items, in this order: Dashboard, Clients, Endpoints, Alerts,
+  Automations, Patching, Settings. Clients, Endpoints and Settings are dropdowns
+  that hold pages; the others are single links until they have pages to hold. The
+  pages under `/settings` are listed beside them (`layout/SettingsLayout.tsx`,
+  `admin/pages.ts`), not in the sidebar. Inside a company, `CompanySidebar.tsx`
+  shows headers with that company's pages. The header bar has no tabs; do not add
+  any.
 - Brand assets are the Quartz-supplied Outpost logo files: the favicon in
   `src/web/app/public/`, logo and mark SVGs in `src/web/app/src/assets/`, shown
   through `components/Logo.tsx`. Use them as supplied; do not redraw or recolor.

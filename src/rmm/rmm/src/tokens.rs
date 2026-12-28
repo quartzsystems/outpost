@@ -210,7 +210,7 @@ pub async fn create(
         ApiError::conflict(
             "site_url_required",
             "Set the site URL to an https:// address without a path first \
-             (Settings, Branding): agents connect to it.",
+             (Settings, General, Branding): agents connect to it.",
         )
     })?;
     // 32 random bytes, stored only as their SHA-256, like a session's.

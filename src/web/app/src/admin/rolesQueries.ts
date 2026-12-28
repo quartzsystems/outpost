@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// Admin / Roles: the roles and the changes an administrator can make.
+// Settings / Roles: the roles and the changes an administrator can make.
 
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Schemas } from "../api/client";

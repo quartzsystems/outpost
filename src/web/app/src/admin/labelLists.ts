@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// The lists of labels in Admin, each with its own data: one page,
+// The lists of labels in Settings, each with its own data: one page,
 // LabelsPage, shows any of them.
 
 import {

@@ -12,10 +12,10 @@ import type { Schemas } from "../api/client";
 /** A permission as the server names it. */
 export type ServerPermission = Schemas["PermissionView"];
 
-/** What `can` answers: a server permission, or "admin.access" (any part of Admin). */
+/** What `can` answers: a server permission, or "admin.access" (any part of Settings). */
 export type Permission = ServerPermission | "admin.access";
 
-/** The permissions that open part of Admin. */
+/** The permissions that open part of Settings. */
 const ADMINISTRATION: readonly ServerPermission[] = [
   "users.manage",
   "groups.manage",

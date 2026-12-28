@@ -118,7 +118,7 @@ export function GroupsTable({ groups, users, companies, canChange, onDelete }: P
                 renderRoot={(props) =>
                   changeable ? (
                     <Link
-                      to="/admin/groups/$shortId/edit"
+                      to="/settings/groups/$shortId/edit"
                       params={{ shortId: String(group.short_id) }}
                       {...props}
                     />

@@ -41,7 +41,7 @@ beforeEach(() => {
 describe("Admin / Roles", () => {
   it("lists built-in roles, which open to show their permissions, and custom roles", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/roles");
+    renderApp("/settings/roles");
     const builtIn = within(await screen.findByRole("table", { name: "Built-in roles" }));
     expect(builtIn.getByText("Administrator")).toBeTruthy();
     expect(builtIn.getByText("Read-only")).toBeTruthy();
@@ -67,7 +67,7 @@ describe("Admin / Roles", () => {
       sent = body;
       return result(201, { ...HELP_DESK, id: "new", short_id: 300000002, name: "Night shift" });
     });
-    renderApp("/admin/roles/new");
+    renderApp("/settings/roles/new");
     expect(await screen.findByRole("heading", { level: 1, name: "New Role" })).toBeTruthy();
     // Administrator-only permissions are shown but cannot be chosen.
     expect(
@@ -97,7 +97,7 @@ describe("Admin / Roles", () => {
     respondWith("PUT", "/api/v1/roles/{id}", () =>
       result(409, { code: "name_taken", detail: "Another role already has this name." }),
     );
-    renderApp(`/admin/roles/${String(HELP_DESK.short_id)}/edit`);
+    renderApp(`/settings/roles/${String(HELP_DESK.short_id)}/edit`);
     const name = await screen.findByLabelText<HTMLInputElement>("Name");
     expect(name.value).toBe("Help desk");
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Manage Users/ }).checked).toBe(
@@ -115,7 +115,7 @@ describe("Admin / Roles", () => {
       roles = { ...roles, custom: [] };
       return result(204);
     });
-    renderApp("/admin/roles");
+    renderApp("/settings/roles");
     await user.click(await screen.findByRole("button", { name: "Delete Help desk" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Delete Role" }));
     expect(dialog.getByLabelText(/2 users have this role/, { selector: "input" })).toBeTruthy();
