@@ -116,6 +116,7 @@ fn agent(server_url: &str) -> Agent {
         server_url: server_url.into(),
         device_id: "device".into(),
         key: Key::from_base64(&key.to_base64()).unwrap(),
+        command_key: None,
     }
     .save(&file)
     .unwrap();

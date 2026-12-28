@@ -13,15 +13,18 @@ use std::{
 
 use link::{Event, Identity, Link, Outbox, Queues, share_of};
 use service::Places;
-use signing::manifest::{System, Version};
+use signing::{
+    PublicKey, Role,
+    manifest::{System, Version},
+};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{MissedTickBehavior, interval, sleep},
 };
 use update::{Kind, Memory, Updater, staged};
 use wire::{
-    Facts, Message, Policy, PolicyApplied, UpdateProblem, Welcome, server_message::Body,
-    update_problem,
+    CommandKey, CommandKeyTrusted, CommandRefused, Facts, Message, Policy, PolicyApplied,
+    UpdateProblem, Welcome, command_refused, server_message::Body, update_problem,
 };
 
 use crate::{
@@ -153,6 +156,7 @@ impl Worker<'_> {
                         let _ = tell.send(News::Disconnected);
                     }
                     Some(Event::Message(Body::Policy(policy))) => self.apply(policy),
+                    Some(Event::Message(Body::CommandKey(key))) => self.trust(&key),
                     Some(Event::Message(Body::Stream(s))) => {
                         let _ = tell.send(News::Stream(s.interval_seconds));
                     }
@@ -177,6 +181,33 @@ impl Worker<'_> {
         }
         stop.send_replace(true);
         let _ = connection.await;
+    }
+
+    /// Says which key this device takes commands from.
+    fn say_trusted(&self, key: Option<PublicKey>) {
+        if self.agent.role == Role::Rmm {
+            self.outbox.push(CommandKeyTrusted {
+                public_key: key.map(|k| k.to_bytes().to_vec()).unwrap_or_default(),
+            });
+        }
+    }
+
+    /// Takes on the server's command key, if it may.
+    fn trust(&self, sent: &CommandKey) {
+        match Identity::trust(&self.places.identity(), sent, link::clock_ms() / 1000) {
+            Ok(key) => {
+                tracing::info!("commands are taken from the server's key");
+                self.say_trusted(Some(key));
+            }
+            Err(reason) => {
+                tracing::error!(reason, "refused a command key");
+                self.outbox.push(CommandRefused {
+                    purpose: command_refused::Purpose::CommandKey.into(),
+                    id: String::new(),
+                    reason,
+                });
+            }
+        }
     }
 
     /// Takes on a policy and says so.
@@ -229,6 +260,10 @@ impl Worker<'_> {
             tracing::warn!(error = %e, "cannot note the connection");
         }
         say(CONNECTED);
+        match Identity::load(&self.places.identity()) {
+            Ok(identity) => self.say_trusted(identity.command_key),
+            Err(e) => tracing::warn!(error = %e, "cannot read which command key to trust"),
+        }
         self.report(true).await;
         report_problem(&self.memory, &self.outbox);
         self.consider(welcome, update);

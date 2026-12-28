@@ -23,7 +23,7 @@ pub use backoff::share_of;
 pub use identity::{Identity, write_private};
 pub use outbox::Outbox;
 pub use queue::Queues;
-pub use session::{Event, Link, probe};
+pub use session::{Event, Link, clock_ms, probe};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

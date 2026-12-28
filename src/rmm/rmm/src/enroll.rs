@@ -77,6 +77,9 @@ pub struct EnrolledDevice {
     /// installer was given.
     #[schema(required = true)]
     pub server_url: Option<String>,
+    /// The Ed25519 public key, base64, that signs what the device is told to
+    /// do. It does nothing that is not signed with it.
+    pub command_key: String,
 }
 
 fn key(text: &str) -> Option<[u8; 32]> {
@@ -227,6 +230,7 @@ pub async fn enroll(
     Ok(axum::Json(EnrolledDevice {
         device_id: id.as_uuid(),
         server_url,
+        command_key: rmm.command_keys.public().to_string(),
     }))
 }
 

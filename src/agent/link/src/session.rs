@@ -200,7 +200,10 @@ impl Link {
                         }
                         Ok(Body::Acknowledge(a)) => sending.acknowledged(&a),
                         Ok(
-                            body @ (Body::Policy(_) | Body::Stream(_) | Body::InventoryWanted(_)),
+                            body @ (Body::Policy(_)
+                            | Body::Stream(_)
+                            | Body::InventoryWanted(_)
+                            | Body::CommandKey(_)),
                         ) => {
                             let _ = self.events.send(Event::Message(body));
                         }
@@ -257,20 +260,19 @@ impl Link {
     /// worked. `None` if it is no new one.
     async fn try_move(&self, url: String, at: Instant) -> Result<Option<Session>, Error> {
         sleep_until(at).await;
-        let mut identity = Identity::load(&self.identity_file)?;
+        let identity = Identity::load(&self.identity_file)?;
         if url.is_empty() || url == identity.server_url {
             return Ok(None);
         }
         let session = self.open(&identity, &url).await?;
-        identity.server_url = url;
-        identity.save(&self.identity_file)?;
-        tracing::info!(url = identity.server_url, "the server has a new address");
+        tracing::info!(url, "the server has a new address");
+        Identity::change(&self.identity_file, |i| i.server_url = url)?;
         Ok(Some(session))
     }
 }
 
 /// This device's clock, in milliseconds since 1970.
-fn clock_ms() -> i64 {
+pub fn clock_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()

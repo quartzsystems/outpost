@@ -11,6 +11,9 @@ use crate::Error;
 
 /// The purpose of the key that seals users' TOTP secrets.
 pub const AUTH: &str = "auth";
+/// The purpose of the key that seals what has to do with commands to devices:
+/// the keys they are signed with, and secret parameters.
+pub const COMMANDS: &str = "commands";
 
 /// Why an instance key could not be loaded.
 #[derive(Debug, thiserror::Error)]

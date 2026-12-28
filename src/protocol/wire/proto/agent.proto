@@ -21,6 +21,7 @@ message ServerMessage {
     Stream stream = 6;
     Acknowledge acknowledge = 7;
     InventoryWanted inventory_wanted = 8;
+    CommandKey command_key = 9;
   }
 }
 
@@ -35,6 +36,8 @@ message AgentMessage {
     LiveSamples live_samples = 7;
     InventoryHash inventory_hash = 8;
     InventoryPart inventory_part = 9;
+    CommandKeyTrusted command_key_trusted = 10;
+    CommandRefused command_refused = 11;
   }
 }
 
@@ -67,6 +70,40 @@ message Welcome {
   uint32 update_spread_seconds = 2;
   // The address agents should use; empty when the server has none set.
   string server_url = 3;
+}
+
+// Which key the device takes commands from; empty while it has none.
+// outpost-agent says so when it connects, and when it takes on another. Until
+// it is the server's present one it gets no commands.
+message CommandKeyTrusted {
+  bytes public_key = 1;
+}
+
+// The server's present command key, for a device that trusts another one or
+// none. A device that has none takes the first it is sent; one that has takes
+// it only if that one signed it.
+message CommandKey {
+  // Ed25519.
+  bytes public_key = 1;
+  // By the device's clock, in seconds since 1970.
+  int64 expires_at = 2;
+  // By the key the device trusts; empty if it has none. See signing::Command.
+  bytes signature = 3;
+}
+
+// The device was told to do something and will not: it is not signed, not
+// meant for this device, too old, or came twice.
+message CommandRefused {
+  enum Purpose {
+    PURPOSE_UNSPECIFIED = 0;
+    PURPOSE_JOB = 1;
+    PURPOSE_TERMINAL = 2;
+    PURPOSE_COMMAND_KEY = 3;
+  }
+  Purpose purpose = 1;
+  // Of the run or the session; empty for a key.
+  string id = 2;
+  string reason = 3;
 }
 
 // Sent by either side after 10 seconds of saying nothing else.

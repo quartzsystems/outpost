@@ -42,21 +42,29 @@ pub async fn run(config: Config) -> Result<()> {
         anyhow::bail!("{schema}; refusing to serve");
     }
 
-    let auth_key = db::instance_keys::load_or_create(&pool, &master_key, db::instance_keys::AUTH)
-        .await
-        .with_context(|| {
-            format!(
-                "loading the instance keys with {}",
-                config.master_key_file.display()
-            )
-        })?;
+    let instance_key = async |purpose| {
+        db::instance_keys::load_or_create(&pool, &master_key, purpose)
+            .await
+            .with_context(|| {
+                format!(
+                    "loading the instance keys with {}",
+                    config.master_key_file.display()
+                )
+            })
+    };
+    let auth_key = instance_key(db::instance_keys::AUTH).await?;
+    let seal = instance_key(db::instance_keys::COMMANDS).await?;
     drop(master_key);
+    let command_keys = rmm::CommandKeys::load(&pool, seal)
+        .await
+        .context("loading the command key")?;
 
     tokio::spawn(purge_expired(pool.clone()));
 
     let (files, update_spread) = agent_files()?;
-    let state = api::AppState::with_agents(pool.clone(), auth_key, files, update_spread)
-        .with_trusted_proxies(config.trusted_proxies.clone());
+    let state =
+        api::AppState::with_agents(pool.clone(), auth_key, command_keys, files, update_spread)
+            .with_trusted_proxies(config.trusted_proxies.clone());
     let agents = state.agents.clone();
     tokio::spawn(state.rmm.clone().run());
     let app = router(state);
@@ -278,7 +286,9 @@ mod tests {
 
     #[sqlx::test(migrator = "db::MIGRATOR")]
     async fn every_response_carries_the_security_headers(pool: PgPool) {
-        let state = api::AppState::new(pool.clone(), vault::DataKey::generate().unwrap());
+        let auth_key = vault::DataKey::generate().unwrap();
+        let command_keys = rmm::CommandKeys::throwaway().unwrap();
+        let state = api::AppState::new(pool.clone(), auth_key, command_keys);
         let app = router(state);
 
         let new = model::NewUser::new("a@example.com", "A", "", model::Role::ReadOnly).unwrap();

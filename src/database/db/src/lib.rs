@@ -12,6 +12,7 @@
 pub mod alerts;
 pub mod audit;
 pub mod avatars;
+pub mod command_keys;
 pub mod companies;
 pub mod devices;
 pub mod enrollment;

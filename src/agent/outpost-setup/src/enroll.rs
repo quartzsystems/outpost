@@ -7,7 +7,7 @@
 use link::{Identity, http};
 use serde::Deserialize;
 use serde_json::json;
-use signing::Key;
+use signing::{Key, PublicKey};
 use wire::{DeviceType, OsFamily};
 
 use crate::{Doing, Failure};
@@ -16,6 +16,8 @@ use crate::{Doing, Failure};
 struct Enrolled {
     device_id: String,
     server_url: Option<String>,
+    /// Missing in the answer of a server older than this installer.
+    command_key: Option<String>,
 }
 
 /// The part of a refusal worth showing.
@@ -83,7 +85,13 @@ pub async fn enroll(url: &str, token: &str) -> Result<Identity, Failure> {
         }));
     }
     let enrolled: Enrolled = serde_json::from_slice(&bytes).doing("reading the server's answer")?;
+    let command_key = enrolled
+        .command_key
+        .map(|k| PublicKey::from_base64(&k))
+        .transpose()
+        .doing("reading the server's command key")?;
     Ok(Identity {
+        command_key,
         server_url: enrolled.server_url.unwrap_or_else(|| url.to_owned()),
         device_id: enrolled.device_id,
         key,

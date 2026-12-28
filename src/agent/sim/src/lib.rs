@@ -10,7 +10,7 @@ use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use signing::{Handshake, Key, Role};
+use signing::{Handshake, Key, PublicKey, Role};
 use tokio::{net::TcpStream, time::Instant};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use wire::{
@@ -52,6 +52,8 @@ pub struct Device {
     pub host: String,
     pub id: String,
     pub key: Key,
+    /// What signs its commands, as the server said when it enrolled.
+    pub command_key: PublicKey,
     /// The version its agents claim.
     pub version: String,
     /// What its clock says instead of the right time.
@@ -116,6 +118,10 @@ impl Device {
                 .ok_or_else(|| other("no device id in the answer"))?
                 .to_owned(),
             key,
+            command_key: answer["command_key"]
+                .as_str()
+                .ok_or_else(|| other("no command key in the answer"))
+                .and_then(|k| PublicKey::from_base64(k).map_err(other))?,
             version: "0.1.0".to_owned(),
             clock_ms: None,
         })

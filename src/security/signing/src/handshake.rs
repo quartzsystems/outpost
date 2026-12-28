@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use crate::{Error, Key, PublicKey, SIGNATURE_LEN};
+use crate::{Error, Key, PublicKey, SIGNATURE_LEN, framed};
 
 /// Bytes in the server's challenge.
 pub const CHALLENGE_LEN: usize = 32;
@@ -80,20 +80,14 @@ pub struct Handshake<'a> {
 }
 
 impl Handshake<'_> {
-    /// Every part is preceded by its length, so no two handshakes share bytes.
     fn message(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(160);
-        for part in [
+        framed(&[
             CONTEXT.as_bytes(),
             self.challenge,
             self.device_id.as_bytes(),
             self.role.as_str().as_bytes(),
             self.host.as_bytes(),
-        ] {
-            out.extend((part.len() as u64).to_be_bytes());
-            out.extend(part);
-        }
-        out
+        ])
     }
 
     pub fn sign(&self, key: &Key) -> [u8; SIGNATURE_LEN] {

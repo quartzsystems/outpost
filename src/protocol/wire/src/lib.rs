@@ -39,6 +39,10 @@ pub const MAX_PART_BYTES: usize = 32 * 1024;
 /// A check must pass for this long before its alert closes.
 pub const PASS_FOR: Duration = Duration::from_secs(120);
 
+/// How long a signed command is good for. It is signed when it is sent, so
+/// this only has to cover the way, and clocks that are a little off.
+pub const COMMAND_GOOD_FOR: Duration = Duration::from_secs(5 * 60);
+
 /// WebSocket close codes with a meaning of their own (4000 to 4999 are free
 /// for applications).
 pub mod close {
@@ -75,9 +79,9 @@ macro_rules! bodies {
 }
 
 bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
-    Policy, Stream, Acknowledge, InventoryWanted);
+    Policy, Stream, Acknowledge, InventoryWanted, CommandKey);
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
-    Records, LiveSamples, InventoryHash, InventoryPart);
+    Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused);
 
 #[cfg(test)]
 mod tests {

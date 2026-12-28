@@ -45,7 +45,12 @@ impl Outbox {
         let kind = |m: &AgentMessage| m.body.as_ref().map(std::mem::discriminant);
         if matches!(
             message.body,
-            Some(Body::Facts(_) | Body::PolicyApplied(_) | Body::InventoryHash(_))
+            Some(
+                Body::Facts(_)
+                    | Body::PolicyApplied(_)
+                    | Body::InventoryHash(_)
+                    | Body::CommandKeyTrusted(_)
+            )
         ) {
             queue.messages.retain(|(_, m)| kind(m) != kind(&message));
         }

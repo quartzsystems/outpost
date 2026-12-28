@@ -16,6 +16,7 @@
 
 mod agent;
 mod alerts;
+mod commands;
 mod devices;
 mod downloads;
 mod enroll;
@@ -31,6 +32,7 @@ mod tokens;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::FromRef;
+pub use commands::{CommandKeys, KeyError};
 pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
 pub use mail::Mailing;
@@ -62,6 +64,7 @@ pub struct Rmm {
     /// There may be e-mail to send.
     mail_due: Arc<Notify>,
     key: Arc<vault::DataKey>,
+    command_keys: CommandKeys,
 }
 
 impl Rmm {
@@ -71,6 +74,7 @@ impl Rmm {
         agents: Agents,
         files: AgentFiles,
         key: Arc<vault::DataKey>,
+        command_keys: CommandKeys,
     ) -> Self {
         let (minutes, to_write) = metrics::channel();
         Self {
@@ -86,6 +90,7 @@ impl Rmm {
             retention_changed: Arc::new(Notify::new()),
             mail_due: Arc::new(Notify::new()),
             key,
+            command_keys,
         }
     }
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_command_keys (id, public_key, sealed) values ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c37347fdb1c3332cff61bdfc5aa00c1b0ef100e8cc2aa0c3b6f41abe3446991"
+}

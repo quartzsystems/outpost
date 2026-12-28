@@ -48,8 +48,9 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: db::PgPool, auth_key: vault::DataKey) -> Self {
-        Self::with_agents(pool, auth_key, rmm::AgentFiles::default(), Duration::ZERO)
+    pub fn new(pool: db::PgPool, auth_key: vault::DataKey, command_keys: rmm::CommandKeys) -> Self {
+        let files = rmm::AgentFiles::default();
+        Self::with_agents(pool, auth_key, command_keys, files, Duration::ZERO)
     }
 
     /// A state with agents to install and to update to, which connected
@@ -57,6 +58,7 @@ impl AppState {
     pub fn with_agents(
         pool: db::PgPool,
         auth_key: vault::DataKey,
+        command_keys: rmm::CommandKeys,
         files: rmm::AgentFiles,
         update_spread: Duration,
     ) -> Self {
@@ -67,7 +69,13 @@ impl AppState {
         let agents = Agents::new(pool.clone(), offer);
         let auth_key = Arc::new(auth_key);
         Self {
-            rmm: rmm::Rmm::new(pool.clone(), agents.clone(), files, auth_key.clone()),
+            rmm: rmm::Rmm::new(
+                pool.clone(),
+                agents.clone(),
+                files,
+                auth_key.clone(),
+                command_keys,
+            ),
             remote: remote::Remote::new(pool.clone(), agents.clone()),
             agents,
             pool,

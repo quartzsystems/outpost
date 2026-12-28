@@ -7,11 +7,11 @@
 //! reads back everything it wrote and opens it with the new key, so a commit
 //! only follows a rotation that is known to be whole. Nothing here commits.
 
-use sqlx::PgConnection;
-
 use model::EmailSettings;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
-use crate::{Error, instance_keys, settings};
+use crate::{Error, command_keys, instance_keys, settings};
 
 fn corrupt(what: impl std::fmt::Display) -> Error {
     Error::Corrupt(what.to_string())
@@ -93,23 +93,49 @@ async fn locked_instance_key(
         })
 }
 
-/// Replaces the instance key for `purpose` (`auth`) with a new one: reseals
-/// every user's TOTP secret and the stored SMTP password. Returns how many
-/// were rewritten.
-pub async fn rotate_instance_key(
+/// Replaces the `auth` instance key with a new one: reseals every user's TOTP
+/// secret and the stored SMTP password. Returns how many were rewritten.
+pub async fn rotate_auth_key(
     tx: &mut PgConnection,
     master: &vault::MasterKey,
-    purpose: &str,
 ) -> Result<u64, Error> {
-    if purpose != instance_keys::AUTH {
-        return Err(Error::Invalid("the purpose is auth"));
-    }
-    let old = locked_instance_key(&mut *tx, master, purpose).await?;
+    let old = locked_instance_key(&mut *tx, master, instance_keys::AUTH).await?;
     let new = vault::DataKey::generate().map_err(corrupt)?;
     let count = reseal_totp_secrets(&mut *tx, &old, &new).await?
         + reseal_smtp_password(&mut *tx, &old, &new).await?;
+    store_instance_key(tx, master, instance_keys::AUTH, &new).await?;
+    Ok(count)
+}
+
+/// Replaces the `commands` instance key with a new one, and the key that
+/// signs commands with `private` (its public half is `public`). The former
+/// signing keys stay, resealed: devices trust the new one only on the word of
+/// the one they have. Returns how many secrets were rewritten.
+pub async fn rotate_commands_key(
+    tx: &mut PgConnection,
+    master: &vault::MasterKey,
+    private: &[u8],
+    public: &[u8],
+) -> Result<u64, Error> {
+    let old = locked_instance_key(&mut *tx, master, instance_keys::COMMANDS).await?;
+    let new = vault::DataKey::generate().map_err(corrupt)?;
+    let count = reseal_command_keys(&mut *tx, &old, &new).await?;
+    let id = Uuid::now_v7();
+    let sealed = new.seal(private, id.as_bytes()).map_err(corrupt)?;
+    command_keys::replace(&mut *tx, id, public, &sealed).await?;
+    store_instance_key(tx, master, instance_keys::COMMANDS, &new).await?;
+    Ok(count)
+}
+
+/// Stores a new instance key in the old one's place and reads it back.
+async fn store_instance_key(
+    tx: &mut PgConnection,
+    master: &vault::MasterKey,
+    purpose: &str,
+    new: &vault::DataKey,
+) -> Result<(), Error> {
     let wrapped = master
-        .wrap(&new, &vault::instance_key_owner(purpose))
+        .wrap(new, &vault::instance_key_owner(purpose))
         .map_err(corrupt)?;
     sqlx::query!(
         "update instance_keys set wrapped_key = $2 where purpose = $1",
@@ -123,7 +149,33 @@ pub async fn rotate_instance_key(
     reread
         .open(&probe, b"rotation")
         .map_err(|_| corrupt(format_args!("the new {purpose:?} key did not store")))?;
-    Ok(count)
+    Ok(())
+}
+
+/// The private halves are sealed with their row's id as associated data.
+async fn reseal_command_keys(
+    tx: &mut PgConnection,
+    old: &vault::DataKey,
+    new: &vault::DataKey,
+) -> Result<u64, Error> {
+    let keys = sqlx::query!("select id, sealed from rmm_command_keys for update")
+        .fetch_all(&mut *tx)
+        .await?;
+    for k in &keys {
+        let plain = old
+            .open(&k.sealed, k.id.as_bytes())
+            .map_err(|_| corrupt(format_args!("the command key {} does not open", k.id)))?;
+        let sealed = new.seal(&plain, k.id.as_bytes()).map_err(corrupt)?;
+        new.open(&sealed, k.id.as_bytes()).map_err(corrupt)?;
+        sqlx::query!(
+            "update rmm_command_keys set sealed = $2 where id = $1",
+            k.id,
+            sealed
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(keys.len() as u64)
 }
 
 /// TOTP secrets are sealed with the user id as associated data.

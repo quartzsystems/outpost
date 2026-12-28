@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_command_keys set retired_at = now() where retired_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "27de0c9187e02db5cd0559a9d3cec7629bea863793c77643ab89b9e983aed23b"
+}

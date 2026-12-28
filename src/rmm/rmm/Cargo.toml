@@ -29,10 +29,12 @@ base64 = "0.23.1"
 futures-util = "0.3.34"
 tracing = "0.1.45"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
-uuid = { version = "1.30.0", features = ["serde"] }
+uuid = { version = "1.30.0", features = ["serde", "v7"] }
 tokio = { version = "1.55.1", features = ["sync", "time", "macros", "fs"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 vault = { version = "0.1.0", path = "../../security/vault" }
+thiserror = "2.0.27"
 
 [dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid"] }
 tokio = { version = "1.55.1", features = ["test-util", "rt"] }

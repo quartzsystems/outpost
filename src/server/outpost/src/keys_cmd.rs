@@ -14,6 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::{Subcommand, ValueEnum};
 
 use crate::{
@@ -35,7 +36,8 @@ pub enum KeysCommand {
         new_key_file: PathBuf,
     },
     /// Replace an instance key: auth reseals every user's authenticator
-    /// secret and the stored SMTP password
+    /// secret and the stored SMTP password; commands replaces the key that
+    /// signs what devices are told to do, which they learn of when they connect
     #[command(name = "rotate-instance")]
     Instance {
         #[arg(long, value_enum)]
@@ -46,12 +48,14 @@ pub enum KeysCommand {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Purpose {
     Auth,
+    Commands,
 }
 
 impl Purpose {
     fn as_str(self) -> &'static str {
         match self {
             Self::Auth => db::instance_keys::AUTH,
+            Self::Commands => db::instance_keys::COMMANDS,
         }
     }
 }
@@ -97,6 +101,9 @@ async fn execute(config: &Config, command: KeysCommand) -> Result<String> {
             Ok(match purpose {
                 Purpose::Auth => format!(
                     "new auth key: resealed {n} secrets (authenticators and the SMTP password)"
+                ),
+                Purpose::Commands => format!(
+                    "new command key: resealed {n} secrets; devices trust it once they connect"
                 ),
             })
         }
@@ -171,7 +178,15 @@ pub async fn rotate_instance(
     purpose: Purpose,
 ) -> Result<u64> {
     let mut tx = pool.begin().await?;
-    let n = db::rotation::rotate_instance_key(&mut tx, master, purpose.as_str()).await?;
+    let n = match purpose {
+        Purpose::Auth => db::rotation::rotate_auth_key(&mut tx, master).await?,
+        Purpose::Commands => {
+            let key = signing::Key::generate()?;
+            let private = zeroize::Zeroizing::new(STANDARD.decode(key.to_base64().as_bytes())?);
+            let public = key.public().to_bytes();
+            db::rotation::rotate_commands_key(&mut tx, master, &private, &public).await?
+        }
+    };
     db::audit::record(
         &mut *tx,
         &entry(
@@ -213,7 +228,8 @@ mod tests {
         let auth = db::instance_keys::load_or_create(pool, master, db::instance_keys::AUTH)
             .await
             .unwrap();
-        api::app(api::AppState::new(pool.clone(), auth))
+        let commands = rmm::CommandKeys::throwaway().unwrap();
+        api::app(api::AppState::new(pool.clone(), auth, commands))
     }
 
     async fn call(

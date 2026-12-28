@@ -729,3 +729,68 @@ fn a_damaged_directory_of_agents_is_noticed() {
     let empty = tempfile::tempdir().unwrap();
     assert!(rmm::AgentFiles::load(empty.path()).unwrap().is_none());
 }
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_is_given_the_present_command_key(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    let mut agent = device.connect(Role::Rmm).await.unwrap();
+    let sent = async |agent: &mut Connection| match agent.next().await.unwrap() {
+        Body::CommandKey(key) => key,
+        other => panic!("{other:?}"),
+    };
+
+    // One enrolled before there was a command key gets it without a
+    // signature: it has nothing to check one with.
+    agent
+        .send(wire::CommandKeyTrusted::default())
+        .await
+        .unwrap();
+    let key = sent(&mut agent).await;
+    assert_eq!(key.public_key, device.command_key.to_bytes());
+    assert!(key.signature.is_empty());
+
+    // Nobody can vouch for it to one that trusts a stranger's.
+    let stranger = Key::generate().unwrap().public().to_bytes().to_vec();
+    agent
+        .send(wire::CommandKeyTrusted {
+            public_key: stranger,
+        })
+        .await
+        .unwrap();
+    agent
+        .send(wire::CommandKeyTrusted {
+            public_key: device.command_key.to_bytes().to_vec(),
+        })
+        .await
+        .unwrap();
+    agent
+        .send(wire::CommandRefused {
+            purpose: wire::command_refused::Purpose::Job.into(),
+            id: "a".into(),
+            reason: "the signature does not match".into(),
+        })
+        .await
+        .unwrap();
+    for _ in 0..200 {
+        if bed
+            .actions()
+            .await
+            .contains(&"device.command_refused".to_owned())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let trusted: Option<Vec<u8>> = sqlx::query_scalar("select command_key from rmm_devices")
+        .fetch_one(&bed.app.pool)
+        .await
+        .unwrap();
+    assert_eq!(trusted.unwrap(), device.command_key.to_bytes());
+    let detail: Value =
+        sqlx::query_scalar("select detail from audit_log where action = 'device.command_refused'")
+            .fetch_one(&bed.app.pool)
+            .await
+            .unwrap();
+    assert_eq!(detail["command"], "task");
+}

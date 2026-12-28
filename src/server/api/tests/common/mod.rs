@@ -53,7 +53,8 @@ impl TestApp {
     /// An app whose state `f` adjusts first.
     pub fn with_state(pool: PgPool, f: impl FnOnce(api::AppState) -> api::AppState) -> Self {
         let key = vault::DataKey::generate().unwrap();
-        let state = f(api::AppState::new(pool.clone(), key));
+        let commands = rmm::CommandKeys::throwaway().unwrap();
+        let state = f(api::AppState::new(pool.clone(), key, commands));
         let router = api::app(state.clone());
         Self {
             router,
@@ -66,8 +67,9 @@ impl TestApp {
     pub fn with_agents(pool: PgPool, dir: &std::path::Path) -> Self {
         let files = rmm::AgentFiles::load(dir).unwrap().unwrap();
         let key = vault::DataKey::generate().unwrap();
+        let commands = rmm::CommandKeys::throwaway().unwrap();
         let spread = std::time::Duration::from_secs(60);
-        let state = api::AppState::with_agents(pool.clone(), key, files, spread);
+        let state = api::AppState::with_agents(pool.clone(), key, commands, files, spread);
         Self {
             router: api::app(state.clone()),
             pool,

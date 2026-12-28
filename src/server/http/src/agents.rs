@@ -114,6 +114,16 @@ pub struct Peer {
 const CLOCK_TOLERANCE: i32 = 30;
 
 impl Peer {
+    /// The end of `span` from now, by the device's clock, in seconds since
+    /// 1970.
+    pub fn until(&self, span: Duration) -> i64 {
+        let span = i64::try_from(span.as_secs()).unwrap_or(i64::MAX);
+        OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .saturating_add(self.clock_ahead)
+            .saturating_add(span)
+    }
+
     /// The right time for one by the device's clock, in milliseconds since
     /// 1970. `None` for one that is none.
     pub fn time(&self, ms: i64) -> Option<OffsetDateTime> {

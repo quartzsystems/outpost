@@ -2367,6 +2367,11 @@ export interface components {
             password: string;
         };
         EnrolledDevice: {
+            /**
+             * @description The Ed25519 public key, base64, that signs what the device is told to
+             *     do. It does nothing that is not signed with it.
+             */
+            command_key: string;
             /** Format: uuid */
             device_id: string;
             /**
