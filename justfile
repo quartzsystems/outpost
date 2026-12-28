@@ -47,6 +47,7 @@ check-layers:
 
 shellcheck:
     shellcheck ci/*.sh
+    shellcheck -s sh src/packaging/scripts/package-hooks.sh src/packaging/scripts/deb/* src/packaging/scripts/rpm/*.sh
 
 # Start the development PostgreSQL.
 db-up:
@@ -93,6 +94,15 @@ web-build: web-install
 build: web-build
     cargo build --release --locked --target x86_64-unknown-linux-musl -p outpost
     @echo "built target/x86_64-unknown-linux-musl/release/outpost"
+
+# .deb, .rpm and SHA256SUMS into dist/ (Linux; see ci/package.sh).
+package:
+    ci/package.sh
+
+# The same build packaged as the next patch version into dist-next/, for the
+# update test (Linux).
+package-next:
+    ci/package.sh --out dist-next --version "$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.

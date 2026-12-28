@@ -1,0 +1,49 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# Outpost configuration: /etc/outpost/config.toml
+#
+# Every key can be overridden by an environment variable:
+#   listen          OUTPOST_LISTEN
+#   database_url    OUTPOST_DATABASE_URL
+#   public_url      OUTPOST_PUBLIC_URL
+#   master_key_file OUTPOST_MASTER_KEY_FILE
+#   data_dir        OUTPOST_DATA_DIR
+#   log.format      OUTPOST_LOG_FORMAT
+#   trusted_proxies OUTPOST_TRUSTED_PROXIES (comma-separated)
+
+# Address the HTTP server listens on. Put a TLS-terminating reverse proxy in
+# front of it; keep it on 127.0.0.1 unless the proxy runs elsewhere.
+listen = "127.0.0.1:8090"
+
+# PostgreSQL 15 or newer. Required. The database may be local or remote.
+# database_url = "postgres://outpost:CHANGE-ME@localhost:5432/outpost"
+# A database on another machine: have the connection verify the server's
+# certificate and name, or anyone on the network path can read the traffic.
+# Outpost logs an error at startup without it, and starts anyway:
+# database_url = "postgres://outpost:CHANGE-ME@db.example.com:5432/outpost?sslmode=verify-full"
+# For a certificate from a private CA, add &sslrootcert=/etc/outpost/db-ca.pem
+
+# The URL users reach Outpost at, through the reverse proxy.
+public_url = "https://outpost.example.com"
+
+# Created on install (mode 0600, owner outpost). Back it up: without it, stored
+# secrets cannot be decrypted. Never replace it on a running installation.
+master_key_file = "/etc/outpost/master.key"
+
+# Where Outpost keeps files outside the database. The systemd unit lets Outpost
+# write only here (its StateDirectory); somewhere else needs a ReadWritePaths=
+# drop-in.
+data_dir = "/var/lib/outpost"
+
+# Reverse proxies whose X-Forwarded-For header names the client: addresses or
+# CIDR ranges. Requests from anywhere else are taken to come from the client
+# itself, whatever that header says. The proxy must set X-Forwarded-For to the
+# address it was connected from, not append to the client's (see INSTALL.md).
+# [] trusts nobody: use it when clients reach Outpost directly.
+trusted_proxies = ["127.0.0.1", "::1"]
+
+[log]
+# "text" or "json"
+format = "text"

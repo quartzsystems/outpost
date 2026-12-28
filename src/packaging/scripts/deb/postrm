@@ -1,0 +1,25 @@
+#!/bin/sh
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# Debian postrm. Purge removes config.toml (dpkg also purges conffiles). It never
+# removes master.key, /var/lib/outpost or the database.
+
+set -e
+
+case "$1" in
+  remove)
+    if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+      systemctl daemon-reload || true
+    fi
+    ;;
+  purge)
+    rm -f /etc/outpost/config.toml
+    if [ -e /etc/outpost/master.key ]; then
+      echo "outpost: kept /etc/outpost/master.key and /var/lib/outpost; remove them by hand only if the data is gone for good"
+    fi
+    ;;
+esac
+
+exit 0
