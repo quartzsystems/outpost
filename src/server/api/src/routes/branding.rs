@@ -254,7 +254,7 @@ pub async fn update_settings(
             &mut *tx,
             &db::audit::Entry {
                 actor_id: Some(current.user().id),
-                organization_id: None,
+                company_id: None,
                 action: "settings.update",
                 resource_type: "settings",
                 resource_id: None,
@@ -321,7 +321,7 @@ pub async fn set_logo(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(current.user().id),
-            organization_id: None,
+            company_id: None,
             action: "settings.logo_set",
             resource_type: "settings",
             resource_id: None,
@@ -364,7 +364,7 @@ pub async fn remove_logo(
             &mut *tx,
             &db::audit::Entry {
                 actor_id: Some(current.user().id),
-                organization_id: None,
+                company_id: None,
                 action: "settings.logo_remove",
                 resource_type: "settings",
                 resource_id: None,

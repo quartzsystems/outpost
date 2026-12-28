@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update companies set quick_notes = $2 where id = $1 and quick_notes <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d5879d8468c28a647d83007ace8eb7d2c6e535c0de281cf33eded80e48edef0"
+}

@@ -6,32 +6,30 @@
 
 mod access;
 mod avatar;
+mod company;
 mod error;
 mod id;
 mod instance;
-mod organization;
 mod settings;
 mod sidebar;
 mod user;
 
 pub use access::{
-    Access, BuiltInRole, CustomRole, Group, GroupInput, MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
-    OrganizationAccess, Permission, PermissionSet, Role, RoleInput,
+    Access, BuiltInRole, CompanyAccess, CustomRole, Group, GroupInput, MAX_DESCRIPTION_CHARS,
+    MAX_LABEL_CHARS, Permission, PermissionSet, Role, RoleInput,
 };
 pub use avatar::{Avatar, ImageFormat, MAX_AVATAR_BYTES};
+pub use company::{
+    Address, AddressInput, Company, CompanyLabel, CompanyPatch, CompanyStatus, CompanyType,
+    MAX_COMPANY_DESCRIPTION_CHARS, MAX_COMPANY_LABEL_CHARS, NewCompany, Site, company_label_name,
+};
 pub use error::ValidationError;
 pub use id::{
-    AuditId, GroupId, LocationId, OrganizationId, OrganizationStatusId, OrganizationTypeId, RoleId,
-    SessionId, UserId,
+    AuditId, CompanyId, CompanyStatusId, CompanyTypeId, GroupId, RoleId, SessionId, SiteId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,
     SmtpSecurity,
-};
-pub use organization::{
-    Address, AddressInput, Location, MAX_ORGANIZATION_DESCRIPTION_CHARS,
-    MAX_ORGANIZATION_LABEL_CHARS, NewOrganization, Organization, OrganizationLabel,
-    OrganizationPatch, OrganizationStatus, OrganizationType, organization_label_name,
 };
 pub use settings::{
     DEFAULT_IDLE_TIMEOUT_MINUTES, DEFAULT_PASSWORD_LENGTH, IDLE_TIMEOUT_MINUTES_RANGE,

@@ -38,7 +38,7 @@ function GroupsPage() {
         </Button>
       </Group>
       <Text size="sm" c="dimmed">
-        Members of a group can access its organizations, on top of their own.
+        Members of a group can access its companies, on top of their own.
       </Text>
       {data.isPending && data.error === null && (
         <Center py="xl">
@@ -59,7 +59,7 @@ function GroupsPage() {
           <GroupsTable
             groups={data.data.groups}
             users={data.data.users}
-            organizations={data.data.organizations}
+            companies={data.data.companies}
             canChange={canChange}
             onDelete={setDeleting}
           />

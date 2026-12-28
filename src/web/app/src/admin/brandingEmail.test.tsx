@@ -10,8 +10,8 @@ import { ADA, renderApp, signIn } from "../test/render";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 // jsdom draws no images: the picture goes as it is.
-vi.mock("../organizations/logo", async (original) => ({
-  ...(await original<typeof import("../organizations/logo")>()),
+vi.mock("../companies/logo", async (original) => ({
+  ...(await original<typeof import("../companies/logo")>()),
   prepareLogo: (file: File) => Promise.resolve(new Blob([file], { type: "image/png" })),
 }));
 

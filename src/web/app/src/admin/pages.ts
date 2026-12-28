@@ -31,9 +31,9 @@ export interface AdminPage {
     | "/admin/activity-logs"
     | "/admin/import"
     | "/admin/export"
-    | "/admin/organization-sidebar"
-    | "/admin/organization-types"
-    | "/admin/organization-statuses";
+    | "/admin/company-sidebar"
+    | "/admin/company-types"
+    | "/admin/company-statuses";
   icon: typeof IconSettings;
   /** The sidebar header it is listed under. */
   section: AdminSection;
@@ -93,22 +93,22 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     section: "Settings",
   },
   {
-    label: "Organization Sidebar",
-    to: "/admin/organization-sidebar",
+    label: "Company Sidebar",
+    to: "/admin/company-sidebar",
     icon: IconLayoutSidebar,
     requires: "settings.manage",
     section: "Settings",
   },
   {
-    label: "Organization Types",
-    to: "/admin/organization-types",
+    label: "Company Types",
+    to: "/admin/company-types",
     icon: IconCategory,
     requires: "settings.manage",
     section: "Settings",
   },
   {
-    label: "Organization Statuses",
-    to: "/admin/organization-statuses",
+    label: "Company Statuses",
+    to: "/admin/company-statuses",
     icon: IconProgressCheck,
     requires: "settings.manage",
     section: "Settings",

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update company_types set name = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bdb62fbf51c74d5e0f1541c8d3b2c7f8682ccce877e9bcf47df993be9404226e"
+}

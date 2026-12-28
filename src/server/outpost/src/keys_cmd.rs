@@ -106,7 +106,7 @@ async fn execute(config: &Config, command: KeysCommand) -> Result<String> {
 fn entry(action: &str, detail: serde_json::Value) -> db::audit::Entry<'_> {
     db::audit::Entry {
         actor_id: None,
-        organization_id: None,
+        company_id: None,
         action,
         resource_type: "key",
         resource_id: None,

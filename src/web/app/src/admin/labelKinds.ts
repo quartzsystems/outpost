@@ -7,7 +7,7 @@ export type AdminLabelKind = "type" | "status";
 
 /** How the Admin pages name one of those lists. */
 export interface LabelKindText {
-  /** Page title, such as "Organization Types". */
+  /** Page title, such as "Company Types". */
   title: string;
   /** For buttons and modal titles, such as "Type". */
   singular: string;
@@ -15,34 +15,34 @@ export interface LabelKindText {
   noun: string;
   /** What the list is for. */
   description: string;
-  /** What has one, singular then plural, such as organization(s). */
+  /** What has one, singular then plural, such as company(s). */
   holder: readonly [string, string];
-  /** Header of the column counting them, such as "Organizations". */
+  /** Header of the column counting them, such as "Companies". */
   countHeader: string;
   /** Where an archived one stops being offered, ending a sentence. */
   offered: string;
 }
 
-const ORGANIZATION_NOTE =
-  "Anyone who can create organizations can also add one while filling in an organization.";
+const COMPANY_NOTE =
+  "Anyone who can create companies can also add one while filling in a company.";
 
 export const LABEL_KIND_TEXT: Record<AdminLabelKind, LabelKindText> = {
   type: {
-    title: "Organization Types",
+    title: "Company Types",
     singular: "Type",
     noun: "type",
-    description: `The kinds of organization to choose from, such as Client or Vendor. ${ORGANIZATION_NOTE}`,
-    holder: ["organization", "organizations"],
-    countHeader: "Organizations",
-    offered: "when creating or editing organizations",
+    description: `The kinds of company to choose from, such as Client or Vendor. ${COMPANY_NOTE}`,
+    holder: ["company", "companies"],
+    countHeader: "Companies",
+    offered: "when creating or editing companies",
   },
   status: {
-    title: "Organization Statuses",
+    title: "Company Statuses",
     singular: "Status",
     noun: "status",
-    description: `Where an organization stands, such as Active or Inactive. ${ORGANIZATION_NOTE}`,
-    holder: ["organization", "organizations"],
-    countHeader: "Organizations",
-    offered: "when creating or editing organizations",
+    description: `Where a company stands, such as Active or Inactive. ${COMPANY_NOTE}`,
+    holder: ["company", "companies"],
+    countHeader: "Companies",
+    offered: "when creating or editing companies",
   },
 };

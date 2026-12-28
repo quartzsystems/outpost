@@ -80,8 +80,8 @@ impl AppState {
         (name = "settings", description = "Instance settings"),
         (name = "users", description = "User accounts and profile pictures"),
         (name = "roles", description = "Built-in and custom roles"),
-        (name = "groups", description = "Groups of users and their organizations"),
-        (name = "organizations", description = "Client organizations"),
+        (name = "groups", description = "Groups of users and their companies"),
+        (name = "companies", description = "Client companies"),
         (name = "admin", description = "Instance administration"),
         (name = "rmm", description = "The RMM component"),
         (name = "remote", description = "The remote desktop component"),
@@ -162,9 +162,9 @@ fn protected() -> OpenApiRouter<AppState> {
             routes::sidebar::update_default_layout
         ))
         .routes(routes!(
-            routes::sidebar::organization_layout,
-            routes::sidebar::update_organization_layout,
-            routes::sidebar::reset_organization_layout
+            routes::sidebar::company_layout,
+            routes::sidebar::update_company_layout,
+            routes::sidebar::reset_company_layout
         ))
         .routes(routes!(routes::admin::ping))
         .routes(routes!(routes::users::list, routes::users::create))
@@ -180,42 +180,36 @@ fn protected() -> OpenApiRouter<AppState> {
             routes::users::set_my_avatar,
             routes::users::remove_my_avatar
         ))
-        .routes(routes!(
-            routes::organizations::list,
-            routes::organizations::create
-        ))
-        .routes(routes!(
-            routes::organizations::get,
-            routes::organizations::update
-        ))
-        .routes(routes!(routes::organizations::archive))
+        .routes(routes!(routes::companies::list, routes::companies::create))
+        .routes(routes!(routes::companies::get, routes::companies::update))
+        .routes(routes!(routes::companies::archive))
         .routes(routes!(routes::home::get))
         .routes(routes!(routes::activity_log::list))
         .routes(routes!(routes::activity_log::categories))
         .routes(routes!(routes::home::set_quick_notes))
         .routes(routes!(routes::home::activity))
-        .routes(routes!(routes::organizations::shortcuts))
+        .routes(routes!(routes::companies::shortcuts))
         .routes(routes!(
-            routes::organizations::logo,
-            routes::organizations::set_logo,
-            routes::organizations::remove_logo
+            routes::companies::logo,
+            routes::companies::set_logo,
+            routes::companies::remove_logo
         ))
         .routes(routes!(
-            routes::organizations::favorite,
-            routes::organizations::unfavorite
+            routes::companies::favorite,
+            routes::companies::unfavorite
         ))
         .routes(routes!(
-            routes::organizations::list_types,
-            routes::organizations::create_type
+            routes::companies::list_types,
+            routes::companies::create_type
         ))
-        .routes(routes!(routes::organizations::rename_type))
-        .routes(routes!(routes::organizations::archive_type))
+        .routes(routes!(routes::companies::rename_type))
+        .routes(routes!(routes::companies::archive_type))
         .routes(routes!(
-            routes::organizations::list_statuses,
-            routes::organizations::create_status
+            routes::companies::list_statuses,
+            routes::companies::create_status
         ))
-        .routes(routes!(routes::organizations::rename_status))
-        .routes(routes!(routes::organizations::archive_status))
+        .routes(routes!(routes::companies::rename_status))
+        .routes(routes!(routes::companies::archive_status))
         .merge(components())
 }
 

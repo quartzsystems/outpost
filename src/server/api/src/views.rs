@@ -84,12 +84,12 @@ pub enum PermissionView {
     PatchingManage,
     #[serde(rename = "policies.manage")]
     PoliciesManage,
-    #[serde(rename = "organizations.create")]
-    OrganizationsCreate,
-    #[serde(rename = "organizations.edit")]
-    OrganizationsEdit,
-    #[serde(rename = "organizations.archive")]
-    OrganizationsArchive,
+    #[serde(rename = "companies.create")]
+    CompaniesCreate,
+    #[serde(rename = "companies.edit")]
+    CompaniesEdit,
+    #[serde(rename = "companies.archive")]
+    CompaniesArchive,
     #[serde(rename = "users.manage")]
     UsersManage,
     #[serde(rename = "groups.manage")]
@@ -117,9 +117,9 @@ impl From<model::Permission> for PermissionView {
             P::RemoteConnect => Self::RemoteConnect,
             P::PatchingManage => Self::PatchingManage,
             P::PoliciesManage => Self::PoliciesManage,
-            P::OrganizationsCreate => Self::OrganizationsCreate,
-            P::OrganizationsEdit => Self::OrganizationsEdit,
-            P::OrganizationsArchive => Self::OrganizationsArchive,
+            P::CompaniesCreate => Self::CompaniesCreate,
+            P::CompaniesEdit => Self::CompaniesEdit,
+            P::CompaniesArchive => Self::CompaniesArchive,
             P::UsersManage => Self::UsersManage,
             P::GroupsManage => Self::GroupsManage,
             P::ActivityLogsView => Self::ActivityLogsView,
@@ -164,10 +164,10 @@ pub struct UserView {
     /// The custom role, when `role` is `custom`.
     #[schema(required = true)]
     pub custom_role_id: Option<Uuid>,
-    /// Works in every organization. Administrators always do.
-    pub all_organizations: bool,
-    /// Organizations given to the user directly; groups may give more.
-    pub organization_ids: Vec<Uuid>,
+    /// Works in every company. Administrators always do.
+    pub all_companies: bool,
+    /// Companies given to the user directly; groups may give more.
+    pub company_ids: Vec<Uuid>,
     /// The groups the user belongs to.
     pub group_ids: Vec<Uuid>,
     /// Where to load the profile picture from, or null for the default
@@ -206,8 +206,8 @@ impl From<&model::User> for UserView {
             last_name: u.last_name.clone(),
             role: u.role.into(),
             custom_role_id: u.role.custom_id().map(|r| r.as_uuid()),
-            all_organizations: u.all_organizations,
-            organization_ids: u.organization_ids.iter().map(|o| o.as_uuid()).collect(),
+            all_companies: u.all_companies,
+            company_ids: u.company_ids.iter().map(|o| o.as_uuid()).collect(),
             group_ids: u.group_ids.iter().map(|g| g.as_uuid()).collect(),
             avatar_url: u.avatar_updated_at.map(|at| avatar_url(u.id, at)),
             last_login_at: u.last_login_at,

@@ -11,7 +11,7 @@ import { DataTable, type Column } from "../components/DataTable";
 import { UserAvatar } from "../components/UserAvatar";
 import type { Group as UserGroup } from "./groupsQueries";
 import { namesSummary } from "./options";
-import type { Organization } from "./organizationsQuery";
+import type { Company } from "./companiesQuery";
 
 const SHOWN_MEMBERS = 4;
 
@@ -26,18 +26,18 @@ function None() {
 interface Props {
   groups: readonly UserGroup[];
   users: readonly User[];
-  organizations: readonly Organization[];
+  companies: readonly Company[];
   /** Whether you may edit or delete the group. */
   canChange: (group: UserGroup) => boolean;
   onDelete: (group: UserGroup) => void;
 }
 
-export function GroupsTable({ groups, users, organizations, canChange, onDelete }: Props) {
+export function GroupsTable({ groups, users, companies, canChange, onDelete }: Props) {
   const userById = new Map(users.map((u) => [u.id, u]));
-  const orgById = new Map(organizations.map((o) => [o.id, o.name]));
+  const orgById = new Map(companies.map((o) => [o.id, o.name]));
   const members = (group: UserGroup) => group.member_ids.flatMap((id) => userById.get(id) ?? []);
   const orgNames = (group: UserGroup) =>
-    group.organization_ids.map((id) => orgById.get(id) ?? "Organization you cannot access");
+    group.company_ids.map((id) => orgById.get(id) ?? "Company you cannot access");
   const why = "Only administrators and the group's managers can change it";
 
   const columns: Column<UserGroup>[] = [
@@ -82,16 +82,16 @@ export function GroupsTable({ groups, users, organizations, canChange, onDelete 
       },
     },
     {
-      key: "organizations",
-      header: "Organizations",
+      key: "companies",
+      header: "Companies",
       sortValue: (g) => orgNames(g).sort().join(", "),
       render: (group) => {
         const names = orgNames(group);
         return (
           <Group gap="xs" wrap="nowrap">
             {names.length === 0 ? <None /> : <Text size="sm">{namesSummary(names)}</Text>}
-            {group.auto_add_organizations && (
-              <Tooltip label="New organizations are added automatically">
+            {group.auto_add_companies && (
+              <Tooltip label="New companies are added automatically">
                 <Badge size="sm" variant="light">
                   Auto
                 </Badge>

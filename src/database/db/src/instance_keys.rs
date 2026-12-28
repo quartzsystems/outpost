@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Instance keys: data keys for secrets that belong to no organization, one per
+//! Instance keys: data keys for secrets that belong to no company, one per
 //! purpose, stored wrapped by the master key.
 
 use sqlx::PgPool;

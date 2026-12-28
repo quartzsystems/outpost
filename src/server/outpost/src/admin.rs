@@ -93,7 +93,7 @@ pub async fn reset_password_in(pool: &db::PgPool, email: &str, password: String)
         &mut *tx,
         &db::audit::Entry {
             actor_id: None,
-            organization_id: None,
+            company_id: None,
             action: "user.password_reset",
             resource_type: "user",
             resource_id: Some(user.id.as_uuid()),
@@ -148,7 +148,7 @@ async fn create(config: &Config, email: &str, first_name: &str, last_name: &str)
         &mut *tx,
         &db::audit::Entry {
             actor_id: None,
-            organization_id: None,
+            company_id: None,
             action: "user.create",
             resource_type: "user",
             resource_id: Some(user.id.as_uuid()),
@@ -188,7 +188,7 @@ pub async fn reset_mfa_in(pool: &db::PgPool, email: &str) -> Result<()> {
         &mut *tx,
         &db::audit::Entry {
             actor_id: None,
-            organization_id: None,
+            company_id: None,
             action: "mfa.reset",
             resource_type: "user",
             resource_id: Some(user.id.as_uuid()),

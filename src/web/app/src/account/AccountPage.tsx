@@ -15,7 +15,7 @@ import { useRefreshSession } from "../auth/useRefreshSession";
 import { ChangePasswordForm } from "../components/ChangePasswordForm";
 import { UserAvatar } from "../components/UserAvatar";
 import { usePageTitle } from "../components/usePageTitle";
-import { LOGO_TYPES, prepareLogo } from "../organizations/logo";
+import { LOGO_TYPES, prepareLogo } from "../companies/logo";
 
 /** Sets your picture to an image already made small, or removes it with `null`. */
 function useSetAvatar() {
@@ -42,7 +42,7 @@ function useSetAvatar() {
       await refreshSession();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.users }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.organizationActivity }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.companyActivity }),
         queryClient.invalidateQueries({ queryKey: queryKeys.activityLog }),
       ]);
     },

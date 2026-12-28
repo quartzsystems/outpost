@@ -310,7 +310,7 @@ mod tests {
         assert!(!allowed_before_enrollment(&Method::POST, "/api/v1/me"));
         assert!(!allowed_before_enrollment(
             &Method::GET,
-            "/api/v1/organizations"
+            "/api/v1/companies"
         ));
         assert!(!allowed_before_enrollment(
             &Method::POST,
@@ -335,7 +335,7 @@ mod tests {
         ));
         assert!(!allowed_before_password_change(
             &Method::GET,
-            "/api/v1/organizations"
+            "/api/v1/companies"
         ));
     }
 

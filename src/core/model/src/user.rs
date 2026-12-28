@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::{GroupId, OrganizationId, Role, UserId, ValidationError};
+use crate::{CompanyId, GroupId, Role, UserId, ValidationError};
 
 /// A normalized e-mail address: trimmed and lower-cased.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -63,11 +63,11 @@ pub struct User {
     pub avatar_updated_at: Option<OffsetDateTime>,
     /// When the user last signed in; `None` if never.
     pub last_login_at: Option<OffsetDateTime>,
-    /// Works in every organization, present and future. Administrators always
+    /// Works in every company, present and future. Administrators always
     /// do, whatever this says.
-    pub all_organizations: bool,
-    /// Organizations given to the user directly (not through groups).
-    pub organization_ids: Vec<OrganizationId>,
+    pub all_companies: bool,
+    /// Companies given to the user directly (not through groups).
+    pub company_ids: Vec<CompanyId>,
     /// The groups the user belongs to.
     pub group_ids: Vec<GroupId>,
     /// Signs in with a second factor (a confirmed TOTP authenticator).

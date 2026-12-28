@@ -6,21 +6,21 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { respond, respondWith, resetApi, result } from "../test/apiMock";
-import { ADA, GRACE, organization, organizationPage, renderApp, signIn } from "../test/render";
+import { ADA, GRACE, company, companyPage, renderApp, signIn } from "../test/render";
 import type { Group } from "./groupsQueries";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = organization("0192f0c4-0000-7000-8000-0000000000a1", "Acme");
+const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme");
 
 const TIER1: Group = {
   id: "0192f0c4-0000-7000-8000-0000000000b1",
   short_id: 200000001,
   name: "Tier 1",
   description: "Help desk",
-  auto_add_organizations: true,
+  auto_add_companies: true,
   member_ids: [GRACE.id],
-  organization_ids: [ACME.id],
+  company_ids: [ACME.id],
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -32,11 +32,11 @@ beforeEach(() => {
   groups = [TIER1];
   respondWith("GET", "/api/v1/groups", () => result(200, groups));
   respond("GET", "/api/v1/users", 200, [ADA, GRACE]);
-  respond("GET", "/api/v1/organizations", 200, organizationPage([ACME]));
+  respond("GET", "/api/v1/companies", 200, companyPage([ACME]));
 });
 
 describe("Admin / Groups", () => {
-  it("lists groups with their members and organizations", async () => {
+  it("lists groups with their members and companies", async () => {
     signIn(ADA);
     renderApp("/admin/groups");
     const table = within(await screen.findByRole("table", { name: "Groups" }, { timeout: 5000 }));
@@ -47,7 +47,7 @@ describe("Admin / Groups", () => {
     expect(table.getByText("Auto")).toBeTruthy();
   });
 
-  it("creates a group with members and organizations", async () => {
+  it("creates a group with members and companies", async () => {
     signIn(ADA);
     const user = userEvent.setup();
     let sent: unknown;
@@ -62,7 +62,7 @@ describe("Admin / Groups", () => {
     await user.type(await screen.findByLabelText("Name"), "Tier 2");
     await user.click(screen.getByLabelText("Members", { selector: "input" }));
     await user.click(await screen.findByRole("option", { name: /Grace Hopper/ }));
-    await user.click(screen.getByLabelText("Organization Access", { selector: "input" }));
+    await user.click(screen.getByLabelText("Company Access", { selector: "input" }));
     await user.click(await screen.findByRole("option", { name: "Acme" }));
     await user.click(screen.getByRole("button", { name: "Create Group" }));
     await waitFor(() => {
@@ -72,8 +72,8 @@ describe("Admin / Groups", () => {
       name: "Tier 2",
       description: "",
       member_ids: [GRACE.id],
-      organization_ids: [ACME.id],
-      auto_add_organizations: false,
+      company_ids: [ACME.id],
+      auto_add_companies: false,
     });
     expect(await screen.findByText("Tier 2")).toBeTruthy();
   });

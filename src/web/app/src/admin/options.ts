@@ -2,12 +2,12 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// Choices for the organization, user and group pickers.
+// Choices for the company, user and group pickers.
 
 import { displayName } from "../auth/displayName";
 import type { User } from "../auth/session";
 import type { Group } from "./groupsQueries";
-import type { Organization } from "./organizationsQuery";
+import type { Company } from "./companiesQuery";
 
 interface Option {
   value: string;
@@ -16,19 +16,19 @@ interface Option {
 }
 
 /**
- * The organizations you can access, plus any already chosen that you cannot
+ * The companies you can access, plus any already chosen that you cannot
  * (shown, locked): saving keeps them instead of silently dropping them.
  */
-export function organizationOptions(
-  organizations: readonly Organization[],
+export function companyOptions(
+  companies: readonly Company[],
   chosen: readonly string[],
 ): Option[] {
-  const known = new Set(organizations.map((o) => o.id));
+  const known = new Set(companies.map((o) => o.id));
   return [
-    ...organizations.map((o) => ({ value: o.id, label: o.name })),
+    ...companies.map((o) => ({ value: o.id, label: o.name })),
     ...chosen
       .filter((id) => !known.has(id))
-      .map((id) => ({ value: id, label: "Organization you cannot access", disabled: true })),
+      .map((id) => ({ value: id, label: "Company you cannot access", disabled: true })),
   ];
 }
 

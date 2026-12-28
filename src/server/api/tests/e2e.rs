@@ -2,8 +2,8 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! End to end: log in, then create, list, read, update and archive an
-//! organization, checking authorization and the audit trail.
+//! End to end: log in, then create, list, read, update and archive a
+//! company, checking authorization and the audit trail.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -17,7 +17,7 @@ use sqlx::PgPool;
 const PW: &str = "correct horse battery staple";
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn login_and_organization_crud(pool: PgPool) {
+async fn login_and_company_crud(pool: PgPool) {
     let app = TestApp::new(pool);
     let admin = app
         .create_user("admin@example.com", PW, model::Role::Admin)
@@ -28,35 +28,28 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "name": " Acme Corp ", "short_name": "ACME" })),
             &s,
         )
         .await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
-    let org = res.json();
-    let id = org["id"].as_str().unwrap().to_owned();
-    assert_eq!(org["name"], "Acme Corp");
-    assert_eq!(org["archived_at"], serde_json::Value::Null);
+    let company = res.json();
+    let id = company["id"].as_str().unwrap().to_owned();
+    assert_eq!(company["name"], "Acme Corp");
+    assert_eq!(company["archived_at"], serde_json::Value::Null);
     assert_eq!(
         res.headers.get(header::LOCATION).unwrap().to_str().unwrap(),
-        format!("/api/v1/organizations/{id}")
+        format!("/api/v1/companies/{id}")
     );
 
     // Read and list.
     let res = app
-        .send(
-            Method::GET,
-            &format!("/api/v1/organizations/{id}"),
-            None,
-            &s,
-        )
+        .send(Method::GET, &format!("/api/v1/companies/{id}"), None, &s)
         .await;
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(res.json()["short_name"], "ACME");
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.json()["items"].as_array().unwrap().len(), 1);
     assert_eq!(res.json()["total"], 1);
     assert_eq!(res.json()["matching"], 1);
@@ -65,7 +58,7 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::PATCH,
-            &format!("/api/v1/organizations/{id}"),
+            &format!("/api/v1/companies/{id}"),
             Some(json!({ "name": "Acme Ltd" })),
             &s,
         )
@@ -76,7 +69,7 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::PATCH,
-            &format!("/api/v1/organizations/{id}"),
+            &format!("/api/v1/companies/{id}"),
             Some(json!({ "short_name": null })),
             &s,
         )
@@ -87,21 +80,19 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            &format!("/api/v1/organizations/{id}/archive"),
+            &format!("/api/v1/companies/{id}/archive"),
             None,
             &s,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK);
     assert!(res.json()["archived_at"].is_string());
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert!(res.json()["items"].as_array().unwrap().is_empty());
     let res = app
         .send(
             Method::GET,
-            "/api/v1/organizations?include_archived=true",
+            "/api/v1/companies?include_archived=true",
             None,
             &s,
         )
@@ -110,7 +101,7 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::PATCH,
-            &format!("/api/v1/organizations/{id}"),
+            &format!("/api/v1/companies/{id}"),
             Some(json!({ "name": "x" })),
             &s,
         )
@@ -120,30 +111,30 @@ async fn login_and_organization_crud(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            &format!("/api/v1/organizations/{id}/archive"),
+            &format!("/api/v1/companies/{id}/archive"),
             None,
             &s,
         )
         .await;
     assert_eq!(res.json()["code"], "already_archived");
 
-    // Every mutation has exactly one audit row, by the admin, scoped to the organization.
-    let rows = db::audit::for_resource(&app.pool, "organization", id.parse().unwrap())
+    // Every mutation has exactly one audit row, by the admin, scoped to the company.
+    let rows = db::audit::for_resource(&app.pool, "company", id.parse().unwrap())
         .await
         .unwrap();
     let actions: Vec<_> = rows.iter().map(|r| r.action.as_str()).collect();
     assert_eq!(
         actions,
         [
-            "organization.create",
-            "organization.update",
-            "organization.update",
-            "organization.archive"
+            "company.create",
+            "company.update",
+            "company.update",
+            "company.archive"
         ]
     );
     for r in &rows {
         assert_eq!(r.actor_id, Some(admin.id));
-        assert_eq!(r.organization_id.map(|o| o.to_string()), Some(id.clone()));
+        assert_eq!(r.company_id.map(|o| o.to_string()), Some(id.clone()));
     }
     assert_eq!(rows[1].detail["name"]["from"], "Acme Corp");
     assert_eq!(rows[1].detail["name"]["to"], "Acme Ltd");
@@ -162,7 +153,7 @@ async fn members_can_read_but_not_write(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "name": "Acme" })),
             &admin,
         )
@@ -172,7 +163,7 @@ async fn members_can_read_but_not_write(pool: PgPool) {
     let res = app
         .send(
             Method::GET,
-            &format!("/api/v1/organizations/{id}"),
+            &format!("/api/v1/companies/{id}"),
             None,
             &member,
         )
@@ -181,17 +172,17 @@ async fn members_can_read_but_not_write(pool: PgPool) {
     for (method, uri, body) in [
         (
             Method::POST,
-            "/api/v1/organizations".to_owned(),
+            "/api/v1/companies".to_owned(),
             Some(json!({ "name": "Nope" })),
         ),
         (
             Method::PATCH,
-            format!("/api/v1/organizations/{id}"),
+            format!("/api/v1/companies/{id}"),
             Some(json!({ "name": "Nope" })),
         ),
         (
             Method::POST,
-            format!("/api/v1/organizations/{id}/archive"),
+            format!("/api/v1/companies/{id}/archive"),
             None,
         ),
     ] {
@@ -211,7 +202,7 @@ async fn validation_pagination_and_not_found(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "name": "   " })),
             &s,
         )
@@ -221,7 +212,7 @@ async fn validation_pagination_and_not_found(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "nam": "typo" })),
             &s,
         )
@@ -231,46 +222,55 @@ async fn validation_pagination_and_not_found(pool: PgPool) {
     for i in 0..5 {
         app.send(
             Method::POST,
-            "/api/v1/organizations",
-            Some(json!({ "name": format!("Org {i}") })),
+            "/api/v1/companies",
+            Some(json!({ "name": format!("Company {i}") })),
             &s,
         )
         .await;
     }
     let mut seen = Vec::new();
     for offset in (0..6).step_by(2) {
-        let uri = format!("/api/v1/organizations?limit=2&offset={offset}");
+        let uri = format!("/api/v1/companies?limit=2&offset={offset}");
         let page = app.send(Method::GET, &uri, None, &s).await.json();
         assert_eq!(page["total"], 5);
         for item in page["items"].as_array().unwrap() {
             seen.push(item["name"].as_str().unwrap().to_owned());
         }
     }
-    assert_eq!(seen, ["Org 0", "Org 1", "Org 2", "Org 3", "Org 4"]);
+    assert_eq!(
+        seen,
+        [
+            "Company 0",
+            "Company 1",
+            "Company 2",
+            "Company 3",
+            "Company 4"
+        ]
+    );
     let page = app
         .send(
             Method::GET,
-            "/api/v1/organizations?sort=name&order=desc&limit=1",
+            "/api/v1/companies?sort=name&order=desc&limit=1",
             None,
             &s,
         )
         .await
         .json();
-    assert_eq!(page["items"][0]["name"], "Org 4");
+    assert_eq!(page["items"][0]["name"], "Company 4");
 
     let res = app
-        .send(Method::GET, "/api/v1/organizations?limit=0", None, &s)
+        .send(Method::GET, "/api/v1/companies?limit=0", None, &s)
         .await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     let res = app
-        .send(Method::GET, "/api/v1/organizations?sort=garbage", None, &s)
+        .send(Method::GET, "/api/v1/companies?sort=garbage", None, &s)
         .await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     let missing = uuid::Uuid::now_v7();
     let res = app
         .send(
             Method::GET,
-            &format!("/api/v1/organizations/{missing}"),
+            &format!("/api/v1/companies/{missing}"),
             None,
             &s,
         )

@@ -118,7 +118,7 @@ pub async fn revoke_mine(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(user),
-            organization_id: None,
+            company_id: None,
             action: "auth.session_revoked",
             resource_type: "session",
             resource_id: Some(id.as_uuid()),

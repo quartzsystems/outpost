@@ -10,16 +10,16 @@ import { api, respond, respondWith, resetApi, result } from "../test/apiMock";
 import {
   ADA,
   GRACE,
-  organization,
-  organizationPage,
+  company,
+  companyPage,
   renderApp,
   signIn,
 } from "../test/render";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = organization("0192f0c4-0000-7000-8000-0000000000a1", "Acme");
-const GLOBEX = organization("0192f0c4-0000-7000-8000-0000000000a2", "Globex");
+const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme");
+const GLOBEX = company("0192f0c4-0000-7000-8000-0000000000a2", "Globex");
 
 const HELP_DESK = {
   id: "0192f0c4-0000-7000-8000-0000000000c1",
@@ -39,9 +39,9 @@ const TIER1 = {
   short_id: 200000001,
   name: "Tier 1",
   description: "",
-  auto_add_organizations: false,
+  auto_add_companies: false,
   member_ids: [GRACE.id],
-  organization_ids: [GLOBEX.id],
+  company_ids: [GLOBEX.id],
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -49,8 +49,8 @@ const TIER1 = {
 const GRACE_SEEN: User = {
   ...GRACE,
   last_login_at: "2026-03-04T05:06:00Z",
-  all_organizations: false,
-  organization_ids: [ACME.id],
+  all_companies: false,
+  company_ids: [ACME.id],
   group_ids: [TIER1.id],
 };
 
@@ -65,9 +65,9 @@ beforeEach(() => {
   respond("GET", "/api/v1/groups", 200, [TIER1]);
   respond(
     "GET",
-    "/api/v1/organizations",
+    "/api/v1/companies",
     200,
-    organizationPage([ACME, GLOBEX]),
+    companyPage([ACME, GLOBEX]),
   );
   respond("GET", "/api/v1/password-policy", 200, {
     min_length: 12,
@@ -105,7 +105,7 @@ describe("Admin / Users", () => {
       "Email",
       "Role",
       "Groups",
-      "Organizations",
+      "Companies",
       "MFA",
       "Last Login",
       "Actions",
@@ -236,8 +236,8 @@ describe("Admin / Users", () => {
       email: "alan@example.com",
       role: "read_only",
       custom_role_id: null,
-      all_organizations: true,
-      organization_ids: [],
+      all_companies: true,
+      company_ids: [],
       group_ids: [],
       mfa_required: false,
       password: "a long enough password 1",
@@ -502,7 +502,7 @@ describe("Admin / Users", () => {
     ).toBeTruthy();
   });
 
-  it("gives a custom role, selected organizations and groups", async () => {
+  it("gives a custom role, selected companies and groups", async () => {
     const { user, table } = await openUsers();
     let sent: unknown;
     respondWith("PATCH", "/api/v1/users/{id}", (body) => {
@@ -517,14 +517,14 @@ describe("Admin / Users", () => {
     await screen.findByRole("heading", { name: "Edit User" });
     expect(
       screen.getByRole<HTMLInputElement>("radio", {
-        name: "Selected organizations",
+        name: "Selected companies",
       }).checked,
     ).toBe(true);
 
     await user.click(screen.getByLabelText("Role", { selector: "input" }));
     await user.click(await screen.findByRole("option", { name: "Help desk" }));
     await user.click(
-      screen.getByLabelText("Organizations", { selector: "input" }),
+      screen.getByLabelText("Companies", { selector: "input" }),
     );
     await user.click(await screen.findByRole("option", { name: "Globex" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -534,8 +534,8 @@ describe("Admin / Users", () => {
     expect(sent).toMatchObject({
       role: "custom",
       custom_role_id: HELP_DESK.id,
-      all_organizations: false,
-      organization_ids: [ACME.id, GLOBEX.id],
+      all_companies: false,
+      company_ids: [ACME.id, GLOBEX.id],
       group_ids: [TIER1.id],
     });
   });

@@ -362,7 +362,7 @@ uninstall_tests() {
   grep -Eq '^database_url = "postgres://outpost:[A-Za-z0-9]{24,}@127\.0\.0\.1:[0-9]+/outpost"$' /etc/outpost/config.toml ||
     fail "database_url was not written"
   [ "$(stat -c '%a %G' /etc/outpost/config.toml)" = "640 outpost" ] || fail "config.toml permissions changed"
-  [ "$(psql_super -d outpost -c "select count(*) from information_schema.tables where table_name = 'organizations'")" = 1 ] ||
+  [ "$(psql_super -d outpost -c "select count(*) from information_schema.tables where table_name = 'companies'")" = 1 ] ||
     fail "the database was not migrated"
   [ "$(psql_super -c "select pg_get_userbyid(datdba) from pg_database where datname = 'outpost'")" = outpost ] ||
     fail "database outpost is not owned by role outpost"
@@ -404,7 +404,7 @@ uninstall_tests() {
     OUTPOST_RELEASE_BASE="$base/v2" bash /repo/install.sh </dev/null >/dev/null
   grep -q "^database_url = \"postgres://outpost:pw-given@127.0.0.1:$PG_PORT/outpost\"$" /etc/outpost/config.toml ||
     fail "OUTPOST_DATABASE_URL was not written"
-  [ "$(psql_super -d outpost -c "select count(*) from information_schema.tables where table_name = 'organizations'")" = 1 ] ||
+  [ "$(psql_super -d outpost -c "select count(*) from information_schema.tables where table_name = 'companies'")" = 1 ] ||
     fail "the given database was not migrated"
   out="$(bash /repo/uninstall.sh --delete-data --yes </dev/null)"
   echo "$out"

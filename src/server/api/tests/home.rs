@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! An organization's home page: Quick Notes, locations and the activity
+//! A company's home page: Quick Notes, sites and the activity
 //! feed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -36,29 +36,29 @@ async fn create(app: &TestApp, s: &Session, uri: &str, body: Value) -> Value {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn home_shows_notes_locations_and_changes(pool: PgPool) {
+async fn home_shows_notes_sites_and_changes(pool: PgPool) {
     let app = TestApp::new(pool);
     app.create_named_user("root@example.com", PW, model::Role::Admin, "Ada", "Root")
         .await;
     let admin = app.login("root@example.com", PW).await;
-    let org = create(
+    let company = create(
         &app,
         &admin,
-        "/api/v1/organizations",
+        "/api/v1/companies",
         json!({ "name": "Acme",
-                "primary_location": { "name": "HQ", "address_1": "1 Main St" } }),
+                "primary_site": { "name": "HQ", "address_1": "1 Main St" } }),
     )
     .await;
-    let id = org["id"].as_str().unwrap().to_owned();
-    let base = format!("/api/v1/organizations/{id}");
+    let id = company["id"].as_str().unwrap().to_owned();
+    let base = format!("/api/v1/companies/{id}");
 
     let (status, home) = app.get_as(&format!("{base}/home"), &admin).await;
     assert_eq!(status, StatusCode::OK, "{home}");
     assert_eq!(home["quick_notes"], "");
     assert_eq!(home["can_edit_quick_notes"], true);
-    let locations = home["locations"].as_array().unwrap();
-    assert_eq!(locations.len(), 1);
-    assert_eq!(locations[0]["name"], "HQ");
+    let sites = home["sites"].as_array().unwrap();
+    assert_eq!(sites.len(), 1);
+    assert_eq!(sites[0]["name"], "HQ");
 
     // Quick Notes: Markdown, kept as written, recorded once per change.
     let notes = "## CSM\nJosie\n\n- VIP";
@@ -100,10 +100,7 @@ async fn home_shows_notes_locations_and_changes(pool: PgPool) {
         .iter()
         .map(|a| a["action"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        actions,
-        ["organization.quick_notes_update", "organization.create",]
-    );
+    assert_eq!(actions, ["company.quick_notes_update", "company.create",]);
     assert_eq!(feed[0]["actor_name"], "Ada Root");
 
     // A reader sees all of it, and cannot change the Quick Notes.

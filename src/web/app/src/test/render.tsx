@@ -18,8 +18,8 @@ export const ADA: User = {
   last_name: "Lovelace",
   role: "admin",
   custom_role_id: null,
-  all_organizations: true,
-  organization_ids: [],
+  all_companies: true,
+  company_ids: [],
   group_ids: [],
   avatar_url: null,
   last_login_at: null,
@@ -36,8 +36,8 @@ export const GRACE: User = {
   last_name: "Hopper",
   role: "read_only",
   custom_role_id: null,
-  all_organizations: true,
-  organization_ids: [],
+  all_companies: true,
+  company_ids: [],
   group_ids: [],
   avatar_url: null,
   last_login_at: null,
@@ -54,9 +54,9 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
     "remote.connect",
     "patching.manage",
     "policies.manage",
-    "organizations.create",
-    "organizations.edit",
-    "organizations.archive",
+    "companies.create",
+    "companies.edit",
+    "companies.archive",
     "users.manage",
     "groups.manage",
     "activity_logs.view",
@@ -72,9 +72,9 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
     "remote.connect",
     "patching.manage",
     "policies.manage",
-    "organizations.create",
-    "organizations.edit",
-    "organizations.archive",
+    "companies.create",
+    "companies.edit",
+    "companies.archive",
     "users.manage",
     "groups.manage",
     "activity_logs.view",
@@ -89,7 +89,7 @@ export function sessionFor(user: User, permissions?: ServerPermission[]) {
     user,
     permissions:
       permissions ?? (user.role === "custom" ? [] : ROLE_PERMISSIONS[user.role]),
-    all_organizations: user.role === "admin" || user.all_organizations,
+    all_companies: user.role === "admin" || user.all_companies,
     csrf_token: "csrf",
     expires_at: "2099-01-01T00:00:00Z",
     mfa_enrollment_required: false,
@@ -116,8 +116,8 @@ export function renderApp(path: string) {
   return { ...utils, router, queryClient };
 }
 
-/** An organization as GET /api/v1/organizations lists it. */
-export function organization(id: string, name: string, extra: Record<string, unknown> = {}) {
+/** A company as GET /api/v1/companies lists it. */
+export function company(id: string, name: string, extra: Record<string, unknown> = {}) {
   return {
     id,
     short_id: 100000000 + Number.parseInt(id.slice(-4), 16),
@@ -135,7 +135,7 @@ export function organization(id: string, name: string, extra: Record<string, unk
   };
 }
 
-/** A page of the organizations list holding `items`. */
-export function organizationPage(items: unknown[]) {
+/** A page of the companies list holding `items`. */
+export function companyPage(items: unknown[]) {
   return { items, matching: items.length, total: items.length };
 }

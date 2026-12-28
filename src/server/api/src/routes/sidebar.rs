@@ -2,30 +2,30 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The sidebar inside an organization: the instance's default layout, and an
-//! organization's own in its place.
+//! The sidebar inside a company: the instance's default layout, and a
+//! company's own in its place.
 
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use authz::{Action, Resource};
-use model::{OrganizationId, SidebarGroup, SidebarItem, SidebarLayout};
+use model::{CompanyId, SidebarGroup, SidebarItem, SidebarLayout};
 
 use crate::{
     AppState,
     error::{ApiError, ApiResult, Problem},
     extract::{Json, Path},
-    routes::organizations::{authorize_in, resolve as resolve_organization},
+    routes::companies::{authorize_in, resolve as resolve_company},
     session::{ClientIp, CurrentSession},
 };
 
-/// A page of an organization the sidebar can list. Home is always first.
+/// A page of a company the sidebar can list. Home is always first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarPage {
     Devices,
-    Locations,
+    Sites,
     Alerts,
     Scripts,
     /// Patching / Support.
@@ -37,7 +37,7 @@ impl From<SidebarItem> for SidebarPage {
     fn from(i: SidebarItem) -> Self {
         match i {
             SidebarItem::Devices => Self::Devices,
-            SidebarItem::Locations => Self::Locations,
+            SidebarItem::Sites => Self::Sites,
             SidebarItem::Alerts => Self::Alerts,
             SidebarItem::Scripts => Self::Scripts,
             SidebarItem::Patching => Self::Patching,
@@ -50,7 +50,7 @@ impl From<SidebarPage> for SidebarItem {
     fn from(p: SidebarPage) -> Self {
         match p {
             SidebarPage::Devices => Self::Devices,
-            SidebarPage::Locations => Self::Locations,
+            SidebarPage::Sites => Self::Sites,
             SidebarPage::Alerts => Self::Alerts,
             SidebarPage::Scripts => Self::Scripts,
             SidebarPage::Patching => Self::Patching,
@@ -105,20 +105,20 @@ impl TryFrom<SidebarLayoutView> for SidebarLayout {
     }
 }
 
-/// The sidebar an organization shows.
+/// The sidebar a company shows.
 #[derive(Debug, Serialize, ToSchema)]
-pub struct OrganizationSidebar {
+pub struct CompanySidebar {
     pub groups: Vec<SidebarHeader>,
     /// It has a layout of its own; otherwise it shows the default.
     pub customized: bool,
 }
 
-/// The layout every organization without one of its own shows.
+/// The layout every company without one of its own shows.
 #[utoipa::path(
     get,
-    path = "/settings/organization-sidebar",
+    path = "/settings/company-sidebar",
     tag = "settings",
-    operation_id = "getDefaultOrganizationSidebar",
+    operation_id = "getDefaultCompanySidebar",
     security(("session" = [])),
     responses(
         (status = OK, description = "The default layout", body = SidebarLayoutView),
@@ -132,18 +132,16 @@ pub async fn default_layout(
 ) -> ApiResult<axum::Json<SidebarLayoutView>> {
     current.authorize(Action::SettingsRead, Resource::Instance)?;
     Ok(axum::Json(
-        db::settings::organization_sidebar(&state.pool)
-            .await?
-            .into(),
+        db::settings::company_sidebar(&state.pool).await?.into(),
     ))
 }
 
-/// Change the layout every organization without one of its own shows.
+/// Change the layout every company without one of its own shows.
 #[utoipa::path(
     put,
-    path = "/settings/organization-sidebar",
+    path = "/settings/company-sidebar",
     tag = "settings",
-    operation_id = "updateDefaultOrganizationSidebar",
+    operation_id = "updateDefaultCompanySidebar",
     request_body = SidebarLayoutView,
     security(("session" = [], "csrf" = [])),
     responses(
@@ -163,20 +161,20 @@ pub async fn update_default_layout(
     current.authorize(Action::SettingsUpdate, Resource::Instance)?;
     let after = SidebarLayout::try_from(body)?;
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let before = db::settings::organization_sidebar_for_update(&mut *tx).await?;
+    let before = db::settings::company_sidebar_for_update(&mut *tx).await?;
     if before != after {
-        db::settings::set_organization_sidebar(&mut *tx, &after).await?;
+        db::settings::set_company_sidebar(&mut *tx, &after).await?;
         db::audit::record(
             &mut *tx,
             &db::audit::Entry {
                 actor_id: Some(current.user().id),
-                organization_id: None,
+                company_id: None,
                 action: "settings.update",
                 resource_type: "settings",
                 resource_id: None,
                 ip,
                 detail: serde_json::json!({
-                    "key": "organization_sidebar", "from": before, "to": after,
+                    "key": "company_sidebar", "from": before, "to": after,
                 }),
             },
         )
@@ -186,87 +184,87 @@ pub async fn update_default_layout(
     Ok(axum::Json(after.into()))
 }
 
-async fn shown(conn: &mut db::PgConnection, org: OrganizationId) -> ApiResult<OrganizationSidebar> {
-    let own = db::organizations::sidebar(&mut *conn, org).await?;
+async fn shown(conn: &mut db::PgConnection, company: CompanyId) -> ApiResult<CompanySidebar> {
+    let own = db::companies::sidebar(&mut *conn, company).await?;
     let customized = own.is_some();
     let layout = match own {
         Some(l) => l,
-        None => db::settings::organization_sidebar(&mut *conn).await?,
+        None => db::settings::company_sidebar(&mut *conn).await?,
     };
-    Ok(OrganizationSidebar {
+    Ok(CompanySidebar {
         groups: SidebarLayoutView::from(layout).groups,
         customized,
     })
 }
 
-/// The sidebar an organization shows: its own layout, or the default.
+/// The sidebar a company shows: its own layout, or the default.
 #[utoipa::path(
     get,
-    path = "/organizations/{id}/sidebar",
-    tag = "organizations",
-    operation_id = "getOrganizationSidebar",
-    params(("id" = String, Path, description = "Organization id or short id")),
+    path = "/companies/{id}/sidebar",
+    tag = "companies",
+    operation_id = "getCompanySidebar",
+    params(("id" = String, Path, description = "Company id or short id")),
     security(("session" = [])),
     responses(
-        (status = OK, description = "The sidebar", body = OrganizationSidebar),
-        (status = NOT_FOUND, description = "No such organization",
+        (status = OK, description = "The sidebar", body = CompanySidebar),
+        (status = NOT_FOUND, description = "No such company",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
-pub async fn organization_layout(
+pub async fn company_layout(
     State(state): State<AppState>,
     current: CurrentSession,
     Path(id): Path<String>,
-) -> ApiResult<axum::Json<OrganizationSidebar>> {
+) -> ApiResult<axum::Json<CompanySidebar>> {
     let mut conn = state.pool.acquire().await.map_err(ApiError::internal)?;
-    let org = resolve_organization(&mut conn, &id).await?;
-    authorize_in(&current, Action::OrganizationRead, org)?;
-    Ok(axum::Json(shown(&mut conn, org).await?))
+    let company = resolve_company(&mut conn, &id).await?;
+    authorize_in(&current, Action::CompanyRead, company)?;
+    Ok(axum::Json(shown(&mut conn, company).await?))
 }
 
-/// Who manages an organization's sidebar: those who manage settings, among
-/// the organizations they may access.
+/// Who manages a company's sidebar: those who manage settings, among
+/// the companies they may access.
 async fn manageable(
     conn: &mut db::PgConnection,
     current: &CurrentSession,
     id: &str,
-) -> ApiResult<OrganizationId> {
-    let org = resolve_organization(&mut *conn, id).await?;
-    authorize_in(current, Action::OrganizationRead, org)?;
+) -> ApiResult<CompanyId> {
+    let company = resolve_company(&mut *conn, id).await?;
+    authorize_in(current, Action::CompanyRead, company)?;
     current.authorize(Action::SettingsUpdate, Resource::Instance)?;
-    Ok(org)
+    Ok(company)
 }
 
 fn audit<'a>(
     current: &CurrentSession,
     ip: Option<std::net::IpAddr>,
     action: &'a str,
-    org: OrganizationId,
+    company: CompanyId,
     detail: serde_json::Value,
 ) -> db::audit::Entry<'a> {
     db::audit::Entry {
         actor_id: Some(current.user().id),
-        organization_id: Some(org),
+        company_id: Some(company),
         action,
-        resource_type: "organization",
-        resource_id: Some(org.as_uuid()),
+        resource_type: "company",
+        resource_id: Some(company.as_uuid()),
         ip,
         detail,
     }
 }
 
-/// Give an organization a sidebar layout of its own, in place of the default.
+/// Give a company a sidebar layout of its own, in place of the default.
 #[utoipa::path(
     put,
-    path = "/organizations/{id}/sidebar",
-    tag = "organizations",
-    operation_id = "updateOrganizationSidebar",
-    params(("id" = String, Path, description = "Organization id or short id")),
+    path = "/companies/{id}/sidebar",
+    tag = "companies",
+    operation_id = "updateCompanySidebar",
+    params(("id" = String, Path, description = "Company id or short id")),
     request_body = SidebarLayoutView,
     security(("session" = [], "csrf" = [])),
     responses(
-        (status = OK, description = "The sidebar as saved", body = OrganizationSidebar),
-        (status = NOT_FOUND, description = "No such organization",
+        (status = OK, description = "The sidebar as saved", body = CompanySidebar),
+        (status = NOT_FOUND, description = "No such company",
             body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "Cannot manage settings",
             body = Problem, content_type = "application/problem+json"),
@@ -274,69 +272,69 @@ fn audit<'a>(
             body = Problem, content_type = "application/problem+json"),
     )
 )]
-pub async fn update_organization_layout(
+pub async fn update_company_layout(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     current: CurrentSession,
     Path(id): Path<String>,
     Json(body): Json<SidebarLayoutView>,
-) -> ApiResult<axum::Json<OrganizationSidebar>> {
+) -> ApiResult<axum::Json<CompanySidebar>> {
     let after = SidebarLayout::try_from(body)?;
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let org = manageable(&mut tx, &current, &id).await?;
-    let before = db::organizations::sidebar_for_update(&mut *tx, org).await?;
+    let company = manageable(&mut tx, &current, &id).await?;
+    let before = db::companies::sidebar_for_update(&mut *tx, company).await?;
     if before.as_ref() != Some(&after) {
-        db::organizations::set_sidebar(&mut *tx, org, Some(&after)).await?;
+        db::companies::set_sidebar(&mut *tx, company, Some(&after)).await?;
         db::audit::record(
             &mut *tx,
             &audit(
                 &current,
                 ip,
-                "organization.sidebar_update",
-                org,
+                "company.sidebar_update",
+                company,
                 serde_json::json!({ "from": before, "to": after }),
             ),
         )
         .await?;
     }
-    let view = shown(&mut tx, org).await?;
+    let view = shown(&mut tx, company).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(axum::Json(view))
 }
 
-/// Put an organization back on the default sidebar.
+/// Put a company back on the default sidebar.
 #[utoipa::path(
     delete,
-    path = "/organizations/{id}/sidebar",
-    tag = "organizations",
-    operation_id = "resetOrganizationSidebar",
-    params(("id" = String, Path, description = "Organization id or short id")),
+    path = "/companies/{id}/sidebar",
+    tag = "companies",
+    operation_id = "resetCompanySidebar",
+    params(("id" = String, Path, description = "Company id or short id")),
     security(("session" = [], "csrf" = [])),
     responses(
         (status = NO_CONTENT, description = "It shows the default"),
-        (status = NOT_FOUND, description = "No such organization",
+        (status = NOT_FOUND, description = "No such company",
             body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "Cannot manage settings",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
-pub async fn reset_organization_layout(
+pub async fn reset_company_layout(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     current: CurrentSession,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let org = manageable(&mut tx, &current, &id).await?;
-    if let Some(before) = db::organizations::sidebar_for_update(&mut *tx, org).await? {
-        db::organizations::set_sidebar(&mut *tx, org, None).await?;
+    let company = manageable(&mut tx, &current, &id).await?;
+    if let Some(before) = db::companies::sidebar_for_update(&mut *tx, company).await? {
+        db::companies::set_sidebar(&mut *tx, company, None).await?;
         db::audit::record(
             &mut *tx,
             &audit(
                 &current,
                 ip,
-                "organization.sidebar_reset",
-                org,
+                "company.sidebar_reset",
+                company,
                 serde_json::json!({ "from": before }),
             ),
         )

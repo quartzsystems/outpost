@@ -4,19 +4,19 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { groupsQueryOptions } from "./groupsQueries";
-import { organizationsQueryOptions } from "./organizationsQuery";
+import { companiesQueryOptions } from "./companiesQuery";
 import { usersQueryOptions } from "./users";
 
-/** Groups with the users and organizations they refer to. */
+/** Groups with the users and companies they refer to. */
 export function useGroupData() {
   return useQueries({
-    queries: [groupsQueryOptions, usersQueryOptions, organizationsQueryOptions],
-    combine: ([groups, users, organizations]) => ({
-      isPending: groups.isPending || users.isPending || organizations.isPending,
-      error: groups.error ?? users.error ?? organizations.error,
+    queries: [groupsQueryOptions, usersQueryOptions, companiesQueryOptions],
+    combine: ([groups, users, companies]) => ({
+      isPending: groups.isPending || users.isPending || companies.isPending,
+      error: groups.error ?? users.error ?? companies.error,
       data:
-        groups.data !== undefined && users.data !== undefined && organizations.data !== undefined
-          ? { groups: groups.data, users: users.data, organizations: organizations.data }
+        groups.data !== undefined && users.data !== undefined && companies.data !== undefined
+          ? { groups: groups.data, users: users.data, companies: companies.data }
           : undefined,
     }),
   });

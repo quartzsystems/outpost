@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select o.id, o.short_id, o.name, l.updated_at as \"logo_updated_at?\"\n           from company_favorites f\n           join companies o on o.id = f.company_id\n           left join company_logos l on l.company_id = o.id\n           where f.user_id = $1 and o.archived_at is null\n             and ($2::uuid[] is null or o.id = any($2))\n           order by lower(o.name), o.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "logo_updated_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "company_logos",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6cd04580485f29575227a9817b112aea2ed936a7be92738a103d85c4894ae3a6"
+}

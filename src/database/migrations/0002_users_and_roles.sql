@@ -21,7 +21,7 @@ create trigger roles_set_updated_at before update on roles
     for each row execute function set_updated_at();
 
 -- Instance-wide user accounts. Users are not tenant-owned: they work in every
--- organization (all_organizations) or in the ones given to them directly and
+-- company (all_companies) or in the ones given to them directly and
 -- to their groups. Administrators always work in all.
 --
 -- A user's full name is first and last name joined by a space, never stored.
@@ -45,7 +45,7 @@ create table users (
     role                     text not null
         check (role in ('admin', 'manager', 'technician', 'read_only', 'custom')),
     custom_role_id           uuid null references roles (id),
-    all_organizations        boolean not null default true,
+    all_companies        boolean not null default true,
     -- An administrator requires two-factor authentication of this user,
     -- whatever the instance setting says. Whether it is on is in user_totp.
     mfa_required             boolean not null default false,

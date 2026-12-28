@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The organization sidebar: the instance's default layout, an organization's
+//! The company sidebar: the instance's default layout, a company's
 //! own in its place, and who may change them.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -17,7 +17,7 @@ use sqlx::PgPool;
 const PW: &str = "correct horse battery staple";
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
+async fn a_default_layout_that_companies_may_replace(pool: PgPool) {
     let app = TestApp::new(pool);
     app.create_named_user("ann@example.com", PW, model::Role::Admin, "Ann", "Admin")
         .await;
@@ -25,23 +25,23 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
         .await;
     let ann = app.login("ann@example.com", PW).await;
     let ed = app.login("ed@example.com", PW).await;
-    let mut orgs = Vec::new();
+    let mut companies = Vec::new();
     for name in ["Acme", "Globex"] {
         let res = app
             .send(
                 Method::POST,
-                "/api/v1/organizations",
+                "/api/v1/companies",
                 Some(json!({ "name": name })),
                 &ann,
             )
             .await;
         assert_eq!(res.status, StatusCode::CREATED);
-        orgs.push(res.json()["short_id"].as_i64().unwrap());
+        companies.push(res.json()["short_id"].as_i64().unwrap());
     }
-    let (acme, globex) = (orgs[0], orgs[1]);
-    let sidebar = |org: i64| format!("/api/v1/organizations/{org}/sidebar");
+    let (acme, globex) = (companies[0], companies[1]);
+    let sidebar = |company: i64| format!("/api/v1/companies/{company}/sidebar");
 
-    // At first every organization shows the built-in default.
+    // At first every company shows the built-in default.
     let (status, shown) = app.get_as(&sidebar(acme), &ed).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(shown["customized"], false);
@@ -49,12 +49,7 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
     assert_eq!(
         shown["groups"][0]["items"],
         json!([
-            "devices",
-            "locations",
-            "alerts",
-            "scripts",
-            "patching",
-            "policies"
+            "devices", "sites", "alerts", "scripts", "patching", "policies"
         ])
     );
 
@@ -66,7 +61,7 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
     let res = app
         .send(
             Method::PUT,
-            "/api/v1/settings/organization-sidebar",
+            "/api/v1/settings/company-sidebar",
             Some(layout.clone()),
             &ed,
         )
@@ -75,7 +70,7 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
     let res = app
         .send(
             Method::PUT,
-            "/api/v1/settings/organization-sidebar",
+            "/api/v1/settings/company-sidebar",
             Some(layout),
             &ann,
         )
@@ -96,7 +91,7 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
         let res = app
             .send(
                 Method::PUT,
-                "/api/v1/settings/organization-sidebar",
+                "/api/v1/settings/company-sidebar",
                 Some(bad),
                 &ann,
             )
@@ -130,8 +125,8 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
 
     let audited: Vec<(String, Value)> = sqlx::query_as(
         "select action, detail from audit_log
-         where action in ('settings.update', 'organization.sidebar_update',
-                          'organization.sidebar_reset')
+         where action in ('settings.update', 'company.sidebar_update',
+                          'company.sidebar_reset')
          order by at, id",
     )
     .fetch_all(&app.pool)
@@ -142,10 +137,10 @@ async fn a_default_layout_that_organizations_may_replace(pool: PgPool) {
         actions,
         [
             "settings.update",
-            "organization.sidebar_update",
-            "organization.sidebar_reset"
+            "company.sidebar_update",
+            "company.sidebar_reset"
         ]
     );
-    assert_eq!(audited[0].1["key"], "organization_sidebar");
+    assert_eq!(audited[0].1["key"], "company_sidebar");
     assert_eq!(audited[1].1["from"], Value::Null);
 }

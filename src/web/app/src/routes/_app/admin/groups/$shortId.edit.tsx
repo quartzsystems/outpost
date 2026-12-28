@@ -46,7 +46,7 @@ function EditGroupPage() {
         <GroupForm
           group={group}
           users={data.data.users}
-          organizations={data.data.organizations}
+          companies={data.data.companies}
           onDone={done}
         />
       )}

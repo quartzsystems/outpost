@@ -103,7 +103,7 @@ async fn issue(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(sent_by.map_or(user.id, |u| u.id)),
-            organization_id: None,
+            company_id: None,
             action: if sent_by.is_some() {
                 "user.password_reset_sent"
             } else {
@@ -271,7 +271,7 @@ pub async fn complete(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(user),
-            organization_id: None,
+            company_id: None,
             action: "user.password_reset_completed",
             resource_type: "user",
             resource_id: Some(user.as_uuid()),

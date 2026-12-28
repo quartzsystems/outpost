@@ -7,7 +7,7 @@
 use std::net::IpAddr;
 
 use model::{
-    Access, DEFAULT_IDLE_TIMEOUT_MINUTES, OffsetDateTime, OrganizationId, PermissionSet, SessionId,
+    Access, CompanyId, DEFAULT_IDLE_TIMEOUT_MINUTES, OffsetDateTime, PermissionSet, SessionId,
     User, UserId,
 };
 use sqlx::PgExecutor;
@@ -79,11 +79,11 @@ pub async fn find_active<'e>(
     let row = sqlx::query!(
         r#"select s.id as session_id, s.csrf_token, s.expires_at, s.last_seen_at,
                   u.id, u.short_id, u.email, u.first_name, u.last_name, u.role, u.custom_role_id,
-                  u.all_organizations, u.created_at, u.updated_at, u.archived_at,
+                  u.all_companies, u.created_at, u.updated_at, u.archived_at,
                   (select a.updated_at from user_avatars a
                    where a.user_id = u.id) as "avatar_updated_at?", u.last_login_at,
-                  array(select uo.organization_id from user_organizations uo
-                        where uo.user_id = u.id order by uo.organization_id) as "organization_ids!",
+                  array(select uo.company_id from user_companies uo
+                        where uo.user_id = u.id order by uo.company_id) as "company_ids!",
                   array(select gm.group_id from group_members gm
                         where gm.user_id = u.id order by gm.group_id) as "group_ids!",
                   exists(select 1 from user_totp t
@@ -94,9 +94,9 @@ pub async fn find_active<'e>(
                                 where st.key = 'security'), false)) as "require_mfa!",
                   (select r.permissions from roles r
                    where r.id = u.custom_role_id) as "custom_permissions?",
-                  array(select go.organization_id
-                        from group_members gm join group_organizations go on go.group_id = gm.group_id
-                        where gm.user_id = u.id) as "group_organization_ids!"
+                  array(select go.company_id
+                        from group_members gm join group_companies go on go.group_id = gm.group_id
+                        where gm.user_id = u.id) as "group_company_ids!"
            -- Scalar subqueries rather than left joins: their nullability does
            -- not depend on the query plan, so `.sqlx/` is the same whether it
            -- is prepared against an empty database (CI) or a populated one.
@@ -113,11 +113,11 @@ pub async fn find_active<'e>(
     let Some(r) = row else { return Ok(None) };
     let custom = PermissionSet::parse(r.custom_permissions.as_deref().unwrap_or_default())
         .map_err(|e| Error::Corrupt(e.to_string()))?;
-    let group_organizations: Vec<OrganizationId> = r
-        .group_organization_ids
+    let group_companies: Vec<CompanyId> = r
+        .group_company_ids
         .iter()
         .copied()
-        .map(OrganizationId::from_uuid)
+        .map(CompanyId::from_uuid)
         .collect();
     let (id, csrf_token, expires_at, last_seen_at) = (
         r.session_id,
@@ -128,7 +128,7 @@ pub async fn find_active<'e>(
     let require_mfa = r.require_mfa;
     let password_change_required = r.password_change_required;
     let user = user_row!(r)?;
-    let access = Access::for_user(&user, custom, group_organizations);
+    let access = Access::for_user(&user, custom, group_companies);
     Ok(Some(ActiveSession {
         id: SessionId::from_uuid(id),
         csrf_token,

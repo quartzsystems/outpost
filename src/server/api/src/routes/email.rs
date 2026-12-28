@@ -198,7 +198,7 @@ pub async fn update_settings(
             &mut *tx,
             &db::audit::Entry {
                 actor_id: Some(current.user().id),
-                organization_id: None,
+                company_id: None,
                 action: "settings.update",
                 resource_type: "settings",
                 resource_id: None,
@@ -269,7 +269,7 @@ pub async fn send_test(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(current.user().id),
-            organization_id: None,
+            company_id: None,
             action: "settings.email_test",
             resource_type: "settings",
             resource_id: None,

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select sidebar from companies where id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sidebar",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "sidebar"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c0c02611bc29f9e722ea7852d2bc6fec6f6a7e31fcc54a286ab0e1f28227fcbe"
+}

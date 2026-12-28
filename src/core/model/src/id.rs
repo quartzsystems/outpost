@@ -64,8 +64,8 @@ id_type!(
     UserId
 );
 id_type!(
-    /// Identifies a client organization (a tenant).
-    OrganizationId
+    /// Identifies a client company (a tenant).
+    CompanyId
 );
 id_type!(
     /// Identifies a browser session.
@@ -82,8 +82,8 @@ mod tests {
 
     #[test]
     fn ids_are_v7_and_time_ordered() {
-        let a = OrganizationId::new();
-        let b = OrganizationId::new();
+        let a = CompanyId::new();
+        let b = CompanyId::new();
         assert_eq!(a.as_uuid().get_version_num(), 7);
         assert!(a < b);
     }
@@ -106,14 +106,14 @@ id_type!(
     GroupId
 );
 id_type!(
-    /// Identifies an organization type, such as Client or Vendor.
-    OrganizationTypeId
+    /// Identifies a company type, such as Client or Vendor.
+    CompanyTypeId
 );
 id_type!(
-    /// Identifies an organization status, such as Active.
-    OrganizationStatusId
+    /// Identifies a company status, such as Active.
+    CompanyStatusId
 );
 id_type!(
-    /// Identifies one of an organization's locations.
-    LocationId
+    /// Identifies one of a company's sites.
+    SiteId
 );

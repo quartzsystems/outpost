@@ -16,7 +16,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Everything everyone did, newest first: in the organizations you may
+         * Everything everyone did, newest first: in the companies you may
          *     access, and outside any.
          */
         get: operations["activityLog"];
@@ -225,6 +225,314 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the companies you can access, a page at a time. */
+        get: operations["listCompanies"];
+        put?: never;
+        /** Create a company, with its primary site if given. */
+        post: operations["createCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/shortcuts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your recently opened companies, newest first, and your favorites, by
+         *     name.
+         */
+        get: operations["companyShortcuts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one company, by id or short id. Counts as opening it: it goes to
+         *     the top of your recents.
+         */
+        get: operations["getCompany"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a company. */
+        patch: operations["updateCompany"];
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A company's latest changes, newest first. */
+        get: operations["companyActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a company. Archived companies are kept, hidden from lists
+         *     by default, and read-only.
+         */
+        post: operations["archiveCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a company to your favorites. */
+        put: operations["favoriteCompany"];
+        post?: never;
+        /** Take a company out of your favorites. */
+        delete: operations["unfavoriteCompany"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A company's home page: Quick Notes and sites. */
+        get: operations["getCompanyHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A company's logo. The URL comes from `logo_url` and changes with the
+         *     logo, so the response may be cached for good.
+         */
+        get: operations["getCompanyLogo"];
+        /**
+         * Set or replace a company's logo. The body is the image itself: PNG,
+         *     JPEG or WebP, at most 512 KiB. The format is read from the file.
+         */
+        put: operations["setCompanyLogo"];
+        post?: never;
+        /** Remove a company's logo. Succeeds whether or not it had one. */
+        delete: operations["removeCompanyLogo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/quick-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a company's Quick Notes. */
+        put: operations["setQuickNotes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{id}/sidebar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sidebar a company shows: its own layout, or the default. */
+        get: operations["getCompanySidebar"];
+        /** Give a company a sidebar layout of its own, in place of the default. */
+        put: operations["updateCompanySidebar"];
+        post?: never;
+        /** Put a company back on the default sidebar. */
+        delete: operations["resetCompanySidebar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/company-statuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every company status still offered, by name, with how many
+         *     companies have it.
+         */
+        get: operations["listCompanyStatuss"];
+        put?: never;
+        /** Add a company status. */
+        post: operations["createCompanyStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/company-statuses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a company status. Companies that have it show the new name. */
+        patch: operations["renameCompanyStatus"];
+        trace?: never;
+    };
+    "/api/v1/company-statuses/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a company status. It is no longer offered for new choices;
+         *     companies that have it keep it.
+         */
+        post: operations["archiveCompanyStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/company-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every company type still offered, by name, with how many
+         *     companies have it.
+         */
+        get: operations["listCompanyTypes"];
+        put?: never;
+        /** Add a company type. */
+        post: operations["createCompanyType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/company-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a company type. Companies that have it show the new name. */
+        patch: operations["renameCompanyType"];
+        trace?: never;
+    };
+    "/api/v1/company-types/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a company type. It is no longer offered for new choices;
+         *     companies that have it keep it.
+         */
+        post: operations["archiveCompanyType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/groups": {
         parameters: {
             query?: never;
@@ -254,10 +562,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace a group's fields, members and organizations. */
+        /** Replace a group's fields, members and companies. */
         put: operations["updateGroup"];
         post?: never;
-        /** Delete a group. Its members lose the organizations it gave them. */
+        /** Delete a group. Its members lose the companies it gave them. */
         delete: operations["deleteGroup"];
         options?: never;
         head?: never;
@@ -480,314 +788,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organization-statuses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Every organization status still offered, by name, with how many
-         *     organizations have it.
-         */
-        get: operations["listOrganizationStatuss"];
-        put?: never;
-        /** Add an organization status. */
-        post: operations["createOrganizationStatus"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organization-statuses/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Rename an organization status. Organizations that have it show the new name. */
-        patch: operations["renameOrganizationStatus"];
-        trace?: never;
-    };
-    "/api/v1/organization-statuses/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Archive an organization status. It is no longer offered for new choices;
-         *     organizations that have it keep it.
-         */
-        post: operations["archiveOrganizationStatus"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organization-types": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Every organization type still offered, by name, with how many
-         *     organizations have it.
-         */
-        get: operations["listOrganizationTypes"];
-        put?: never;
-        /** Add an organization type. */
-        post: operations["createOrganizationType"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organization-types/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Rename an organization type. Organizations that have it show the new name. */
-        patch: operations["renameOrganizationType"];
-        trace?: never;
-    };
-    "/api/v1/organization-types/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Archive an organization type. It is no longer offered for new choices;
-         *     organizations that have it keep it.
-         */
-        post: operations["archiveOrganizationType"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the organizations you can access, a page at a time. */
-        get: operations["listOrganizations"];
-        put?: never;
-        /** Create an organization, with its primary location if given. */
-        post: operations["createOrganization"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/shortcuts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Your recently opened organizations, newest first, and your favorites, by
-         *     name.
-         */
-        get: operations["organizationShortcuts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get one organization, by id or short id. Counts as opening it: it goes to
-         *     the top of your recents.
-         */
-        get: operations["getOrganization"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update an organization. */
-        patch: operations["updateOrganization"];
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** An organization's latest changes, newest first. */
-        get: operations["organizationActivity"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Archive an organization. Archived organizations are kept, hidden from lists
-         *     by default, and read-only.
-         */
-        post: operations["archiveOrganization"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/favorite": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Add an organization to your favorites. */
-        put: operations["favoriteOrganization"];
-        post?: never;
-        /** Take an organization out of your favorites. */
-        delete: operations["unfavoriteOrganization"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/home": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** An organization's home page: Quick Notes and locations. */
-        get: operations["getOrganizationHome"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/logo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * An organization's logo. The URL comes from `logo_url` and changes with the
-         *     logo, so the response may be cached for good.
-         */
-        get: operations["getOrganizationLogo"];
-        /**
-         * Set or replace an organization's logo. The body is the image itself: PNG,
-         *     JPEG or WebP, at most 512 KiB. The format is read from the file.
-         */
-        put: operations["setOrganizationLogo"];
-        post?: never;
-        /** Remove an organization's logo. Succeeds whether or not it had one. */
-        delete: operations["removeOrganizationLogo"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/quick-notes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replace an organization's Quick Notes. */
-        put: operations["setQuickNotes"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/organizations/{id}/sidebar": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The sidebar an organization shows: its own layout, or the default. */
-        get: operations["getOrganizationSidebar"];
-        /** Give an organization a sidebar layout of its own, in place of the default. */
-        put: operations["updateOrganizationSidebar"];
-        post?: never;
-        /** Put an organization back on the default sidebar. */
-        delete: operations["resetOrganizationSidebar"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/password-policy": {
         parameters: {
             query?: never;
@@ -937,6 +937,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/company-sidebar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The layout every company without one of its own shows. */
+        get: operations["getDefaultCompanySidebar"];
+        /** Change the layout every company without one of its own shows. */
+        put: operations["updateDefaultCompanySidebar"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/email": {
         parameters: {
             query?: never;
@@ -966,24 +984,6 @@ export interface paths {
         put?: never;
         /** Send a test message with the saved settings, to check them. */
         post: operations["sendTestEmail"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/settings/organization-sidebar": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The layout every organization without one of its own shows. */
-        get: operations["getDefaultOrganizationSidebar"];
-        /** Change the layout every organization without one of its own shows. */
-        put: operations["updateDefaultOrganizationSidebar"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1049,7 +1049,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a user's e-mail address, name, role, organizations, groups, or
+         * Change a user's e-mail address, name, role, companies, groups, or
          *     whether they must use a second factor.
          */
         patch: operations["updateUser"];
@@ -1145,7 +1145,7 @@ export interface components {
     schemas: {
         /** @description Who changed something, and what. */
         ActivityEntry: {
-            /** @description The audit action, such as `organization.update`. */
+            /** @description The audit action, such as `company.update`. */
             action: string;
             actor_avatar_url: string | null;
             /** @description The actor's name, or their email without one; null if they are gone. */
@@ -1203,6 +1203,67 @@ export interface components {
              */
             new_password: string;
         };
+        /** @description A company with its primary site. */
+        CompanyDetail: components["schemas"]["CompanyView"] & {
+            primary_site: components["schemas"]["SiteBody"] | null;
+        };
+        /** @description A company's home page. */
+        CompanyHome: {
+            /** @description Whether you may change the Quick Notes. */
+            can_edit_quick_notes: boolean;
+            /** @description What everyone working for it should know first, in Markdown. */
+            quick_notes: string;
+            /** @description The primary site first, then by name. */
+            sites: components["schemas"]["HomeSite"][];
+        };
+        /** @description One page of companies. */
+        CompanyPage: {
+            items: components["schemas"]["CompanyView"][];
+            /**
+             * Format: int64
+             * @description How many companies match the search.
+             */
+            matching: number;
+            /**
+             * Format: int64
+             * @description How many companies you can access, without the search.
+             */
+            total: number;
+        };
+        /** @description The sidebar a company shows. */
+        CompanySidebar: {
+            /** @description It has a layout of its own; otherwise it shows the default. */
+            customized: boolean;
+            groups: components["schemas"]["SidebarHeader"][];
+        };
+        /** @description A client company, as the signed-in user sees it. */
+        CompanyView: {
+            /**
+             * Format: date-time
+             * @description Set when the company is archived.
+             */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** @description Whether it is one of your favorites. */
+            favorite: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description Where to fetch the logo; changes with the logo. Absent without one. */
+            logo_url: string | null;
+            name: string;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/companies/123456789`.
+             */
+            short_id: number;
+            short_name?: string | null;
+            status: components["schemas"]["LabelView"] | null;
+            type: components["schemas"]["LabelView"] | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /** @description A link's token and the new password. */
         CompletePasswordReset: {
             password: string;
@@ -1218,10 +1279,10 @@ export interface components {
          * @enum {string}
          */
         CornerRadius: "none" | "xs" | "sm" | "md" | "lg";
-        CreateOrganization: {
+        CreateCompany: {
             description?: string;
             name: string;
-            primary_location?: components["schemas"]["LocationBody"] | null;
+            primary_site?: components["schemas"]["SiteBody"] | null;
             short_name?: string | null;
             /** Format: uuid */
             status_id?: string | null;
@@ -1230,10 +1291,12 @@ export interface components {
         };
         CreateUser: {
             /**
-             * @description Work in every organization (default true). Only someone who does can
+             * @description Work in every company (default true). Only someone who does can
              *     give it.
              */
-            all_organizations?: boolean;
+            all_companies?: boolean;
+            /** @description Companies given directly; only ones you can access yourself. */
+            company_ids?: string[];
             /**
              * Format: uuid
              * @description Required when `role` is `custom`, absent otherwise.
@@ -1251,8 +1314,6 @@ export interface components {
              *     at their first sign-in.
              */
             mfa_required?: boolean;
-            /** @description Organizations given directly; only ones you can access yourself. */
-            organization_ids?: string[];
             /**
              * @description The first password, as the password policy (`GET /password-policy`)
              *     requires. It is temporary: the user must choose their own when they
@@ -1309,22 +1370,24 @@ export interface components {
         EnrollRequest: {
             password: string;
         };
-        /** @description A group's fields; members and organizations replace the old ones. */
+        /** @description A group's fields; members and companies replace the old ones. */
         GroupBody: {
-            /** @description Only someone with access to every organization can turn it on. */
-            auto_add_organizations?: boolean;
+            /** @description Only someone with access to every company can turn it on. */
+            auto_add_companies?: boolean;
+            /** @description Only companies you can access yourself can be added. */
+            company_ids?: string[];
             /** @description At most 500 characters. */
             description?: string;
             member_ids?: string[];
             /** @description 1 to 100 characters, unique ignoring case. */
             name: string;
-            /** @description Only organizations you can access yourself can be added. */
-            organization_ids?: string[];
         };
         /** @description A group of users. */
         GroupView: {
-            /** @description New organizations are added to the group as they are created. */
-            auto_add_organizations: boolean;
+            /** @description New companies are added to the group as they are created. */
+            auto_add_companies: boolean;
+            /** @description Companies the members can access through the group. */
+            company_ids: string[];
             /** Format: date-time */
             created_at: string;
             /** @description May be empty. */
@@ -1334,8 +1397,6 @@ export interface components {
             /** @description Active members. */
             member_ids: string[];
             name: string;
-            /** @description Organizations the members can access through the group. */
-            organization_ids: string[];
             /**
              * Format: int64
              * @description A random nine-digit number for short web addresses.
@@ -1352,44 +1413,40 @@ export interface components {
             /** @description Always `ok` when the process is serving requests. */
             status: string;
         };
-        /** @description A location, for the home page's list. */
-        HomeLocation: {
+        /** @description A site, for the home page's list. */
+        HomeSite: {
             /** Format: uuid */
             id: string;
             name: string;
         };
-        /** @description The name of a new organization type or status, or a new name for one. */
+        /** @description The name of a new company type or status, or a new name for one. */
         LabelName: {
             name: string;
         };
         /**
-         * @description An organization type or status still offered, with how many organizations
+         * @description A company type or status still offered, with how many companies
          *     (not archived) have it.
          */
         LabelSummary: {
+            /** Format: int64 */
+            company_count: number;
             /** Format: uuid */
             id: string;
             name: string;
-            /** Format: int64 */
-            organization_count: number;
         };
-        /** @description An organization type or status. */
+        /** @description A company type or status. */
         LabelView: {
             /** Format: uuid */
             id: string;
             name: string;
         };
-        /** @description A location's name and postal address. Blank optional fields are empty. */
-        LocationBody: {
-            address_1: string;
-            address_2?: string;
-            city?: string;
-            /** @description ISO 3166-1 alpha-2 code, such as `US`. */
-            country?: string | null;
+        /** @description A company an entry happened in. */
+        LogCompany: {
+            /** Format: uuid */
+            id: string;
             name: string;
-            postal_code?: string;
-            /** @description State, province or region. */
-            region?: string;
+            /** Format: int64 */
+            short_id: number;
         };
         /** @description One thing someone did. */
         LogEntryView: {
@@ -1405,13 +1462,13 @@ export interface components {
             actor_name: string | null;
             /** Format: date-time */
             at: string;
+            company: components["schemas"]["LogCompany"] | null;
             /** @description More about it, as recorded. */
             detail: Record<string, never>;
             /** Format: uuid */
             id: string;
             /** @description Where the request came from. */
             ip: string | null;
-            organization: components["schemas"]["LogOrganization"] | null;
             /** Format: uuid */
             resource_id: string | null;
             /** @description What it is called now, for kinds that have a name and still exist. */
@@ -1423,14 +1480,6 @@ export interface components {
             resource_short_id: number | null;
             /** @description The kind of thing acted on, such as `password` or `user`. */
             resource_type: string;
-        };
-        /** @description An organization an entry happened in. */
-        LogOrganization: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            /** Format: int64 */
-            short_id: number;
         };
         /** @description One page of the activity log. */
         LogPage: {
@@ -1486,67 +1535,6 @@ export interface components {
             /** @description You sign in with an authenticator app. */
             totp_enabled: boolean;
         };
-        /** @description An organization with its primary location. */
-        OrganizationDetail: components["schemas"]["OrganizationView"] & {
-            primary_location: components["schemas"]["LocationBody"] | null;
-        };
-        /** @description An organization's home page. */
-        OrganizationHome: {
-            /** @description Whether you may change the Quick Notes. */
-            can_edit_quick_notes: boolean;
-            /** @description The primary location first, then by name. */
-            locations: components["schemas"]["HomeLocation"][];
-            /** @description What everyone working for it should know first, in Markdown. */
-            quick_notes: string;
-        };
-        /** @description One page of organizations. */
-        OrganizationPage: {
-            items: components["schemas"]["OrganizationView"][];
-            /**
-             * Format: int64
-             * @description How many organizations match the search.
-             */
-            matching: number;
-            /**
-             * Format: int64
-             * @description How many organizations you can access, without the search.
-             */
-            total: number;
-        };
-        /** @description The sidebar an organization shows. */
-        OrganizationSidebar: {
-            /** @description It has a layout of its own; otherwise it shows the default. */
-            customized: boolean;
-            groups: components["schemas"]["SidebarHeader"][];
-        };
-        /** @description A client organization, as the signed-in user sees it. */
-        OrganizationView: {
-            /**
-             * Format: date-time
-             * @description Set when the organization is archived.
-             */
-            archived_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-            description: string;
-            /** @description Whether it is one of your favorites. */
-            favorite: boolean;
-            /** Format: uuid */
-            id: string;
-            /** @description Where to fetch the logo; changes with the logo. Absent without one. */
-            logo_url: string | null;
-            name: string;
-            /**
-             * Format: int64
-             * @description A shorter id for addresses, such as `/organizations/123456789`.
-             */
-            short_id: number;
-            short_name?: string | null;
-            status: components["schemas"]["LabelView"] | null;
-            type: components["schemas"]["LabelView"] | null;
-            /** Format: date-time */
-            updated_at: string;
-        };
         /** @description What a new password must contain. */
         PasswordPolicyView: {
             /**
@@ -1571,7 +1559,7 @@ export interface components {
          * @description One permission a role may have.
          * @enum {string}
          */
-        PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "organizations.create" | "organizations.edit" | "organizations.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
         /** @description An RFC 9457 problem document. */
         Problem: {
             /** @description Stable, machine-readable problem code, for example `unauthorized`. */
@@ -1685,8 +1673,8 @@ export interface components {
          *     mutating request.
          */
         SessionInfo: {
-            /** @description Works in every organization, directly or as an administrator. */
-            all_organizations: boolean;
+            /** @description Works in every company, directly or as an administrator. */
+            all_companies: boolean;
             /** @description The build identifier. */
             build_id: string;
             csrf_token: string;
@@ -1731,7 +1719,7 @@ export interface components {
             last_seen_at: string;
             user_agent?: string | null;
         };
-        /** @description An organization in your recents or favorites. */
+        /** @description A company in your recents or favorites. */
         ShortcutView: {
             /** Format: uuid */
             id: string;
@@ -1740,7 +1728,7 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
-        /** @description Your recently opened organizations and your favorites. */
+        /** @description Your recently opened companies and your favorites. */
         Shortcuts: {
             /** @description By name. */
             favorites: components["schemas"]["ShortcutView"][];
@@ -1757,10 +1745,22 @@ export interface components {
             groups: components["schemas"]["SidebarHeader"][];
         };
         /**
-         * @description A page of an organization the sidebar can list. Home is always first.
+         * @description A page of a company the sidebar can list. Home is always first.
          * @enum {string}
          */
-        SidebarPage: "devices" | "locations" | "alerts" | "scripts" | "patching" | "policies";
+        SidebarPage: "devices" | "sites" | "alerts" | "scripts" | "patching" | "policies";
+        /** @description A site's name and postal address. Blank optional fields are empty. */
+        SiteBody: {
+            address_1: string;
+            address_2?: string;
+            city?: string;
+            /** @description ISO 3166-1 alpha-2 code, such as `US`. */
+            country?: string | null;
+            name: string;
+            postal_code?: string;
+            /** @description State, province or region. */
+            region?: string;
+        };
         /**
          * @description How Outpost signs in to the mail server.
          * @enum {string}
@@ -1791,6 +1791,20 @@ export interface components {
             /** @description An `https://` or `http://` address, or null for none. */
             site_url?: string | null;
         };
+        /**
+         * @description Partial update: omitted fields are unchanged; `null` clears an optional
+         *     one. `primary_site` replaces the primary site's address.
+         */
+        UpdateCompany: {
+            description?: string | null;
+            name?: string | null;
+            primary_site?: components["schemas"]["SiteBody"] | null;
+            short_name?: string | null;
+            /** Format: uuid */
+            status_id?: string | null;
+            /** Format: uuid */
+            type_id?: string | null;
+        };
         /** @description New e-mail settings. */
         UpdateEmailSettings: {
             auth: components["schemas"]["SmtpAuth"];
@@ -1805,23 +1819,11 @@ export interface components {
             security: components["schemas"]["SmtpSecurity"];
             username?: string;
         };
-        /**
-         * @description Partial update: omitted fields are unchanged; `null` clears an optional
-         *     one. `primary_location` replaces the primary location's address.
-         */
-        UpdateOrganization: {
-            description?: string | null;
-            name?: string | null;
-            primary_location?: components["schemas"]["LocationBody"] | null;
-            short_name?: string | null;
-            /** Format: uuid */
-            status_id?: string | null;
-            /** Format: uuid */
-            type_id?: string | null;
-        };
         /** @description Partial update: omitted fields are unchanged. */
         UpdateUser: {
-            all_organizations?: boolean | null;
+            all_companies?: boolean | null;
+            /** @description Replaces the companies given directly. */
+            company_ids?: string[] | null;
             /**
              * Format: uuid
              * @description With `role`: required when it is `custom`, absent otherwise.
@@ -1834,8 +1836,6 @@ export interface components {
             last_name?: string | null;
             /** @description Require a second factor of this user, whatever the instance setting. */
             mfa_required?: boolean | null;
-            /** @description Replaces the organizations given directly. */
-            organization_ids?: string[] | null;
             role?: components["schemas"]["RoleView"] | null;
         };
         /**
@@ -1843,13 +1843,15 @@ export interface components {
          *     space; it is derived by clients, never stored.
          */
         UserView: {
-            /** @description Works in every organization. Administrators always do. */
-            all_organizations: boolean;
+            /** @description Works in every company. Administrators always do. */
+            all_companies: boolean;
             /**
              * @description Where to load the profile picture from, or null for the default
              *     picture. The URL changes whenever the picture does, so it can be cached.
              */
             avatar_url: string | null;
+            /** @description Companies given to the user directly; groups may give more. */
+            company_ids: string[];
             /** Format: date-time */
             created_at: string;
             /**
@@ -1879,8 +1881,6 @@ export interface components {
              *     sign-in.
              */
             mfa_required: boolean;
-            /** @description Organizations given to the user directly; groups may give more. */
-            organization_ids: string[];
             role: components["schemas"]["RoleView"];
             /**
              * Format: int64
@@ -1910,8 +1910,8 @@ export interface operations {
             query?: {
                 /** @description Only what this user did. */
                 user_id?: string;
-                /** @description Only what happened in this organization. */
-                organization_id?: string;
+                /** @description Only what happened in this company. */
+                company_id?: string;
                 /** @description Only actions of this kind: the part before the dot, such as `password`. */
                 category?: string;
                 /** @description From 1. */
@@ -2324,6 +2324,976 @@ export interface operations {
                 };
             };
             /** @description The instance shows the Outpost logo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCompanies: {
+        parameters: {
+            query?: {
+                /** @description Words that must each appear in the name, short name, type or status. */
+                q?: string;
+                /** @description Sort column (default name). */
+                sort?: "name" | "type" | "status" | "favorite";
+                /** @description Sort order (default asc). */
+                order?: "asc" | "desc";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+                /** @description Include archived companies (default false). */
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of companies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyPage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCompany"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description URL of the new company */
+                    location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    companyShortcuts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recents and favorites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shortcuts"];
+                };
+            };
+        };
+    };
+    getCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCompany"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    companyActivity: {
+        parameters: {
+            query?: {
+                /** @description 1 to 100; 20 by default. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityEntry"][];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    archiveCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    favoriteCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is a favorite */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unfavoriteCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is not a favorite */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCompanyHome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The home page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyHome"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCompanyLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The logo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": number[];
+                    "image/jpeg": number[];
+                    "image/webp": number[];
+                };
+            };
+            /** @description No such company, or it has no logo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setCompanyLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The image file */
+        requestBody: {
+            content: {
+                "image/jpeg": number[];
+                "image/png": number[];
+                "image/webp": number[];
+            };
+        };
+        responses: {
+            /** @description The company, with the new logo_url */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description The company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The image is larger than 512 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The file is not a PNG, JPEG or WebP image */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeCompanyLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company has no logo */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setQuickNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickNotesBody"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickNotesBody"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The company is archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too long */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCompanySidebar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sidebar */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySidebar"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCompanySidebar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidebarLayoutView"];
+            };
+        };
+        responses: {
+            /** @description The sidebar as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanySidebar"];
+                };
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resetCompanySidebar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Company id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It shows the default */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCompanyStatuss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statuses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"][];
+                };
+            };
+        };
+    };
+    createCompanyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelName"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renameCompanyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Status id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"];
+                };
+            };
+            /** @description No such status, or it is archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    archiveCompanyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Status id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such status, or it is already archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCompanyTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"][];
+                };
+            };
+        };
+    };
+    createCompanyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelName"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renameCompanyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Type id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelSummary"];
+                };
+            };
+            /** @description No such type, or it is archived */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The name is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    archiveCompanyType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Type id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such type, or it is already archived */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3032,976 +4002,6 @@ export interface operations {
             };
         };
     };
-    listOrganizationStatuss: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The statuses */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"][];
-                };
-            };
-        };
-    };
-    createOrganizationStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelName"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"];
-                };
-            };
-            /** @description The name is taken */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid name */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    renameOrganizationStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Status id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelName"];
-            };
-        };
-        responses: {
-            /** @description Renamed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"];
-                };
-            };
-            /** @description No such status, or it is archived */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The name is taken */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid name */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    archiveOrganizationStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Status id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Archived */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such status, or it is already archived */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listOrganizationTypes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The types */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"][];
-                };
-            };
-        };
-    };
-    createOrganizationType: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelName"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"];
-                };
-            };
-            /** @description The name is taken */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid name */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    renameOrganizationType: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Type id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelName"];
-            };
-        };
-        responses: {
-            /** @description Renamed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelSummary"];
-                };
-            };
-            /** @description No such type, or it is archived */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The name is taken */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid name */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    archiveOrganizationType: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Type id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Archived */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such type, or it is already archived */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listOrganizations: {
-        parameters: {
-            query?: {
-                /** @description Words that must each appear in the name, short name, type or status. */
-                q?: string;
-                /** @description Sort column (default name). */
-                sort?: "name" | "type" | "status" | "favorite";
-                /** @description Sort order (default asc). */
-                order?: "asc" | "desc";
-                /** @description How many to skip (default 0). */
-                offset?: number;
-                /** @description Page size, 1 to 200 (default 50). */
-                limit?: number;
-                /** @description Include archived organizations (default false). */
-                include_archived?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of organizations */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationPage"];
-                };
-            };
-            /** @description Invalid parameters */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid session */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateOrganization"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    /** @description URL of the new organization */
-                    location?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationDetail"];
-                };
-            };
-            /** @description Not allowed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    organizationShortcuts: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Recents and favorites */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Shortcuts"];
-                };
-            };
-        };
-    };
-    getOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The organization */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationDetail"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateOrganization"];
-            };
-        };
-        responses: {
-            /** @description Updated */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationDetail"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The organization is archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    organizationActivity: {
-        parameters: {
-            query?: {
-                /** @description 1 to 100; 20 by default. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The latest changes */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActivityEntry"][];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    archiveOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Archived */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationDetail"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Already archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    favoriteOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is a favorite */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    unfavoriteOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is not a favorite */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getOrganizationHome: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The home page */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationHome"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getOrganizationLogo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The logo */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/png": number[];
-                    "image/jpeg": number[];
-                    "image/webp": number[];
-                };
-            };
-            /** @description No such organization, or it has no logo */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    setOrganizationLogo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        /** @description The image file */
-        requestBody: {
-            content: {
-                "image/jpeg": number[];
-                "image/png": number[];
-                "image/webp": number[];
-            };
-        };
-        responses: {
-            /** @description The organization, with the new logo_url */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationDetail"];
-                };
-            };
-            /** @description The organization is archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The image is larger than 512 KiB */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The file is not a PNG, JPEG or WebP image */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    removeOrganizationLogo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The organization has no logo */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    setQuickNotes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QuickNotesBody"];
-            };
-        };
-        responses: {
-            /** @description Saved */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QuickNotesBody"];
-                };
-            };
-            /** @description Not allowed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The organization is archived */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Too long */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getOrganizationSidebar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sidebar */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationSidebar"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateOrganizationSidebar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SidebarLayoutView"];
-            };
-        };
-        responses: {
-            /** @description The sidebar as saved */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationSidebar"];
-                };
-            };
-            /** @description Cannot manage settings */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    resetOrganizationSidebar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Organization id or short id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It shows the default */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Cannot manage settings */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No such organization */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     getPasswordPolicy: {
         parameters: {
             query?: never;
@@ -4507,6 +4507,77 @@ export interface operations {
             };
         };
     };
+    getDefaultCompanySidebar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The default layout */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidebarLayoutView"];
+                };
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDefaultCompanySidebar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidebarLayoutView"];
+            };
+        };
+        responses: {
+            /** @description The layout as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidebarLayoutView"];
+                };
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getEmailSettings: {
         parameters: {
             query?: never;
@@ -4645,77 +4716,6 @@ export interface operations {
             };
             /** @description The mail server refused it or could not be reached */
             502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getDefaultOrganizationSidebar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The default layout */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SidebarLayoutView"];
-                };
-            };
-            /** @description Cannot manage settings */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateDefaultOrganizationSidebar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SidebarLayoutView"];
-            };
-        };
-        responses: {
-            /** @description The layout as saved */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SidebarLayoutView"];
-                };
-            };
-            /** @description Cannot manage settings */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -84,12 +84,12 @@ bare status, and `api` turns it into the problem document every other route send
    `PASSWORD_CHANGE_ROUTES` and `403 password_change_required` for the rest.
 3. The handler builds an `authz::Actor` from the session and calls
    `authz::authorize(actor, action, resource)` before doing anything else.
-   An organization the actor cannot access does not exist for them: every route
-   that names one goes through `organizations::authorize_in`, which answers
-   `404 No such organization` for it (by id or short id alike) and keeps `403`
+   A company the actor cannot access does not exist for them: every route
+   that names one goes through `companies::authorize_in`, which answers
+   `404 No such company` for it (by id or short id alike) and keeps `403`
    for one they see but may not act on.
-   `GET /users` and `GET /groups` leave out of `organization_ids` the
-   organizations the actor cannot access, and an update keeps those it was not
+   `GET /users` and `GET /groups` leave out of `company_ids` the
+   companies the actor cannot access, and an update keeps those it was not
    shown. Nobody gives a role with a permission they lack, or changes, deletes or
    resets the password or second factor of a user who has one: the user routes
    check `Action::RoleAssign` against the role's permission set
@@ -107,7 +107,7 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
 
 - Primary keys are UUIDv7 generated in the application.
 - `created_at`/`updated_at` on every table, `archived_at` instead of deletes.
-- Tenant-owned tables carry `organization_id uuid not null` with an index.
+- Tenant-owned tables carry `company_id uuid not null` with an index.
 - `audit_log` is append-only (a trigger rejects `UPDATE` and `DELETE`).
 - Session tokens are stored only as SHA-256 hashes; passwords as argon2id PHC strings.
 - The session cookie is `__Host-outpost_session`: the prefix makes the browser
@@ -119,7 +119,7 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
   have no prefix.
 
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
-`0003_signing_in`, `0004_organizations`, `0005_groups_and_access`, `0006_audit_log` and
+`0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log` and
 `0007_instance` (instance keys and settings).
 
 ## Signing in

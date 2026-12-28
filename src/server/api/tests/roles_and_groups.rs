@@ -19,11 +19,11 @@ async fn signed_in(app: &TestApp, email: &str, role: model::Role) -> (model::Use
     (user, s)
 }
 
-async fn new_org(app: &TestApp, s: &Session, name: &str) -> String {
+async fn new_company(app: &TestApp, s: &Session, name: &str) -> String {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "name": name })),
             s,
         )
@@ -32,7 +32,7 @@ async fn new_org(app: &TestApp, s: &Session, name: &str) -> String {
     res.json()["id"].as_str().unwrap().to_owned()
 }
 
-fn org_names(page: &Value) -> Vec<String> {
+fn company_names(page: &Value) -> Vec<String> {
     page["items"]
         .as_array()
         .unwrap()
@@ -214,37 +214,37 @@ async fn roles_list_built_in_and_custom_ones(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
+async fn company_access_comes_from_the_user_and_groups(pool: PgPool) {
     let app = TestApp::new(pool);
     let (_, admin) = signed_in(&app, "ada@example.com", model::Role::Admin).await;
-    let acme = new_org(&app, &admin, "Acme").await;
-    let globex = new_org(&app, &admin, "Globex").await;
+    let acme = new_company(&app, &admin, "Acme").await;
+    let globex = new_company(&app, &admin, "Globex").await;
     let (member, e) = signed_in(&app, "e@example.com", model::Role::Manager).await;
     let member_url = format!("/api/v1/users/{}", member.id);
 
-    // Everyone starts with every organization.
+    // Everyone starts with every company.
     let page = app
-        .send(Method::GET, "/api/v1/organizations", None, &e)
+        .send(Method::GET, "/api/v1/companies", None, &e)
         .await
         .json();
-    assert_eq!(org_names(&page), ["Acme", "Globex"]);
+    assert_eq!(company_names(&page), ["Acme", "Globex"]);
 
-    // Limited to Acme: Globex disappears, and no new organizations.
+    // Limited to Acme: Globex disappears, and no new companies.
     let res = app
         .send(
             Method::PATCH,
             &member_url,
-            Some(json!({ "all_organizations": false, "organization_ids": [acme] })),
+            Some(json!({ "all_companies": false, "company_ids": [acme] })),
             &admin,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.json());
     let page = app
-        .send(Method::GET, "/api/v1/organizations", None, &e)
+        .send(Method::GET, "/api/v1/companies", None, &e)
         .await
         .json();
-    assert_eq!(org_names(&page), ["Acme"]);
-    let globex_url = format!("/api/v1/organizations/{globex}");
+    assert_eq!(company_names(&page), ["Acme"]);
+    let globex_url = format!("/api/v1/companies/{globex}");
     // Not hers: it does not exist for her.
     assert_eq!(
         app.send(Method::GET, &globex_url, None, &e).await.status,
@@ -253,25 +253,25 @@ async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
     let res = app
         .send(
             Method::POST,
-            "/api/v1/organizations",
+            "/api/v1/companies",
             Some(json!({ "name": "Initech" })),
             &e,
         )
         .await;
     assert_eq!(res.status, StatusCode::FORBIDDEN);
     let me = app.send(Method::GET, "/api/v1/me", None, &e).await.json();
-    assert_eq!(me["all_organizations"], false);
+    assert_eq!(me["all_companies"], false);
 
-    // A group gives Globex, and every organization created from now on.
+    // A group gives Globex, and every company created from now on.
     let res = app
         .send(
             Method::POST,
             "/api/v1/groups",
             Some(json!({
                 "name": "Tier 1",
-                "auto_add_organizations": true,
+                "auto_add_companies": true,
                 "member_ids": [member.id],
-                "organization_ids": [globex],
+                "company_ids": [globex],
             })),
             &admin,
         )
@@ -279,12 +279,12 @@ async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
     let group = res.json();
     assert_eq!(group["member_ids"], json!([member.id]));
-    let initech = new_org(&app, &admin, "Initech").await;
+    let initech = new_company(&app, &admin, "Initech").await;
     let page = app
-        .send(Method::GET, "/api/v1/organizations", None, &e)
+        .send(Method::GET, "/api/v1/companies", None, &e)
         .await
         .json();
-    assert_eq!(org_names(&page), ["Acme", "Globex", "Initech"]);
+    assert_eq!(company_names(&page), ["Acme", "Globex", "Initech"]);
     let users = app
         .send(Method::GET, "/api/v1/users", None, &admin)
         .await
@@ -296,9 +296,9 @@ async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
         .find(|u| u["email"] == "e@example.com")
         .unwrap();
     assert_eq!(listed["group_ids"], json!([group["id"]]));
-    assert_eq!(listed["organization_ids"], json!([acme]));
+    assert_eq!(listed["company_ids"], json!([acme]));
 
-    // Deleting the group takes its organizations away again.
+    // Deleting the group takes its companies away again.
     let res = app
         .send(
             Method::DELETE,
@@ -309,14 +309,14 @@ async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
         .await;
     assert_eq!(res.status, StatusCode::NO_CONTENT);
     let page = app
-        .send(Method::GET, "/api/v1/organizations", None, &e)
+        .send(Method::GET, "/api/v1/companies", None, &e)
         .await
         .json();
-    assert_eq!(org_names(&page), ["Acme"]);
+    assert_eq!(company_names(&page), ["Acme"]);
     assert_eq!(
         app.send(
             Method::GET,
-            &format!("/api/v1/organizations/{initech}"),
+            &format!("/api/v1/companies/{initech}"),
             None,
             &e
         )
@@ -330,14 +330,14 @@ async fn organization_access_comes_from_the_user_and_groups(pool: PgPool) {
 async fn managers_cannot_grant_more_than_they_have(pool: PgPool) {
     let app = TestApp::new(pool);
     let (_, admin) = signed_in(&app, "ada@example.com", model::Role::Admin).await;
-    let acme = new_org(&app, &admin, "Acme").await;
-    let globex = new_org(&app, &admin, "Globex").await;
+    let acme = new_company(&app, &admin, "Acme").await;
+    let globex = new_company(&app, &admin, "Globex").await;
     let (manager, m) = signed_in(&app, "m@example.com", model::Role::Manager).await;
     let res = app
         .send(
             Method::PATCH,
             &format!("/api/v1/users/{}", manager.id),
-            Some(json!({ "all_organizations": false, "organization_ids": [acme] })),
+            Some(json!({ "all_companies": false, "company_ids": [acme] })),
             &admin,
         )
         .await;
@@ -348,28 +348,26 @@ async fn managers_cannot_grant_more_than_they_have(pool: PgPool) {
     // Acme, which the manager has, can be given; Globex and "all" cannot.
     let give = |body: Value| app.send(Method::PATCH, &other_url, Some(body), &m);
     assert_eq!(
-        give(json!({ "all_organizations": false, "organization_ids": [acme] }))
+        give(json!({ "all_companies": false, "company_ids": [acme] }))
             .await
             .status,
         StatusCode::OK
     );
     assert_eq!(
-        give(json!({ "organization_ids": [acme, globex] }))
-            .await
-            .status,
+        give(json!({ "company_ids": [acme, globex] })).await.status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        give(json!({ "all_organizations": true })).await.status,
+        give(json!({ "all_companies": true })).await.status,
         StatusCode::FORBIDDEN
     );
 
-    // Managers create groups (and join them), but not ones taking new organizations.
+    // Managers create groups (and join them), but not ones taking new companies.
     let res = app
         .send(
             Method::POST,
             "/api/v1/groups",
-            Some(json!({ "name": "Everything", "auto_add_organizations": true })),
+            Some(json!({ "name": "Everything", "auto_add_companies": true })),
             &m,
         )
         .await;
@@ -378,7 +376,7 @@ async fn managers_cannot_grant_more_than_they_have(pool: PgPool) {
         .send(
             Method::POST,
             "/api/v1/groups",
-            Some(json!({ "name": "Mine", "organization_ids": [acme] })),
+            Some(json!({ "name": "Mine", "company_ids": [acme] })),
             &m,
         )
         .await;
@@ -418,19 +416,19 @@ async fn managers_cannot_grant_more_than_they_have(pool: PgPool) {
     );
 }
 
-/// Someone limited to some organizations learns nothing of the others: they
+/// Someone limited to some companies learns nothing of the others: they
 /// are 404 by id and by short id, and their ids are left out of users and
 /// groups. What they may see but not change stays 403.
 #[sqlx::test(migrator = "db::MIGRATOR")]
-async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
+async fn other_companies_do_not_exist_for_a_limited_user(pool: PgPool) {
     let app = TestApp::new(pool);
     let (_, admin) = signed_in(&app, "ada@example.com", model::Role::Admin).await;
-    let acme = new_org(&app, &admin, "Acme").await;
-    let globex = new_org(&app, &admin, "Globex").await;
+    let acme = new_company(&app, &admin, "Acme").await;
+    let globex = new_company(&app, &admin, "Globex").await;
     let globex_short = app
         .send(
             Method::GET,
-            &format!("/api/v1/organizations/{globex}"),
+            &format!("/api/v1/companies/{globex}"),
             None,
             &admin,
         )
@@ -438,7 +436,7 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .json()["short_id"]
         .to_string();
     let (manager, m) = signed_in(&app, "m@example.com", model::Role::Manager).await;
-    let limit = json!({ "all_organizations": false, "organization_ids": [acme] });
+    let limit = json!({ "all_companies": false, "company_ids": [acme] });
     let res = app
         .send(
             Method::PATCH,
@@ -455,7 +453,7 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .send(
             Method::PATCH,
             &both_url,
-            Some(json!({ "all_organizations": false, "organization_ids": [acme, globex] })),
+            Some(json!({ "all_companies": false, "company_ids": [acme, globex] })),
             &admin,
         )
         .await;
@@ -464,7 +462,7 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .send(
             Method::POST,
             "/api/v1/groups",
-            Some(json!({ "name": "Both", "member_ids": [manager.id], "organization_ids": [acme, globex] })),
+            Some(json!({ "name": "Both", "member_ids": [manager.id], "company_ids": [acme, globex] })),
             &admin,
         )
         .await;
@@ -476,67 +474,48 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .send(
             Method::PUT,
             &group_url,
-            Some(json!({ "name": "Both", "member_ids": [], "organization_ids": [acme, globex] })),
+            Some(json!({ "name": "Both", "member_ids": [], "company_ids": [acme, globex] })),
             &admin,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.json());
     let me = app.send(Method::GET, "/api/v1/me", None, &m).await.json();
-    assert_eq!(me["all_organizations"], false);
+    assert_eq!(me["all_companies"], false);
 
     for (method, path) in [
-        (Method::GET, format!("/api/v1/organizations/{globex}")),
-        (Method::GET, format!("/api/v1/organizations/{globex_short}")),
-        (Method::PATCH, format!("/api/v1/organizations/{globex}")),
-        (
-            Method::POST,
-            format!("/api/v1/organizations/{globex}/archive"),
-        ),
-        (Method::GET, format!("/api/v1/organizations/{globex}/logo")),
-        (
-            Method::DELETE,
-            format!("/api/v1/organizations/{globex}/logo"),
-        ),
-        (
-            Method::PUT,
-            format!("/api/v1/organizations/{globex}/favorite"),
-        ),
-        (Method::GET, format!("/api/v1/organizations/{globex}/home")),
+        (Method::GET, format!("/api/v1/companies/{globex}")),
+        (Method::GET, format!("/api/v1/companies/{globex_short}")),
+        (Method::PATCH, format!("/api/v1/companies/{globex}")),
+        (Method::POST, format!("/api/v1/companies/{globex}/archive")),
+        (Method::GET, format!("/api/v1/companies/{globex}/logo")),
+        (Method::DELETE, format!("/api/v1/companies/{globex}/logo")),
+        (Method::PUT, format!("/api/v1/companies/{globex}/favorite")),
+        (Method::GET, format!("/api/v1/companies/{globex}/home")),
         (
             Method::GET,
-            format!("/api/v1/organizations/{globex_short}/home"),
+            format!("/api/v1/companies/{globex_short}/home"),
         ),
-        (
-            Method::GET,
-            format!("/api/v1/organizations/{globex}/activity"),
-        ),
-        (
-            Method::GET,
-            format!("/api/v1/organizations/{globex}/sidebar"),
-        ),
+        (Method::GET, format!("/api/v1/companies/{globex}/activity")),
+        (Method::GET, format!("/api/v1/companies/{globex}/sidebar")),
     ] {
         let res = app
             .send(method.clone(), &path, Some(json!({ "name": "x" })), &m)
             .await;
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{method} {path}");
-        assert_eq!(
-            res.json()["detail"],
-            "No such organization.",
-            "{method} {path}"
-        );
+        assert_eq!(res.json()["detail"], "No such company.", "{method} {path}");
     }
     // An unknown short id reads the same.
     let res = app
-        .send(Method::GET, "/api/v1/organizations/123456789", None, &m)
+        .send(Method::GET, "/api/v1/companies/123456789", None, &m)
         .await;
     assert_eq!(res.status, StatusCode::NOT_FOUND);
-    assert_eq!(res.json()["detail"], "No such organization.");
-    // An organization one sees but may not change is still 403.
+    assert_eq!(res.json()["detail"], "No such company.");
+    // A company one sees but may not change is still 403.
     let reader = app.login("b@example.com", PW).await;
     let res = app
         .send(
             Method::POST,
-            &format!("/api/v1/organizations/{acme}/archive"),
+            &format!("/api/v1/companies/{acme}/archive"),
             None,
             &reader,
         )
@@ -559,12 +538,12 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .send(
             Method::PATCH,
             &both_url,
-            Some(json!({ "organization_ids": [acme], "first_name": "Bea" })),
+            Some(json!({ "company_ids": [acme], "first_name": "Bea" })),
             &m,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.json());
-    assert_eq!(res.json()["organization_ids"], json!([acme]));
+    assert_eq!(res.json()["company_ids"], json!([acme]));
     let after = app
         .send(Method::GET, "/api/v1/users", None, &admin)
         .await
@@ -575,7 +554,7 @@ async fn other_organizations_do_not_exist_for_a_limited_user(pool: PgPool) {
         .iter()
         .find(|u| u["email"] == "b@example.com")
         .unwrap();
-    let mut ids: Vec<String> = after["organization_ids"]
+    let mut ids: Vec<String> = after["company_ids"]
         .as_array()
         .unwrap()
         .iter()

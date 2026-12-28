@@ -19,12 +19,12 @@ vi.mock("../api/client", () => import("../test/apiMock"));
 const CLIENT = {
   id: "0192f0c4-0000-7000-8000-0000000000c1",
   name: "Client",
-  organization_count: 3,
+  company_count: 3,
 };
 const VENDOR = {
   id: "0192f0c4-0000-7000-8000-0000000000c2",
   name: "Vendor",
-  organization_count: 1,
+  company_count: 1,
 };
 
 let types: (typeof CLIENT)[];
@@ -32,24 +32,24 @@ let types: (typeof CLIENT)[];
 beforeEach(() => {
   resetApi();
   types = [CLIENT, VENDOR];
-  respondWith("GET", "/api/v1/organization-types", () => result(200, types));
-  respond("GET", "/api/v1/organization-statuses", 200, [
+  respondWith("GET", "/api/v1/company-types", () => result(200, types));
+  respond("GET", "/api/v1/company-statuses", 200, [
     {
       id: "0192f0c4-0000-7000-8000-0000000000d1",
       name: "Active",
-      organization_count: 4,
+      company_count: 4,
     },
   ]);
 });
 
 describe("Admin / label lists", () => {
-  it("lists types with how many organizations have each, under Settings", async () => {
+  it("lists types with how many companies have each, under Settings", async () => {
     signIn(ADA);
-    renderApp("/admin/organization-types");
+    renderApp("/admin/company-types");
     const table = within(
       await screen.findByRole(
         "table",
-        { name: "Organization Types" },
+        { name: "Company Types" },
         { timeout: 5000 },
       ),
     );
@@ -60,7 +60,7 @@ describe("Admin / label lists", () => {
       screen.getByRole("heading", { level: 2, name: "Settings" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /Organization Statuses/ }),
+      screen.getByRole("link", { name: /Company Statuses/ }),
     ).toBeTruthy();
   });
 
@@ -70,17 +70,17 @@ describe("Admin / label lists", () => {
     let created: unknown;
     let renamed: MockRequest | undefined;
     let archived: MockRequest | undefined;
-    respondWith("POST", "/api/v1/organization-types", (body) => {
+    respondWith("POST", "/api/v1/company-types", (body) => {
       created = body;
       return result(201, {
         id: "new",
         name: "Reseller",
-        organization_count: 0,
+        company_count: 0,
       });
     });
     respondWith(
       "PATCH",
-      "/api/v1/organization-types/{id}",
+      "/api/v1/company-types/{id}",
       (_body, request) => {
         renamed = request;
         types = [CLIENT, { ...VENDOR, name: "Supplier" }];
@@ -89,22 +89,22 @@ describe("Admin / label lists", () => {
     );
     respondWith(
       "POST",
-      "/api/v1/organization-types/{id}/archive",
+      "/api/v1/company-types/{id}/archive",
       (_body, request) => {
         archived = request;
         types = [CLIENT];
         return result(204);
       },
     );
-    respond("GET", "/api/v1/organizations", 200, {
+    respond("GET", "/api/v1/companies", 200, {
       items: [],
       matching: 0,
       total: 0,
     });
-    renderApp("/admin/organization-types");
+    renderApp("/admin/company-types");
     await screen.findByRole(
       "table",
-      { name: "Organization Types" },
+      { name: "Company Types" },
       { timeout: 5000 },
     );
 
@@ -136,7 +136,7 @@ describe("Admin / label lists", () => {
     const confirm = within(
       await screen.findByRole("dialog", { name: "Archive Type" }),
     );
-    expect(confirm.getByText(/organization that has it keeps it/)).toBeTruthy();
+    expect(confirm.getByText(/company that has it keeps it/)).toBeTruthy();
     await user.click(confirm.getByRole("button", { name: "Archive Type" }));
     await waitFor(() => {
       expect(archived?.params?.path).toEqual({ id: VENDOR.id });
@@ -149,14 +149,14 @@ describe("Admin / label lists", () => {
   it("shows a taken name under the field", async () => {
     signIn(ADA);
     const user = userEvent.setup();
-    respond("POST", "/api/v1/organization-types", 409, {
+    respond("POST", "/api/v1/company-types", 409, {
       type: "about:blank",
       title: "Conflict",
       status: 409,
       code: "name_taken",
       detail: "That name is already in use.",
     });
-    renderApp("/admin/organization-types");
+    renderApp("/admin/company-types");
     await user.click(await screen.findByRole("button", { name: "New" }));
     const add = within(await screen.findByRole("dialog", { name: "New Type" }));
     await user.type(add.getByLabelText(/Name/), "client");
@@ -168,12 +168,12 @@ describe("Admin / label lists", () => {
 
   it("is only for those who change settings", async () => {
     signIn(GRACE);
-    renderApp("/admin/organization-types");
+    renderApp("/admin/company-types");
     expect(
       await screen.findByRole("heading", { level: 1, name: "Not authorized" }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("table", { name: "Organization Types" }),
+      screen.queryByRole("table", { name: "Company Types" }),
     ).toBeNull();
   });
 });

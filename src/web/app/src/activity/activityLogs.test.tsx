@@ -6,12 +6,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { respond, respondWith, resetApi, result, type MockRequest } from "../test/apiMock";
-import { ADA, GRACE, organization, renderApp, signIn } from "../test/render";
+import { ADA, GRACE, company, renderApp, signIn } from "../test/render";
 import { actionWords } from "./words";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = organization("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
+const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
 
 const entry = (over: Record<string, unknown>) => ({
   id: "0192f0c4-0000-7000-8000-0000000000f1",
@@ -20,7 +20,7 @@ const entry = (over: Record<string, unknown>) => ({
   actor_id: ADA.id,
   actor_name: "Ada Lovelace",
   actor_avatar_url: null,
-  organization: { id: ACME.id, short_id: ACME.short_id, name: "Acme Corp" },
+  company: { id: ACME.id, short_id: ACME.short_id, name: "Acme Corp" },
   resource_type: "user",
   resource_id: "0192f0c4-0000-7000-8000-0000000000e1",
   resource_name: "Grace Hopper",
@@ -45,7 +45,7 @@ beforeEach(() => {
           action: "auth.login_failed",
           actor_id: null,
           actor_name: null,
-          organization: null,
+          company: null,
           resource_type: "user",
           resource_id: null,
           resource_name: null,
@@ -58,7 +58,7 @@ beforeEach(() => {
   });
   respond("GET", "/api/v1/admin/activity-log/categories", 200, ["auth", "user"]);
   respond("GET", "/api/v1/users", 200, [ADA, GRACE]);
-  respond("GET", "/api/v1/organizations", 200, { items: [ACME], matching: 1, total: 1 });
+  respond("GET", "/api/v1/companies", 200, { items: [ACME], matching: 1, total: 1 });
 });
 
 describe("Activity Logs", () => {

@@ -2,8 +2,8 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The sidebar inside an organization: headers, and the pages listed under
-//! each. One layout is the instance's default; an organization may have its
+//! The sidebar inside a company: headers, and the pages listed under
+//! each. One layout is the instance's default; a company may have its
 //! own instead.
 
 use std::collections::HashSet;
@@ -17,13 +17,13 @@ pub const MAX_SIDEBAR_GROUPS: usize = 20;
 /// The longest header, in characters.
 pub const MAX_SIDEBAR_TITLE_CHARS: usize = 60;
 
-/// A page of an organization the sidebar can list. Home is always first and
+/// A page of a company the sidebar can list. Home is always first and
 /// is not one of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarItem {
     Devices,
-    Locations,
+    Sites,
     Alerts,
     Scripts,
     Patching,
@@ -34,7 +34,7 @@ impl SidebarItem {
     /// Every page, in the default order.
     pub const ALL: [Self; 6] = [
         Self::Devices,
-        Self::Locations,
+        Self::Sites,
         Self::Alerts,
         Self::Scripts,
         Self::Patching,

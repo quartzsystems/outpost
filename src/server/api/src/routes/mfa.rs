@@ -192,7 +192,7 @@ fn audit<'a>(
 ) -> db::audit::Entry<'a> {
     db::audit::Entry {
         actor_id: Some(user),
-        organization_id: None,
+        company_id: None,
         action,
         resource_type: "user",
         resource_id: Some(user.as_uuid()),
@@ -711,7 +711,7 @@ pub async fn verify(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(user.id),
-            organization_id: None,
+            company_id: None,
             action: "auth.mfa_failed",
             resource_type: "login_challenge",
             resource_id: Some(challenge.id),
@@ -781,7 +781,7 @@ pub async fn reset(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(current.user().id),
-            organization_id: None,
+            company_id: None,
             action: "mfa.reset",
             resource_type: "user",
             resource_id: Some(id.as_uuid()),

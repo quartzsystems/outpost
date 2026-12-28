@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update groups set name = $2, description = $3, auto_add_companies = $4\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0deba7626529dcdbb66b7fe58ec12649462f2504e6f5b928985c2002c09f14e6"
+}

@@ -113,7 +113,7 @@ fn audit<'a>(
 ) -> db::audit::Entry<'a> {
     db::audit::Entry {
         actor_id: Some(current.user().id),
-        organization_id: None,
+        company_id: None,
         action,
         resource_type: "role",
         resource_id: Some(role.as_uuid()),

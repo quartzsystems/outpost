@@ -41,13 +41,13 @@ declare module "@tanstack/react-router" {
     sidebar?: SidebarName;
     /**
      * This route's label in the breadcrumb bar: text, or a component for one
-     * that depends on data, such as the organization's name.
+     * that depends on data, such as the company's name.
      */
     crumb?: string | ComponentType;
     /**
-     * Below an organization: `false` leaves out the organization's name and
+     * Below a company: `false` leaves out the company's name and
      * logo above the page, for pages with their own heading, such as Home.
      */
-    organizationHeader?: false;
+    companyHeader?: false;
   }
 }

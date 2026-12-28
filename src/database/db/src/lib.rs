@@ -11,6 +11,7 @@
 
 pub mod audit;
 pub mod avatars;
+pub mod companies;
 mod error;
 pub mod groups;
 pub mod home;
@@ -18,7 +19,6 @@ pub mod instance_keys;
 pub mod maintenance;
 pub mod mfa;
 pub mod migrate;
-pub mod organizations;
 pub mod password_resets;
 pub mod roles;
 pub mod rotation;

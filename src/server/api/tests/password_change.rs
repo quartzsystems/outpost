@@ -115,7 +115,7 @@ async fn a_new_user_must_choose_a_password_before_anything_else(pool: PgPool) {
     assert_eq!(res.json()["password_change_required"], true);
     let s = app.login("new@example.com", PW).await;
     for (method, path) in [
-        (Method::GET, "/api/v1/organizations"),
+        (Method::GET, "/api/v1/companies"),
         (Method::POST, "/api/v1/me/mfa/totp/enroll"),
         (Method::GET, "/api/v1/me/mfa"),
     ] {
@@ -145,9 +145,7 @@ async fn a_new_user_must_choose_a_password_before_anything_else(pool: PgPool) {
     let me = app.send(Method::GET, "/api/v1/me", None, &s).await.json();
     assert_eq!(me["password_change_required"], false);
     assert_eq!(me["mfa_enrollment_required"], true);
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.json()["code"], "mfa_enrollment_required");
     let res = app.send(Method::GET, "/api/v1/me/mfa", None, &s).await;
     assert_eq!(res.status, StatusCode::OK);

@@ -28,7 +28,7 @@ import {
   activityLogQueryOptions,
   type LogEntry,
 } from "../../../activity/queries";
-import { organizationsQueryOptions } from "../../../admin/organizationsQuery";
+import { companiesQueryOptions } from "../../../admin/companiesQuery";
 import { usersQueryOptions } from "../../../admin/users";
 import { RequirePermission, useCan } from "../../../auth/guards";
 import { DataTable, type Column } from "../../../components/DataTable";
@@ -41,7 +41,7 @@ const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle
 
 interface LogSearch {
   user?: string;
-  organization?: string;
+  company?: string;
   kind?: string;
   page?: number;
 }
@@ -54,7 +54,7 @@ export const Route = createFileRoute("/_app/admin/activity-logs")({
     const page = Number(search.page);
     return {
       user: text(search.user),
-      organization: text(search.organization),
+      company: text(search.company),
       kind: text(search.kind),
       page: Number.isInteger(page) && page > 1 ? page : undefined,
     };
@@ -76,14 +76,14 @@ function ActivityLogsPage() {
   const log = useQuery(
     activityLogQueryOptions({
       user_id: search.user,
-      organization_id: search.organization,
+      company_id: search.company,
       category: search.kind,
       page,
       per_page: PER_PAGE,
     }),
   );
   const users = useQuery({ ...usersQueryOptions, enabled: canSeeUsers });
-  const organizations = useQuery(organizationsQueryOptions);
+  const companies = useQuery(companiesQueryOptions);
   const categories = useQuery(activityLogCategoriesQueryOptions);
 
   /** Changes a filter, back to the first page. */
@@ -151,11 +151,11 @@ function ActivityLogsPage() {
       render: (e) => <ItemCell entry={e} canSeeUsers={canSeeUsers} />,
     },
     {
-      key: "organization",
-      header: "Organization",
+      key: "company",
+      header: "Company",
       width: "12rem",
       render: (e) =>
-        e.organization === null ? (
+        e.company === null ? (
           <Text size="sm" c="dimmed">
             —
           </Text>
@@ -165,13 +165,13 @@ function ActivityLogsPage() {
             truncate
             renderRoot={(props) => (
               <Link
-                to="/organizations/$shortId"
-                params={{ shortId: String(e.organization?.short_id) }}
+                to="/companies/$shortId"
+                params={{ shortId: String(e.company?.short_id) }}
                 {...props}
               />
             )}
           >
-            {e.organization.name}
+            {e.company.name}
           </Anchor>
         ),
     },
@@ -216,15 +216,15 @@ function ActivityLogsPage() {
           />
         )}
         <Select
-          label="Organization"
+          label="Company"
           placeholder="All"
           w="16rem"
           searchable
           clearable
-          data={(organizations.data ?? []).map((o) => ({ value: o.id, label: o.name }))}
-          value={search.organization ?? null}
+          data={(companies.data ?? []).map((o) => ({ value: o.id, label: o.name }))}
+          value={search.company ?? null}
           onChange={(v) => {
-            filter({ organization: v ?? undefined });
+            filter({ company: v ?? undefined });
           }}
         />
         <Select
@@ -311,8 +311,8 @@ function ItemCell({ entry: e, canSeeUsers }: { entry: LogEntry; canSeeUsers: boo
     </Anchor>
   );
   if (id !== undefined) {
-    if (e.resource_type === "organization") {
-      link = anchor((props) => <Link to="/organizations/$shortId" params={{ shortId: id }} {...props} />);
+    if (e.resource_type === "company") {
+      link = anchor((props) => <Link to="/companies/$shortId" params={{ shortId: id }} {...props} />);
     } else if (e.resource_type === "user" && canSeeUsers) {
       link = anchor((props) => <Link to="/admin/users/$shortId/edit" params={{ shortId: id }} {...props} />);
     }

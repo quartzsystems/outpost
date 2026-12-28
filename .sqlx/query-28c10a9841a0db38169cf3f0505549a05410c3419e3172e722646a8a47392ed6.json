@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into group_companies (group_id, company_id)\n         select id, $1 from groups where auto_add_companies",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28c10a9841a0db38169cf3f0505549a05410c3419e3172e722646a8a47392ed6"
+}

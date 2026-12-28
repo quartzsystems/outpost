@@ -4,7 +4,7 @@
 
 import type { ComponentType } from "react";
 import { MainSidebar } from "./MainSidebar";
-import { OrganizationSidebar } from "./OrganizationSidebar";
+import { CompanySidebar } from "./CompanySidebar";
 
 /**
  * The sidebars a page can show. Every page shows `main` unless its route asks
@@ -12,7 +12,7 @@ import { OrganizationSidebar } from "./OrganizationSidebar";
  */
 const ALL = {
   main: MainSidebar,
-  organization: OrganizationSidebar,
+  company: CompanySidebar,
 } satisfies Record<string, ComponentType>;
 
 export type SidebarName = keyof typeof ALL;

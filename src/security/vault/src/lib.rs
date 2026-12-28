@@ -8,7 +8,7 @@
 //!   only wraps data keys.
 //! - **Instance keys** are data keys, one per purpose, stored wrapped by the
 //!   master key with `outpost:instance-key:<purpose>` as associated data (see
-//!   [`instance_key_owner`]). Secrets that belong to no organization, such as
+//!   [`instance_key_owner`]). Secrets that belong to no company, such as
 //!   users' TOTP secrets, are sealed with one (`auth`).
 //!   The server keeps them in memory, never the master key.
 //! - Secret values are sealed with a data key, using the owning row id as

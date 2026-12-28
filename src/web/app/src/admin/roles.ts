@@ -20,7 +20,7 @@ interface Described {
 export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, Described>> = {
   admin: {
     label: "Administrator",
-    description: "Full control of Outpost, every organization and all settings.",
+    description: "Full control of Outpost, every company and all settings.",
   },
   manager: {
     label: "Manager",
@@ -29,11 +29,11 @@ export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, Described>> = {
   technician: {
     label: "Technician",
     description:
-      "Manages devices and patching, runs scripts and connects remotely in their organizations.",
+      "Manages devices and patching, runs scripts and connects remotely in their companies.",
   },
   read_only: {
     label: "Read-only",
-    description: "Views their organizations and changes nothing.",
+    description: "Views their companies and changes nothing.",
   },
 };
 
@@ -61,7 +61,7 @@ export interface PermissionSection {
 export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
   {
     title: "Devices",
-    note: "In the organizations they can access.",
+    note: "In the companies they can access.",
     permissions: [
       {
         key: "devices.manage",
@@ -91,22 +91,22 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
     ],
   },
   {
-    title: "Organizations",
+    title: "Companies",
     permissions: [
       {
-        key: "organizations.create",
+        key: "companies.create",
         label: "Create",
-        description: "Add organizations. Needs access to all organizations.",
+        description: "Add companies. Needs access to all companies.",
       },
       {
-        key: "organizations.edit",
+        key: "companies.edit",
         label: "Edit",
-        description: "Rename the organizations they can access.",
+        description: "Rename the companies they can access.",
       },
       {
-        key: "organizations.archive",
+        key: "companies.archive",
         label: "Archive",
-        description: "Archive the organizations they can access.",
+        description: "Archive the companies they can access.",
       },
     ],
   },
@@ -127,7 +127,7 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
       {
         key: "data.import",
         label: "Import Data",
-        description: "Bring in data from elsewhere. Needs access to all organizations.",
+        description: "Bring in data from elsewhere. Needs access to all companies.",
       },
     ],
   },

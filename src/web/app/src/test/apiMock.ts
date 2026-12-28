@@ -58,12 +58,12 @@ export function resetApi(): void {
     logo_url: null,
     password_reset: false,
   });
-  // Every organization shows the built-in sidebar unless a test says otherwise.
-  respond("GET", "/api/v1/organizations/{id}/sidebar", 200, {
+  // Every company shows the built-in sidebar unless a test says otherwise.
+  respond("GET", "/api/v1/companies/{id}/sidebar", 200, {
     groups: [
       {
         title: "Manage",
-        items: ["devices", "locations", "alerts", "scripts", "patching", "policies"],
+        items: ["devices", "sites", "alerts", "scripts", "patching", "policies"],
       },
     ],
     customized: false,

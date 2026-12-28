@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! Admin's Activity Logs: everything everyone did, filtered, a page at a
-//! time, and only the organizations the reader may access.
+//! time, and only the companies the reader may access.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -38,18 +38,12 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
         .create_named_user("root@example.com", PW, model::Role::Admin, "Ada", "Root")
         .await;
     let admin = app.login("root@example.com", PW).await;
-    let acme = post(
-        &app,
-        &admin,
-        "/api/v1/organizations",
-        json!({ "name": "Acme" }),
-    )
-    .await;
+    let acme = post(&app, &admin, "/api/v1/companies", json!({ "name": "Acme" })).await;
     let acme_id = acme["id"].as_str().unwrap().to_owned();
     let globex = post(
         &app,
         &admin,
-        "/api/v1/organizations",
+        "/api/v1/companies",
         json!({ "name": "Globex" }),
     )
     .await;
@@ -57,7 +51,7 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
     let res = app
         .send(
             Method::PUT,
-            &format!("/api/v1/organizations/{acme_id}/quick-notes"),
+            &format!("/api/v1/companies/{acme_id}/quick-notes"),
             Some(json!({ "quick_notes": "VIP" })),
             &admin,
         )
@@ -78,7 +72,7 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
         "/api/v1/users",
         json!({ "email": "audit@example.com", "first_name": "Al", "role": "custom",
                 "custom_role_id": role["id"], "password": PW,
-                "all_organizations": false, "organization_ids": [acme_id] }),
+                "all_companies": false, "company_ids": [acme_id] }),
     )
     .await;
     let auditor = app.first_login("audit@example.com", PW).await;
@@ -88,31 +82,31 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{page}");
     let all = actions(&page);
     assert!(all.contains(&"auth.login"), "{all:?}");
-    assert!(all.contains(&"organization.create"));
+    assert!(all.contains(&"company.create"));
     assert!(all.contains(&"role.create"));
     let created = page["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["action"] == "organization.quick_notes_update")
+        .find(|e| e["action"] == "company.quick_notes_update")
         .unwrap();
     assert_eq!(created["actor_name"], "Ada Root");
     assert_eq!(created["resource_name"], "Acme");
-    assert_eq!(created["organization"]["name"], "Acme");
+    assert_eq!(created["company"]["name"], "Acme");
     assert_eq!(page["total"].as_i64().unwrap(), all.len() as i64);
 
-    // Filters: by kind, organization and user, and a page at a time.
+    // Filters: by kind, company and user, and a page at a time.
     let (_, page) = app
         .get_as("/api/v1/admin/activity-log?category=role", &admin)
         .await;
     assert_eq!(actions(&page), ["role.create"]);
     let (_, page) = app
         .get_as(
-            &format!("/api/v1/admin/activity-log?organization_id={globex_id}"),
+            &format!("/api/v1/admin/activity-log?company_id={globex_id}"),
             &admin,
         )
         .await;
-    assert_eq!(actions(&page), ["organization.create"]);
+    assert_eq!(actions(&page), ["company.create"]);
     let (_, page) = app
         .get_as(
             &format!(
@@ -134,21 +128,21 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
         .map(|k| k.as_str().unwrap())
         .collect();
     assert!(
-        kinds.contains(&"auth") && kinds.contains(&"organization"),
+        kinds.contains(&"auth") && kinds.contains(&"company"),
         "{kinds:?}"
     );
 
-    // The auditor sees Acme and what is outside any organization, not Globex.
+    // The auditor sees Acme and what is outside any company, not Globex.
     let (status, page) = app.get_as("/api/v1/admin/activity-log", &auditor).await;
     assert_eq!(status, StatusCode::OK, "{page}");
-    let orgs: Vec<&str> = page["items"]
+    let companies: Vec<&str> = page["items"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|e| e["organization"]["name"].as_str())
+        .filter_map(|e| e["company"]["name"].as_str())
         .collect();
-    assert!(orgs.contains(&"Acme"));
-    assert!(!orgs.contains(&"Globex"));
+    assert!(companies.contains(&"Acme"));
+    assert!(!companies.contains(&"Globex"));
     assert!(actions(&page).contains(&"user.create"));
 
     // Without the permission, nothing; bad paging is refused.

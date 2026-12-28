@@ -15,29 +15,29 @@ import {
 import { useForm } from "@mantine/form";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { ApiProblem } from "../api/problem";
-import { useAllOrganizations } from "../auth/guards";
+import { useAllCompanies } from "../auth/guards";
 import type { User } from "../auth/session";
 import {
   useCreateGroup,
   useUpdateGroup,
   type Group as UserGroup,
 } from "./groupsQueries";
-import { organizationOptions, userOptions } from "./options";
-import type { Organization } from "./organizationsQuery";
+import { companyOptions, userOptions } from "./options";
+import type { Company } from "./companiesQuery";
 
 interface Props {
   /** The group to edit, or `null` to create one. */
   group: UserGroup | null;
   users: readonly User[];
-  organizations: readonly Organization[];
+  companies: readonly Company[];
   /** After saving or cancelling. */
   onDone: () => void;
 }
 
-/** A group's name, description, members and organizations. */
-export function GroupForm({ group, users, organizations, onDone }: Props) {
+/** A group's name, description, members and companies. */
+export function GroupForm({ group, users, companies, onDone }: Props) {
   const isNew = group === null;
-  const allOrganizations = useAllOrganizations();
+  const allCompanies = useAllCompanies();
   const create = useCreateGroup();
   const update = useUpdateGroup();
   const mutation = isNew ? create : update;
@@ -48,8 +48,8 @@ export function GroupForm({ group, users, organizations, onDone }: Props) {
       name: group?.name ?? "",
       description: group?.description ?? "",
       member_ids: group?.member_ids ?? [],
-      organization_ids: group?.organization_ids ?? [],
-      auto_add_organizations: group?.auto_add_organizations ?? false,
+      company_ids: group?.company_ids ?? [],
+      auto_add_companies: group?.auto_add_companies ?? false,
     },
     validate: {
       name: (v) => (v.trim() === "" ? "Enter a name." : null),
@@ -117,31 +117,31 @@ export function GroupForm({ group, users, organizations, onDone }: Props) {
         />
         <Stack gap="sm">
           <MultiSelect
-            label="Organization Access"
+            label="Company Access"
             description="Members can access these, on top of their own."
-            placeholder="Search organizations"
-            data={organizationOptions(
-              organizations,
-              form.getValues().organization_ids,
+            placeholder="Search companies"
+            data={companyOptions(
+              companies,
+              form.getValues().company_ids,
             )}
             searchable
             clearable
-            nothingFoundMessage="No such organization"
-            key={form.key("organization_ids")}
-            {...form.getInputProps("organization_ids")}
+            nothingFoundMessage="No such company"
+            key={form.key("company_ids")}
+            {...form.getInputProps("company_ids")}
           />
           <Checkbox
-            label="Automatically add new organizations to this group"
+            label="Automatically add new companies to this group"
             description={
-              allOrganizations
+              allCompanies
                 ? undefined
-                : "Only someone with access to all organizations can turn this on."
+                : "Only someone with access to all companies can turn this on."
             }
             disabled={
-              !allOrganizations && !form.getValues().auto_add_organizations
+              !allCompanies && !form.getValues().auto_add_companies
             }
-            key={form.key("auto_add_organizations")}
-            {...form.getInputProps("auto_add_organizations", {
+            key={form.key("auto_add_companies")}
+            {...form.getInputProps("auto_add_companies", {
               type: "checkbox",
             })}
           />

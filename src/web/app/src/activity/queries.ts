@@ -13,7 +13,7 @@ export type LogPage = Schemas["LogPage"];
 /** Which entries of the log to show, and which page of them. */
 export interface LogFilter {
   user_id?: string;
-  organization_id?: string;
+  company_id?: string;
   category?: string;
   page: number;
   per_page: number;

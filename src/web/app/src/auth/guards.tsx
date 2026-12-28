@@ -16,8 +16,8 @@ import { ensureSession, type User } from "./session";
 export interface AppContext {
   user: User;
   permissions: readonly ServerPermission[];
-  /** Works in every organization (directly or as an administrator). */
-  allOrganizations: boolean;
+  /** Works in every company (directly or as an administrator). */
+  allCompanies: boolean;
 }
 
 interface GuardArgs {
@@ -48,7 +48,7 @@ export async function requireUser(
   return {
     user: session.user,
     permissions: session.permissions,
-    allOrganizations: session.all_organizations,
+    allCompanies: session.all_companies,
   };
 }
 
@@ -76,9 +76,9 @@ export function usePermissions(): readonly ServerPermission[] {
   return appRoute.useRouteContext().permissions;
 }
 
-/** Whether the signed-in user works in every organization. */
-export function useAllOrganizations(): boolean {
-  return appRoute.useRouteContext().allOrganizations;
+/** Whether the signed-in user works in every company. */
+export function useAllCompanies(): boolean {
+  return appRoute.useRouteContext().allCompanies;
 }
 
 /** Whether the signed-in user has `permission`. */

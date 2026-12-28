@@ -11,7 +11,7 @@ import { SidebarLink } from "./SidebarLink";
 import { SidebarSection } from "./SidebarSection";
 
 /**
- * The navigation outside an organization: Organizations, then the headers of
+ * The navigation outside a company: Companies, then the headers of
  * Admin with the pages the user may open under each.
  */
 export function MainSidebar() {
@@ -21,10 +21,10 @@ export function MainSidebar() {
   return (
     <div className={classes.top}>
       <SidebarLink
-        label="Organizations"
+        label="Companies"
         icon={IconBuilding}
-        active={isOpen("/organizations")}
-        link={{ to: "/organizations" }}
+        active={isOpen("/companies")}
+        link={{ to: "/companies" }}
       />
       {ADMIN_SECTIONS.map((section) => {
         const under = pages.filter((p) => p.section === section);

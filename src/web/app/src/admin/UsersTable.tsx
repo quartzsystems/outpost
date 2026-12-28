@@ -12,7 +12,7 @@ import { DataTable, type Column } from "../components/DataTable";
 import { UserAvatar } from "../components/UserAvatar";
 import type { Group as UserGroup } from "./groupsQueries";
 import { namesSummary } from "./options";
-import type { Organization } from "./organizationsQuery";
+import type { Company } from "./companiesQuery";
 import { BUILT_IN_ROLES } from "./roles";
 import type { Roles } from "./rolesQueries";
 
@@ -33,30 +33,30 @@ interface Props {
   users: readonly User[];
   roles: Roles;
   groups: readonly UserGroup[];
-  organizations: readonly Organization[];
+  companies: readonly Company[];
   onDelete: (user: User) => void;
 }
 
-export function UsersTable({ users, roles, groups, organizations, onDelete }: Props) {
+export function UsersTable({ users, roles, groups, companies, onDelete }: Props) {
   const me = useCurrentUser();
   const canManageAdmins = useCan("administrators.manage");
   const groupById = new Map(groups.map((g) => [g.id, g]));
-  const orgName = new Map(organizations.map((o) => [o.id, o.name]));
+  const orgName = new Map(companies.map((o) => [o.id, o.name]));
   const roleLabel = (user: User) =>
     user.role === "custom"
       ? (roles.custom.find((r) => r.id === user.custom_role_id)?.name ?? "Custom role")
       : BUILT_IN_ROLES[user.role].label;
-  /** Organizations given directly and through groups, by name. */
-  const organizationNames = (user: User) => {
-    const ids = new Set(user.organization_ids);
+  /** Companies given directly and through groups, by name. */
+  const companyNames = (user: User) => {
+    const ids = new Set(user.company_ids);
     for (const id of user.group_ids) {
-      for (const org of groupById.get(id)?.organization_ids ?? []) ids.add(org);
+      for (const company of groupById.get(id)?.company_ids ?? []) ids.add(company);
     }
-    return [...ids].map((id) => orgName.get(id) ?? "Organization you cannot access").sort();
+    return [...ids].map((id) => orgName.get(id) ?? "Company you cannot access").sort();
   };
   const groupNames = (user: User) => user.group_ids.flatMap((id) => groupById.get(id)?.name ?? []);
-  const organizationsText = (user: User) =>
-    user.role === "admin" || user.all_organizations ? "All Organizations" : organizationNames(user).join(", ");
+  const companiesText = (user: User) =>
+    user.role === "admin" || user.all_companies ? "All Companies" : companyNames(user).join(", ");
 
   const columns: Column<User>[] = [
     {
@@ -92,20 +92,20 @@ export function UsersTable({ users, roles, groups, organizations, onDelete }: Pr
       },
     },
     {
-      key: "organizations",
-      header: "Organizations",
-      sortValue: organizationsText,
+      key: "companies",
+      header: "Companies",
+      sortValue: companiesText,
       render: (user) => {
-        if (user.role === "admin" || user.all_organizations) return "All Organizations";
-        const orgs = organizationNames(user);
-        return orgs.length === 0 ? (
+        if (user.role === "admin" || user.all_companies) return "All Companies";
+        const companies = companyNames(user);
+        return companies.length === 0 ? (
           <Text span size="sm" c="dimmed">
             None
           </Text>
         ) : (
-          <Tooltip label={orgs.join(", ")} disabled={orgs.length <= 2} multiline maw="20rem">
+          <Tooltip label={companies.join(", ")} disabled={companies.length <= 2} multiline maw="20rem">
             <Text span size="sm">
-              {namesSummary(orgs)}
+              {namesSummary(companies)}
             </Text>
           </Tooltip>
         );

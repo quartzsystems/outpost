@@ -39,7 +39,7 @@ function NewGroupPage() {
         <GroupForm
           group={null}
           users={data.data.users}
-          organizations={data.data.organizations}
+          companies={data.data.companies}
           onDone={done}
         />
       )}

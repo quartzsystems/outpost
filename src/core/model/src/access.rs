@@ -2,20 +2,20 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Roles, permissions and organization access.
+//! Roles, permissions and company access.
 //!
 //! A user has one role: a built-in one, whose permissions are fixed here, or a
 //! custom one, whose permissions an administrator picks from [`Permission`]
-//! (all but the administrator-only ones). Organization access says which
-//! organizations the user works in: all of them, or the ones given to the user
+//! (all but the administrator-only ones). Company access says which
+//! companies the user works in: all of them, or the ones given to the user
 //! and to the user's groups. Administrators always have every permission and
-//! every organization.
+//! every company.
 
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
 use time::OffsetDateTime;
 
-use crate::{GroupId, OrganizationId, RoleId, User, UserId, ValidationError};
+use crate::{CompanyId, GroupId, RoleId, User, UserId, ValidationError};
 
 /// One thing a role may allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,19 +30,19 @@ pub enum Permission {
     PatchingManage,
     /// Create policies and assign them.
     PoliciesManage,
-    /// Create organizations; needs access to all organizations.
-    OrganizationsCreate,
-    /// Rename the organizations the user can access.
-    OrganizationsEdit,
-    /// Archive the organizations the user can access.
-    OrganizationsArchive,
+    /// Create companies; needs access to all companies.
+    CompaniesCreate,
+    /// Rename the companies the user can access.
+    CompaniesEdit,
+    /// Archive the companies the user can access.
+    CompaniesArchive,
     /// Add, edit and delete users other than administrators.
     UsersManage,
     /// Edit the groups the user belongs to, and create groups.
     GroupsManage,
     /// See the activity logs.
     ActivityLogsView,
-    /// Import data; needs access to all organizations.
+    /// Import data; needs access to all companies.
     DataImport,
     /// Export all data. Administrators only.
     DataExport,
@@ -61,9 +61,9 @@ impl Permission {
         Self::RemoteConnect,
         Self::PatchingManage,
         Self::PoliciesManage,
-        Self::OrganizationsCreate,
-        Self::OrganizationsEdit,
-        Self::OrganizationsArchive,
+        Self::CompaniesCreate,
+        Self::CompaniesEdit,
+        Self::CompaniesArchive,
         Self::UsersManage,
         Self::GroupsManage,
         Self::ActivityLogsView,
@@ -81,9 +81,9 @@ impl Permission {
             Self::RemoteConnect => "remote.connect",
             Self::PatchingManage => "patching.manage",
             Self::PoliciesManage => "policies.manage",
-            Self::OrganizationsCreate => "organizations.create",
-            Self::OrganizationsEdit => "organizations.edit",
-            Self::OrganizationsArchive => "organizations.archive",
+            Self::CompaniesCreate => "companies.create",
+            Self::CompaniesEdit => "companies.edit",
+            Self::CompaniesArchive => "companies.archive",
             Self::UsersManage => "users.manage",
             Self::GroupsManage => "groups.manage",
             Self::ActivityLogsView => "activity_logs.view",
@@ -245,9 +245,9 @@ impl BuiltInRole {
                 RemoteConnect,
                 PatchingManage,
                 PoliciesManage,
-                OrganizationsCreate,
-                OrganizationsEdit,
-                OrganizationsArchive,
+                CompaniesCreate,
+                CompaniesEdit,
+                CompaniesArchive,
                 UsersManage,
                 GroupsManage,
                 ActivityLogsView,
@@ -350,18 +350,18 @@ impl fmt::Display for Role {
     }
 }
 
-/// Which organizations someone works in.
+/// Which companies someone works in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OrganizationAccess {
+pub enum CompanyAccess {
     All,
-    Only(BTreeSet<OrganizationId>),
+    Only(BTreeSet<CompanyId>),
 }
 
-impl OrganizationAccess {
-    pub fn allows(&self, org: OrganizationId) -> bool {
+impl CompanyAccess {
+    pub fn allows(&self, company: CompanyId) -> bool {
         match self {
             Self::All => true,
-            Self::Only(orgs) => orgs.contains(&org),
+            Self::Only(companies) => companies.contains(&company),
         }
     }
 
@@ -371,37 +371,37 @@ impl OrganizationAccess {
 }
 
 /// What a signed-in user may do: computed from the role, the custom role's
-/// permissions and the user's and groups' organizations.
+/// permissions and the user's and groups' companies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
     pub permissions: PermissionSet,
-    pub organizations: OrganizationAccess,
+    pub companies: CompanyAccess,
     /// The groups the user belongs to.
     pub groups: BTreeSet<GroupId>,
 }
 
 impl Access {
     /// `custom` is the custom role's permissions (ignored for built-in
-    /// roles); `group_organizations` the organizations of the user's groups.
+    /// roles); `group_companies` the companies of the user's groups.
     pub fn for_user(
         user: &User,
         custom: PermissionSet,
-        group_organizations: impl IntoIterator<Item = OrganizationId>,
+        group_companies: impl IntoIterator<Item = CompanyId>,
     ) -> Self {
-        let organizations = if user.role.is_admin() || user.all_organizations {
-            OrganizationAccess::All
+        let companies = if user.role.is_admin() || user.all_companies {
+            CompanyAccess::All
         } else {
-            OrganizationAccess::Only(
-                user.organization_ids
+            CompanyAccess::Only(
+                user.company_ids
                     .iter()
                     .copied()
-                    .chain(group_organizations)
+                    .chain(group_companies)
                     .collect(),
             )
         };
         Self {
             permissions: user.role.permissions(custom),
-            organizations,
+            companies,
             groups: user.group_ids.iter().copied().collect(),
         }
     }
@@ -479,18 +479,18 @@ impl RoleInput {
     }
 }
 
-/// A group of users, and the organizations its members can access.
+/// A group of users, and the companies its members can access.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub id: GroupId,
     pub short_id: i64,
     pub name: String,
     pub description: String,
-    /// New organizations are added to the group as they are created.
-    pub auto_add_organizations: bool,
+    /// New companies are added to the group as they are created.
+    pub auto_add_companies: bool,
     /// Active members only.
     pub member_ids: Vec<UserId>,
-    pub organization_ids: Vec<OrganizationId>,
+    pub company_ids: Vec<CompanyId>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -500,25 +500,25 @@ pub struct Group {
 pub struct GroupInput {
     pub name: String,
     pub description: String,
-    pub auto_add_organizations: bool,
+    pub auto_add_companies: bool,
     pub member_ids: BTreeSet<UserId>,
-    pub organization_ids: BTreeSet<OrganizationId>,
+    pub company_ids: BTreeSet<CompanyId>,
 }
 
 impl GroupInput {
     pub fn new(
         name: &str,
         description: &str,
-        auto_add_organizations: bool,
+        auto_add_companies: bool,
         member_ids: impl IntoIterator<Item = UserId>,
-        organization_ids: impl IntoIterator<Item = OrganizationId>,
+        company_ids: impl IntoIterator<Item = CompanyId>,
     ) -> Result<Self, ValidationError> {
         Ok(Self {
             name: label("name", name)?,
             description: description_text(description)?,
-            auto_add_organizations,
+            auto_add_companies,
             member_ids: member_ids.into_iter().collect(),
-            organization_ids: organization_ids.into_iter().collect(),
+            company_ids: company_ids.into_iter().collect(),
         })
     }
 }
@@ -615,11 +615,11 @@ mod tests {
     }
 
     #[test]
-    fn organization_access() {
-        let a = OrganizationId::new();
-        let b = OrganizationId::new();
-        assert!(OrganizationAccess::All.allows(a));
-        let only = OrganizationAccess::Only([a].into());
+    fn company_access() {
+        let a = CompanyId::new();
+        let b = CompanyId::new();
+        assert!(CompanyAccess::All.allows(a));
+        let only = CompanyAccess::Only([a].into());
         assert!(only.allows(a));
         assert!(!only.allows(b));
     }

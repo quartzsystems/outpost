@@ -13,23 +13,23 @@ export const queryKeys = {
   branding: ["branding"],
   brandingSettings: ["settings", "branding"],
   emailSettings: ["settings", "email"],
-  /** The default organization sidebar; organizations' own are under organizationSidebars. */
-  defaultSidebar: ["settings", "organization-sidebar"],
+  /** The default company sidebar; companies' own are under companySidebars. */
+  defaultSidebar: ["settings", "company-sidebar"],
   users: ["users"],
   roles: ["roles"],
   groups: ["groups"],
-  /** Every organization the user can access, for pickers; also the prefix of the keys below. */
-  organizations: ["organizations"],
-  organizationPages: ["organizations", "page"],
-  organizationShortcuts: ["organizations", "shortcuts"],
-  organizationDetails: ["organizations", "detail"],
-  /** The sidebar an organization shows, by organization short id. */
-  organizationSidebars: ["organizations", "sidebar"],
-  /** An organization's home page and its activity feed, by organization short id. */
-  organizationHome: ["organizations", "home"],
-  organizationActivity: ["organizations", "activity"],
-  organizationTypes: ["organization-types"],
-  organizationStatuses: ["organization-statuses"],
+  /** Every company the user can access, for pickers; also the prefix of the keys below. */
+  companies: ["companies"],
+  companyPages: ["companies", "page"],
+  companyShortcuts: ["companies", "shortcuts"],
+  companyDetails: ["companies", "detail"],
+  /** The sidebar a company shows, by company short id. */
+  companySidebars: ["companies", "sidebar"],
+  /** A company's home page and its activity feed, by company short id. */
+  companyHome: ["companies", "home"],
+  companyActivity: ["companies", "activity"],
+  companyTypes: ["company-types"],
+  companyStatuses: ["company-statuses"],
   /** Admin's Activity Logs: a page of them by filter, and the kinds of action. */
   activityLog: ["activity-log"],
   activityLogCategories: ["activity-log", "categories"],

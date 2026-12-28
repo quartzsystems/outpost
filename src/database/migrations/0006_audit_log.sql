@@ -4,12 +4,12 @@
 
 -- Append-only audit trail, written in the same transaction as the change it
 -- records. `at` is the event time; rows are never updated, so there is no
--- updated_at. organization_id is null for instance-level events such as login.
+-- updated_at. company_id is null for instance-level events such as login.
 create table audit_log (
     id              uuid primary key,
     at              timestamptz not null default now(),
     actor_id        uuid null references users (id),
-    organization_id uuid null references organizations (id),
+    company_id uuid null references companies (id),
     action          text not null,
     resource_type   text not null,
     resource_id     uuid null,
@@ -17,7 +17,7 @@ create table audit_log (
     detail          jsonb not null default '{}'::jsonb
 );
 
-create index audit_log_organization_id_idx on audit_log (organization_id, at);
+create index audit_log_company_id_idx on audit_log (company_id, at);
 create index audit_log_actor_id_idx on audit_log (actor_id, at);
 create index audit_log_resource_idx on audit_log (resource_type, resource_id);
 create index audit_log_at_idx on audit_log (at);

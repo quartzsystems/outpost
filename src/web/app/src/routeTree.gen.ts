@@ -21,35 +21,35 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AppSplatRouteImport } from './routes/_app/$'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
-import { Route as AppOrganizationsRouteRouteImport } from './routes/_app/organizations/route'
+import { Route as AppCompaniesRouteRouteImport } from './routes/_app/companies/route'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppAdminActivityLogsRouteImport } from './routes/_app/admin/activity-logs'
+import { Route as AppAdminCompanySidebarRouteImport } from './routes/_app/admin/company-sidebar'
+import { Route as AppAdminCompanyStatusesRouteImport } from './routes/_app/admin/company-statuses'
+import { Route as AppAdminCompanyTypesRouteImport } from './routes/_app/admin/company-types'
 import { Route as AppAdminExportRouteImport } from './routes/_app/admin/export'
 import { Route as AppAdminGroupsRouteRouteImport } from './routes/_app/admin/groups/route'
 import { Route as AppAdminImportRouteImport } from './routes/_app/admin/import'
-import { Route as AppAdminOrganizationSidebarRouteImport } from './routes/_app/admin/organization-sidebar'
-import { Route as AppAdminOrganizationStatusesRouteImport } from './routes/_app/admin/organization-statuses'
-import { Route as AppAdminOrganizationTypesRouteImport } from './routes/_app/admin/organization-types'
 import { Route as AppAdminRolesRouteRouteImport } from './routes/_app/admin/roles/route'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminUsersRouteRouteImport } from './routes/_app/admin/users/route'
-import { Route as AppOrganizationsIndexRouteImport } from './routes/_app/organizations/index'
-import { Route as AppOrganizationsShortIdRouteRouteImport } from './routes/_app/organizations/$shortId/route'
-import { Route as AppOrganizationsNewRouteImport } from './routes/_app/organizations/new'
+import { Route as AppCompaniesIndexRouteImport } from './routes/_app/companies/index'
+import { Route as AppCompaniesShortIdRouteRouteImport } from './routes/_app/companies/$shortId/route'
+import { Route as AppCompaniesNewRouteImport } from './routes/_app/companies/new'
 import { Route as AppAdminGroupsIndexRouteImport } from './routes/_app/admin/groups/index'
 import { Route as AppAdminGroupsNewRouteImport } from './routes/_app/admin/groups/new'
 import { Route as AppAdminRolesIndexRouteImport } from './routes/_app/admin/roles/index'
 import { Route as AppAdminRolesNewRouteImport } from './routes/_app/admin/roles/new'
 import { Route as AppAdminUsersIndexRouteImport } from './routes/_app/admin/users/index'
 import { Route as AppAdminUsersNewRouteImport } from './routes/_app/admin/users/new'
-import { Route as AppOrganizationsShortIdIndexRouteImport } from './routes/_app/organizations/$shortId/index'
-import { Route as AppOrganizationsShortIdAlertsRouteImport } from './routes/_app/organizations/$shortId/alerts'
-import { Route as AppOrganizationsShortIdDevicesRouteImport } from './routes/_app/organizations/$shortId/devices'
-import { Route as AppOrganizationsShortIdEditRouteImport } from './routes/_app/organizations/$shortId/edit'
-import { Route as AppOrganizationsShortIdLocationsRouteImport } from './routes/_app/organizations/$shortId/locations'
-import { Route as AppOrganizationsShortIdPatchingRouteImport } from './routes/_app/organizations/$shortId/patching'
-import { Route as AppOrganizationsShortIdPoliciesRouteImport } from './routes/_app/organizations/$shortId/policies'
-import { Route as AppOrganizationsShortIdScriptsRouteImport } from './routes/_app/organizations/$shortId/scripts'
+import { Route as AppCompaniesShortIdIndexRouteImport } from './routes/_app/companies/$shortId/index'
+import { Route as AppCompaniesShortIdAlertsRouteImport } from './routes/_app/companies/$shortId/alerts'
+import { Route as AppCompaniesShortIdDevicesRouteImport } from './routes/_app/companies/$shortId/devices'
+import { Route as AppCompaniesShortIdEditRouteImport } from './routes/_app/companies/$shortId/edit'
+import { Route as AppCompaniesShortIdPatchingRouteImport } from './routes/_app/companies/$shortId/patching'
+import { Route as AppCompaniesShortIdPoliciesRouteImport } from './routes/_app/companies/$shortId/policies'
+import { Route as AppCompaniesShortIdScriptsRouteImport } from './routes/_app/companies/$shortId/scripts'
+import { Route as AppCompaniesShortIdSitesRouteImport } from './routes/_app/companies/$shortId/sites'
 import { Route as AppAdminGroupsShortIdEditRouteImport } from './routes/_app/admin/groups/$shortId.edit'
 import { Route as AppAdminRolesShortIdEditRouteImport } from './routes/_app/admin/roles/$shortId.edit'
 import { Route as AppAdminUsersShortIdEditRouteImport } from './routes/_app/admin/users/$shortId.edit'
@@ -93,9 +93,9 @@ const AppAdminRoute = AppAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppRoute,
 } as any)
-const AppOrganizationsRouteRoute = AppOrganizationsRouteRouteImport.update({
-  id: '/organizations',
-  path: '/organizations',
+const AppCompaniesRouteRoute = AppCompaniesRouteRouteImport.update({
+  id: '/companies',
+  path: '/companies',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
@@ -106,6 +106,21 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
 const AppAdminActivityLogsRoute = AppAdminActivityLogsRouteImport.update({
   id: '/activity-logs',
   path: '/activity-logs',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminCompanySidebarRoute = AppAdminCompanySidebarRouteImport.update({
+  id: '/company-sidebar',
+  path: '/company-sidebar',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminCompanyStatusesRoute = AppAdminCompanyStatusesRouteImport.update({
+  id: '/company-statuses',
+  path: '/company-statuses',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminCompanyTypesRoute = AppAdminCompanyTypesRouteImport.update({
+  id: '/company-types',
+  path: '/company-types',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminExportRoute = AppAdminExportRouteImport.update({
@@ -123,24 +138,6 @@ const AppAdminImportRoute = AppAdminImportRouteImport.update({
   path: '/import',
   getParentRoute: () => AppAdminRoute,
 } as any)
-const AppAdminOrganizationSidebarRoute =
-  AppAdminOrganizationSidebarRouteImport.update({
-    id: '/organization-sidebar',
-    path: '/organization-sidebar',
-    getParentRoute: () => AppAdminRoute,
-  } as any)
-const AppAdminOrganizationStatusesRoute =
-  AppAdminOrganizationStatusesRouteImport.update({
-    id: '/organization-statuses',
-    path: '/organization-statuses',
-    getParentRoute: () => AppAdminRoute,
-  } as any)
-const AppAdminOrganizationTypesRoute =
-  AppAdminOrganizationTypesRouteImport.update({
-    id: '/organization-types',
-    path: '/organization-types',
-    getParentRoute: () => AppAdminRoute,
-  } as any)
 const AppAdminRolesRouteRoute = AppAdminRolesRouteRouteImport.update({
   id: '/roles',
   path: '/roles',
@@ -156,21 +153,21 @@ const AppAdminUsersRouteRoute = AppAdminUsersRouteRouteImport.update({
   path: '/users',
   getParentRoute: () => AppAdminRoute,
 } as any)
-const AppOrganizationsIndexRoute = AppOrganizationsIndexRouteImport.update({
+const AppCompaniesIndexRoute = AppCompaniesIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AppOrganizationsRouteRoute,
+  getParentRoute: () => AppCompaniesRouteRoute,
 } as any)
-const AppOrganizationsShortIdRouteRoute =
-  AppOrganizationsShortIdRouteRouteImport.update({
+const AppCompaniesShortIdRouteRoute =
+  AppCompaniesShortIdRouteRouteImport.update({
     id: '/$shortId',
     path: '/$shortId',
-    getParentRoute: () => AppOrganizationsRouteRoute,
+    getParentRoute: () => AppCompaniesRouteRoute,
   } as any)
-const AppOrganizationsNewRoute = AppOrganizationsNewRouteImport.update({
+const AppCompaniesNewRoute = AppCompaniesNewRouteImport.update({
   id: '/new',
   path: '/new',
-  getParentRoute: () => AppOrganizationsRouteRoute,
+  getParentRoute: () => AppCompaniesRouteRoute,
 } as any)
 const AppAdminGroupsIndexRoute = AppAdminGroupsIndexRouteImport.update({
   id: '/',
@@ -202,53 +199,52 @@ const AppAdminUsersNewRoute = AppAdminUsersNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AppAdminUsersRouteRoute,
 } as any)
-const AppOrganizationsShortIdIndexRoute =
-  AppOrganizationsShortIdIndexRouteImport.update({
+const AppCompaniesShortIdIndexRoute =
+  AppCompaniesShortIdIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
-const AppOrganizationsShortIdAlertsRoute =
-  AppOrganizationsShortIdAlertsRouteImport.update({
+const AppCompaniesShortIdAlertsRoute =
+  AppCompaniesShortIdAlertsRouteImport.update({
     id: '/alerts',
     path: '/alerts',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
-const AppOrganizationsShortIdDevicesRoute =
-  AppOrganizationsShortIdDevicesRouteImport.update({
+const AppCompaniesShortIdDevicesRoute =
+  AppCompaniesShortIdDevicesRouteImport.update({
     id: '/devices',
     path: '/devices',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
-const AppOrganizationsShortIdEditRoute =
-  AppOrganizationsShortIdEditRouteImport.update({
-    id: '/edit',
-    path: '/edit',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
-  } as any)
-const AppOrganizationsShortIdLocationsRoute =
-  AppOrganizationsShortIdLocationsRouteImport.update({
-    id: '/locations',
-    path: '/locations',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
-  } as any)
-const AppOrganizationsShortIdPatchingRoute =
-  AppOrganizationsShortIdPatchingRouteImport.update({
+const AppCompaniesShortIdEditRoute = AppCompaniesShortIdEditRouteImport.update({
+  id: '/edit',
+  path: '/edit',
+  getParentRoute: () => AppCompaniesShortIdRouteRoute,
+} as any)
+const AppCompaniesShortIdPatchingRoute =
+  AppCompaniesShortIdPatchingRouteImport.update({
     id: '/patching',
     path: '/patching',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
-const AppOrganizationsShortIdPoliciesRoute =
-  AppOrganizationsShortIdPoliciesRouteImport.update({
+const AppCompaniesShortIdPoliciesRoute =
+  AppCompaniesShortIdPoliciesRouteImport.update({
     id: '/policies',
     path: '/policies',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
-const AppOrganizationsShortIdScriptsRoute =
-  AppOrganizationsShortIdScriptsRouteImport.update({
+const AppCompaniesShortIdScriptsRoute =
+  AppCompaniesShortIdScriptsRouteImport.update({
     id: '/scripts',
     path: '/scripts',
-    getParentRoute: () => AppOrganizationsShortIdRouteRoute,
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
+  } as any)
+const AppCompaniesShortIdSitesRoute =
+  AppCompaniesShortIdSitesRouteImport.update({
+    id: '/sites',
+    path: '/sites',
+    getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
 const AppAdminGroupsShortIdEditRoute =
   AppAdminGroupsShortIdEditRouteImport.update({
@@ -274,38 +270,38 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/organizations': typeof AppOrganizationsRouteRouteWithChildren
+  '/companies': typeof AppCompaniesRouteRouteWithChildren
   '/$': typeof AppSplatRoute
   '/account': typeof AppAccountRoute
   '/admin': typeof AppAdminRouteWithChildren
   '/admin/groups': typeof AppAdminGroupsRouteRouteWithChildren
   '/admin/roles': typeof AppAdminRolesRouteRouteWithChildren
   '/admin/users': typeof AppAdminUsersRouteRouteWithChildren
-  '/organizations/$shortId': typeof AppOrganizationsShortIdRouteRouteWithChildren
+  '/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
   '/admin/activity-logs': typeof AppAdminActivityLogsRoute
+  '/admin/company-sidebar': typeof AppAdminCompanySidebarRoute
+  '/admin/company-statuses': typeof AppAdminCompanyStatusesRoute
+  '/admin/company-types': typeof AppAdminCompanyTypesRoute
   '/admin/export': typeof AppAdminExportRoute
   '/admin/import': typeof AppAdminImportRoute
-  '/admin/organization-sidebar': typeof AppAdminOrganizationSidebarRoute
-  '/admin/organization-statuses': typeof AppAdminOrganizationStatusesRoute
-  '/admin/organization-types': typeof AppAdminOrganizationTypesRoute
   '/admin/settings': typeof AppAdminSettingsRoute
-  '/organizations/new': typeof AppOrganizationsNewRoute
+  '/companies/new': typeof AppCompaniesNewRoute
   '/admin/': typeof AppAdminIndexRoute
-  '/organizations/': typeof AppOrganizationsIndexRoute
+  '/companies/': typeof AppCompaniesIndexRoute
   '/admin/groups/new': typeof AppAdminGroupsNewRoute
   '/admin/roles/new': typeof AppAdminRolesNewRoute
   '/admin/users/new': typeof AppAdminUsersNewRoute
-  '/organizations/$shortId/alerts': typeof AppOrganizationsShortIdAlertsRoute
-  '/organizations/$shortId/devices': typeof AppOrganizationsShortIdDevicesRoute
-  '/organizations/$shortId/edit': typeof AppOrganizationsShortIdEditRoute
-  '/organizations/$shortId/locations': typeof AppOrganizationsShortIdLocationsRoute
-  '/organizations/$shortId/patching': typeof AppOrganizationsShortIdPatchingRoute
-  '/organizations/$shortId/policies': typeof AppOrganizationsShortIdPoliciesRoute
-  '/organizations/$shortId/scripts': typeof AppOrganizationsShortIdScriptsRoute
+  '/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
+  '/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
+  '/companies/$shortId/edit': typeof AppCompaniesShortIdEditRoute
+  '/companies/$shortId/patching': typeof AppCompaniesShortIdPatchingRoute
+  '/companies/$shortId/policies': typeof AppCompaniesShortIdPoliciesRoute
+  '/companies/$shortId/scripts': typeof AppCompaniesShortIdScriptsRoute
+  '/companies/$shortId/sites': typeof AppCompaniesShortIdSitesRoute
   '/admin/groups/': typeof AppAdminGroupsIndexRoute
   '/admin/roles/': typeof AppAdminRolesIndexRoute
   '/admin/users/': typeof AppAdminUsersIndexRoute
-  '/organizations/$shortId/': typeof AppOrganizationsShortIdIndexRoute
+  '/companies/$shortId/': typeof AppCompaniesShortIdIndexRoute
   '/admin/groups/$shortId/edit': typeof AppAdminGroupsShortIdEditRoute
   '/admin/roles/$shortId/edit': typeof AppAdminRolesShortIdEditRoute
   '/admin/users/$shortId/edit': typeof AppAdminUsersShortIdEditRoute
@@ -318,29 +314,29 @@ export interface FileRoutesByTo {
   '/$': typeof AppSplatRoute
   '/account': typeof AppAccountRoute
   '/admin/activity-logs': typeof AppAdminActivityLogsRoute
+  '/admin/company-sidebar': typeof AppAdminCompanySidebarRoute
+  '/admin/company-statuses': typeof AppAdminCompanyStatusesRoute
+  '/admin/company-types': typeof AppAdminCompanyTypesRoute
   '/admin/export': typeof AppAdminExportRoute
   '/admin/import': typeof AppAdminImportRoute
-  '/admin/organization-sidebar': typeof AppAdminOrganizationSidebarRoute
-  '/admin/organization-statuses': typeof AppAdminOrganizationStatusesRoute
-  '/admin/organization-types': typeof AppAdminOrganizationTypesRoute
   '/admin/settings': typeof AppAdminSettingsRoute
-  '/organizations/new': typeof AppOrganizationsNewRoute
+  '/companies/new': typeof AppCompaniesNewRoute
   '/admin': typeof AppAdminIndexRoute
-  '/organizations': typeof AppOrganizationsIndexRoute
+  '/companies': typeof AppCompaniesIndexRoute
   '/admin/groups/new': typeof AppAdminGroupsNewRoute
   '/admin/roles/new': typeof AppAdminRolesNewRoute
   '/admin/users/new': typeof AppAdminUsersNewRoute
-  '/organizations/$shortId/alerts': typeof AppOrganizationsShortIdAlertsRoute
-  '/organizations/$shortId/devices': typeof AppOrganizationsShortIdDevicesRoute
-  '/organizations/$shortId/edit': typeof AppOrganizationsShortIdEditRoute
-  '/organizations/$shortId/locations': typeof AppOrganizationsShortIdLocationsRoute
-  '/organizations/$shortId/patching': typeof AppOrganizationsShortIdPatchingRoute
-  '/organizations/$shortId/policies': typeof AppOrganizationsShortIdPoliciesRoute
-  '/organizations/$shortId/scripts': typeof AppOrganizationsShortIdScriptsRoute
+  '/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
+  '/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
+  '/companies/$shortId/edit': typeof AppCompaniesShortIdEditRoute
+  '/companies/$shortId/patching': typeof AppCompaniesShortIdPatchingRoute
+  '/companies/$shortId/policies': typeof AppCompaniesShortIdPoliciesRoute
+  '/companies/$shortId/scripts': typeof AppCompaniesShortIdScriptsRoute
+  '/companies/$shortId/sites': typeof AppCompaniesShortIdSitesRoute
   '/admin/groups': typeof AppAdminGroupsIndexRoute
   '/admin/roles': typeof AppAdminRolesIndexRoute
   '/admin/users': typeof AppAdminUsersIndexRoute
-  '/organizations/$shortId': typeof AppOrganizationsShortIdIndexRoute
+  '/companies/$shortId': typeof AppCompaniesShortIdIndexRoute
   '/admin/groups/$shortId/edit': typeof AppAdminGroupsShortIdEditRoute
   '/admin/roles/$shortId/edit': typeof AppAdminRolesShortIdEditRoute
   '/admin/users/$shortId/edit': typeof AppAdminUsersShortIdEditRoute
@@ -352,38 +348,38 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/_app/organizations': typeof AppOrganizationsRouteRouteWithChildren
+  '/_app/companies': typeof AppCompaniesRouteRouteWithChildren
   '/_app/$': typeof AppSplatRoute
   '/_app/account': typeof AppAccountRoute
   '/_app/admin': typeof AppAdminRouteWithChildren
   '/_app/admin/groups': typeof AppAdminGroupsRouteRouteWithChildren
   '/_app/admin/roles': typeof AppAdminRolesRouteRouteWithChildren
   '/_app/admin/users': typeof AppAdminUsersRouteRouteWithChildren
-  '/_app/organizations/$shortId': typeof AppOrganizationsShortIdRouteRouteWithChildren
+  '/_app/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
   '/_app/admin/activity-logs': typeof AppAdminActivityLogsRoute
+  '/_app/admin/company-sidebar': typeof AppAdminCompanySidebarRoute
+  '/_app/admin/company-statuses': typeof AppAdminCompanyStatusesRoute
+  '/_app/admin/company-types': typeof AppAdminCompanyTypesRoute
   '/_app/admin/export': typeof AppAdminExportRoute
   '/_app/admin/import': typeof AppAdminImportRoute
-  '/_app/admin/organization-sidebar': typeof AppAdminOrganizationSidebarRoute
-  '/_app/admin/organization-statuses': typeof AppAdminOrganizationStatusesRoute
-  '/_app/admin/organization-types': typeof AppAdminOrganizationTypesRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
-  '/_app/organizations/new': typeof AppOrganizationsNewRoute
+  '/_app/companies/new': typeof AppCompaniesNewRoute
   '/_app/admin/': typeof AppAdminIndexRoute
-  '/_app/organizations/': typeof AppOrganizationsIndexRoute
+  '/_app/companies/': typeof AppCompaniesIndexRoute
   '/_app/admin/groups/new': typeof AppAdminGroupsNewRoute
   '/_app/admin/roles/new': typeof AppAdminRolesNewRoute
   '/_app/admin/users/new': typeof AppAdminUsersNewRoute
-  '/_app/organizations/$shortId/alerts': typeof AppOrganizationsShortIdAlertsRoute
-  '/_app/organizations/$shortId/devices': typeof AppOrganizationsShortIdDevicesRoute
-  '/_app/organizations/$shortId/edit': typeof AppOrganizationsShortIdEditRoute
-  '/_app/organizations/$shortId/locations': typeof AppOrganizationsShortIdLocationsRoute
-  '/_app/organizations/$shortId/patching': typeof AppOrganizationsShortIdPatchingRoute
-  '/_app/organizations/$shortId/policies': typeof AppOrganizationsShortIdPoliciesRoute
-  '/_app/organizations/$shortId/scripts': typeof AppOrganizationsShortIdScriptsRoute
+  '/_app/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
+  '/_app/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
+  '/_app/companies/$shortId/edit': typeof AppCompaniesShortIdEditRoute
+  '/_app/companies/$shortId/patching': typeof AppCompaniesShortIdPatchingRoute
+  '/_app/companies/$shortId/policies': typeof AppCompaniesShortIdPoliciesRoute
+  '/_app/companies/$shortId/scripts': typeof AppCompaniesShortIdScriptsRoute
+  '/_app/companies/$shortId/sites': typeof AppCompaniesShortIdSitesRoute
   '/_app/admin/groups/': typeof AppAdminGroupsIndexRoute
   '/_app/admin/roles/': typeof AppAdminRolesIndexRoute
   '/_app/admin/users/': typeof AppAdminUsersIndexRoute
-  '/_app/organizations/$shortId/': typeof AppOrganizationsShortIdIndexRoute
+  '/_app/companies/$shortId/': typeof AppCompaniesShortIdIndexRoute
   '/_app/admin/groups/$shortId/edit': typeof AppAdminGroupsShortIdEditRoute
   '/_app/admin/roles/$shortId/edit': typeof AppAdminRolesShortIdEditRoute
   '/_app/admin/users/$shortId/edit': typeof AppAdminUsersShortIdEditRoute
@@ -395,38 +391,38 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
-    | '/organizations'
+    | '/companies'
     | '/$'
     | '/account'
     | '/admin'
     | '/admin/groups'
     | '/admin/roles'
     | '/admin/users'
-    | '/organizations/$shortId'
+    | '/companies/$shortId'
     | '/admin/activity-logs'
+    | '/admin/company-sidebar'
+    | '/admin/company-statuses'
+    | '/admin/company-types'
     | '/admin/export'
     | '/admin/import'
-    | '/admin/organization-sidebar'
-    | '/admin/organization-statuses'
-    | '/admin/organization-types'
     | '/admin/settings'
-    | '/organizations/new'
+    | '/companies/new'
     | '/admin/'
-    | '/organizations/'
+    | '/companies/'
     | '/admin/groups/new'
     | '/admin/roles/new'
     | '/admin/users/new'
-    | '/organizations/$shortId/alerts'
-    | '/organizations/$shortId/devices'
-    | '/organizations/$shortId/edit'
-    | '/organizations/$shortId/locations'
-    | '/organizations/$shortId/patching'
-    | '/organizations/$shortId/policies'
-    | '/organizations/$shortId/scripts'
+    | '/companies/$shortId/alerts'
+    | '/companies/$shortId/devices'
+    | '/companies/$shortId/edit'
+    | '/companies/$shortId/patching'
+    | '/companies/$shortId/policies'
+    | '/companies/$shortId/scripts'
+    | '/companies/$shortId/sites'
     | '/admin/groups/'
     | '/admin/roles/'
     | '/admin/users/'
-    | '/organizations/$shortId/'
+    | '/companies/$shortId/'
     | '/admin/groups/$shortId/edit'
     | '/admin/roles/$shortId/edit'
     | '/admin/users/$shortId/edit'
@@ -439,29 +435,29 @@ export interface FileRouteTypes {
     | '/$'
     | '/account'
     | '/admin/activity-logs'
+    | '/admin/company-sidebar'
+    | '/admin/company-statuses'
+    | '/admin/company-types'
     | '/admin/export'
     | '/admin/import'
-    | '/admin/organization-sidebar'
-    | '/admin/organization-statuses'
-    | '/admin/organization-types'
     | '/admin/settings'
-    | '/organizations/new'
+    | '/companies/new'
     | '/admin'
-    | '/organizations'
+    | '/companies'
     | '/admin/groups/new'
     | '/admin/roles/new'
     | '/admin/users/new'
-    | '/organizations/$shortId/alerts'
-    | '/organizations/$shortId/devices'
-    | '/organizations/$shortId/edit'
-    | '/organizations/$shortId/locations'
-    | '/organizations/$shortId/patching'
-    | '/organizations/$shortId/policies'
-    | '/organizations/$shortId/scripts'
+    | '/companies/$shortId/alerts'
+    | '/companies/$shortId/devices'
+    | '/companies/$shortId/edit'
+    | '/companies/$shortId/patching'
+    | '/companies/$shortId/policies'
+    | '/companies/$shortId/scripts'
+    | '/companies/$shortId/sites'
     | '/admin/groups'
     | '/admin/roles'
     | '/admin/users'
-    | '/organizations/$shortId'
+    | '/companies/$shortId'
     | '/admin/groups/$shortId/edit'
     | '/admin/roles/$shortId/edit'
     | '/admin/users/$shortId/edit'
@@ -472,38 +468,38 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
-    | '/_app/organizations'
+    | '/_app/companies'
     | '/_app/$'
     | '/_app/account'
     | '/_app/admin'
     | '/_app/admin/groups'
     | '/_app/admin/roles'
     | '/_app/admin/users'
-    | '/_app/organizations/$shortId'
+    | '/_app/companies/$shortId'
     | '/_app/admin/activity-logs'
+    | '/_app/admin/company-sidebar'
+    | '/_app/admin/company-statuses'
+    | '/_app/admin/company-types'
     | '/_app/admin/export'
     | '/_app/admin/import'
-    | '/_app/admin/organization-sidebar'
-    | '/_app/admin/organization-statuses'
-    | '/_app/admin/organization-types'
     | '/_app/admin/settings'
-    | '/_app/organizations/new'
+    | '/_app/companies/new'
     | '/_app/admin/'
-    | '/_app/organizations/'
+    | '/_app/companies/'
     | '/_app/admin/groups/new'
     | '/_app/admin/roles/new'
     | '/_app/admin/users/new'
-    | '/_app/organizations/$shortId/alerts'
-    | '/_app/organizations/$shortId/devices'
-    | '/_app/organizations/$shortId/edit'
-    | '/_app/organizations/$shortId/locations'
-    | '/_app/organizations/$shortId/patching'
-    | '/_app/organizations/$shortId/policies'
-    | '/_app/organizations/$shortId/scripts'
+    | '/_app/companies/$shortId/alerts'
+    | '/_app/companies/$shortId/devices'
+    | '/_app/companies/$shortId/edit'
+    | '/_app/companies/$shortId/patching'
+    | '/_app/companies/$shortId/policies'
+    | '/_app/companies/$shortId/scripts'
+    | '/_app/companies/$shortId/sites'
     | '/_app/admin/groups/'
     | '/_app/admin/roles/'
     | '/_app/admin/users/'
-    | '/_app/organizations/$shortId/'
+    | '/_app/companies/$shortId/'
     | '/_app/admin/groups/$shortId/edit'
     | '/_app/admin/roles/$shortId/edit'
     | '/_app/admin/users/$shortId/edit'
@@ -575,11 +571,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/organizations': {
-      id: '/_app/organizations'
-      path: '/organizations'
-      fullPath: '/organizations'
-      preLoaderRoute: typeof AppOrganizationsRouteRouteImport
+    '/_app/companies': {
+      id: '/_app/companies'
+      path: '/companies'
+      fullPath: '/companies'
+      preLoaderRoute: typeof AppCompaniesRouteRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/admin/': {
@@ -594,6 +590,27 @@ declare module '@tanstack/react-router' {
       path: '/activity-logs'
       fullPath: '/admin/activity-logs'
       preLoaderRoute: typeof AppAdminActivityLogsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/company-sidebar': {
+      id: '/_app/admin/company-sidebar'
+      path: '/company-sidebar'
+      fullPath: '/admin/company-sidebar'
+      preLoaderRoute: typeof AppAdminCompanySidebarRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/company-statuses': {
+      id: '/_app/admin/company-statuses'
+      path: '/company-statuses'
+      fullPath: '/admin/company-statuses'
+      preLoaderRoute: typeof AppAdminCompanyStatusesRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/company-types': {
+      id: '/_app/admin/company-types'
+      path: '/company-types'
+      fullPath: '/admin/company-types'
+      preLoaderRoute: typeof AppAdminCompanyTypesRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/export': {
@@ -617,27 +634,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminImportRouteImport
       parentRoute: typeof AppAdminRoute
     }
-    '/_app/admin/organization-sidebar': {
-      id: '/_app/admin/organization-sidebar'
-      path: '/organization-sidebar'
-      fullPath: '/admin/organization-sidebar'
-      preLoaderRoute: typeof AppAdminOrganizationSidebarRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/organization-statuses': {
-      id: '/_app/admin/organization-statuses'
-      path: '/organization-statuses'
-      fullPath: '/admin/organization-statuses'
-      preLoaderRoute: typeof AppAdminOrganizationStatusesRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
-    '/_app/admin/organization-types': {
-      id: '/_app/admin/organization-types'
-      path: '/organization-types'
-      fullPath: '/admin/organization-types'
-      preLoaderRoute: typeof AppAdminOrganizationTypesRouteImport
-      parentRoute: typeof AppAdminRoute
-    }
     '/_app/admin/roles': {
       id: '/_app/admin/roles'
       path: '/roles'
@@ -659,26 +655,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsersRouteRouteImport
       parentRoute: typeof AppAdminRoute
     }
-    '/_app/organizations/': {
-      id: '/_app/organizations/'
+    '/_app/companies/': {
+      id: '/_app/companies/'
       path: '/'
-      fullPath: '/organizations/'
-      preLoaderRoute: typeof AppOrganizationsIndexRouteImport
-      parentRoute: typeof AppOrganizationsRouteRoute
+      fullPath: '/companies/'
+      preLoaderRoute: typeof AppCompaniesIndexRouteImport
+      parentRoute: typeof AppCompaniesRouteRoute
     }
-    '/_app/organizations/$shortId': {
-      id: '/_app/organizations/$shortId'
+    '/_app/companies/$shortId': {
+      id: '/_app/companies/$shortId'
       path: '/$shortId'
-      fullPath: '/organizations/$shortId'
-      preLoaderRoute: typeof AppOrganizationsShortIdRouteRouteImport
-      parentRoute: typeof AppOrganizationsRouteRoute
+      fullPath: '/companies/$shortId'
+      preLoaderRoute: typeof AppCompaniesShortIdRouteRouteImport
+      parentRoute: typeof AppCompaniesRouteRoute
     }
-    '/_app/organizations/new': {
-      id: '/_app/organizations/new'
+    '/_app/companies/new': {
+      id: '/_app/companies/new'
       path: '/new'
-      fullPath: '/organizations/new'
-      preLoaderRoute: typeof AppOrganizationsNewRouteImport
-      parentRoute: typeof AppOrganizationsRouteRoute
+      fullPath: '/companies/new'
+      preLoaderRoute: typeof AppCompaniesNewRouteImport
+      parentRoute: typeof AppCompaniesRouteRoute
     }
     '/_app/admin/groups/': {
       id: '/_app/admin/groups/'
@@ -722,61 +718,61 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsersNewRouteImport
       parentRoute: typeof AppAdminUsersRouteRoute
     }
-    '/_app/organizations/$shortId/': {
-      id: '/_app/organizations/$shortId/'
+    '/_app/companies/$shortId/': {
+      id: '/_app/companies/$shortId/'
       path: '/'
-      fullPath: '/organizations/$shortId/'
-      preLoaderRoute: typeof AppOrganizationsShortIdIndexRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/'
+      preLoaderRoute: typeof AppCompaniesShortIdIndexRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/alerts': {
-      id: '/_app/organizations/$shortId/alerts'
+    '/_app/companies/$shortId/alerts': {
+      id: '/_app/companies/$shortId/alerts'
       path: '/alerts'
-      fullPath: '/organizations/$shortId/alerts'
-      preLoaderRoute: typeof AppOrganizationsShortIdAlertsRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/alerts'
+      preLoaderRoute: typeof AppCompaniesShortIdAlertsRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/devices': {
-      id: '/_app/organizations/$shortId/devices'
+    '/_app/companies/$shortId/devices': {
+      id: '/_app/companies/$shortId/devices'
       path: '/devices'
-      fullPath: '/organizations/$shortId/devices'
-      preLoaderRoute: typeof AppOrganizationsShortIdDevicesRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/devices'
+      preLoaderRoute: typeof AppCompaniesShortIdDevicesRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/edit': {
-      id: '/_app/organizations/$shortId/edit'
+    '/_app/companies/$shortId/edit': {
+      id: '/_app/companies/$shortId/edit'
       path: '/edit'
-      fullPath: '/organizations/$shortId/edit'
-      preLoaderRoute: typeof AppOrganizationsShortIdEditRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/edit'
+      preLoaderRoute: typeof AppCompaniesShortIdEditRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/locations': {
-      id: '/_app/organizations/$shortId/locations'
-      path: '/locations'
-      fullPath: '/organizations/$shortId/locations'
-      preLoaderRoute: typeof AppOrganizationsShortIdLocationsRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
-    }
-    '/_app/organizations/$shortId/patching': {
-      id: '/_app/organizations/$shortId/patching'
+    '/_app/companies/$shortId/patching': {
+      id: '/_app/companies/$shortId/patching'
       path: '/patching'
-      fullPath: '/organizations/$shortId/patching'
-      preLoaderRoute: typeof AppOrganizationsShortIdPatchingRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/patching'
+      preLoaderRoute: typeof AppCompaniesShortIdPatchingRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/policies': {
-      id: '/_app/organizations/$shortId/policies'
+    '/_app/companies/$shortId/policies': {
+      id: '/_app/companies/$shortId/policies'
       path: '/policies'
-      fullPath: '/organizations/$shortId/policies'
-      preLoaderRoute: typeof AppOrganizationsShortIdPoliciesRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/policies'
+      preLoaderRoute: typeof AppCompaniesShortIdPoliciesRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
-    '/_app/organizations/$shortId/scripts': {
-      id: '/_app/organizations/$shortId/scripts'
+    '/_app/companies/$shortId/scripts': {
+      id: '/_app/companies/$shortId/scripts'
       path: '/scripts'
-      fullPath: '/organizations/$shortId/scripts'
-      preLoaderRoute: typeof AppOrganizationsShortIdScriptsRouteImport
-      parentRoute: typeof AppOrganizationsShortIdRouteRoute
+      fullPath: '/companies/$shortId/scripts'
+      preLoaderRoute: typeof AppCompaniesShortIdScriptsRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
+    }
+    '/_app/companies/$shortId/sites': {
+      id: '/_app/companies/$shortId/sites'
+      path: '/sites'
+      fullPath: '/companies/$shortId/sites'
+      preLoaderRoute: typeof AppCompaniesShortIdSitesRouteImport
+      parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
     '/_app/admin/groups/$shortId/edit': {
       id: '/_app/admin/groups/$shortId/edit'
@@ -802,52 +798,48 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AppOrganizationsShortIdRouteRouteChildren {
-  AppOrganizationsShortIdAlertsRoute: typeof AppOrganizationsShortIdAlertsRoute
-  AppOrganizationsShortIdDevicesRoute: typeof AppOrganizationsShortIdDevicesRoute
-  AppOrganizationsShortIdEditRoute: typeof AppOrganizationsShortIdEditRoute
-  AppOrganizationsShortIdLocationsRoute: typeof AppOrganizationsShortIdLocationsRoute
-  AppOrganizationsShortIdPatchingRoute: typeof AppOrganizationsShortIdPatchingRoute
-  AppOrganizationsShortIdPoliciesRoute: typeof AppOrganizationsShortIdPoliciesRoute
-  AppOrganizationsShortIdScriptsRoute: typeof AppOrganizationsShortIdScriptsRoute
-  AppOrganizationsShortIdIndexRoute: typeof AppOrganizationsShortIdIndexRoute
+interface AppCompaniesShortIdRouteRouteChildren {
+  AppCompaniesShortIdAlertsRoute: typeof AppCompaniesShortIdAlertsRoute
+  AppCompaniesShortIdDevicesRoute: typeof AppCompaniesShortIdDevicesRoute
+  AppCompaniesShortIdEditRoute: typeof AppCompaniesShortIdEditRoute
+  AppCompaniesShortIdPatchingRoute: typeof AppCompaniesShortIdPatchingRoute
+  AppCompaniesShortIdPoliciesRoute: typeof AppCompaniesShortIdPoliciesRoute
+  AppCompaniesShortIdScriptsRoute: typeof AppCompaniesShortIdScriptsRoute
+  AppCompaniesShortIdSitesRoute: typeof AppCompaniesShortIdSitesRoute
+  AppCompaniesShortIdIndexRoute: typeof AppCompaniesShortIdIndexRoute
 }
 
-const AppOrganizationsShortIdRouteRouteChildren: AppOrganizationsShortIdRouteRouteChildren =
+const AppCompaniesShortIdRouteRouteChildren: AppCompaniesShortIdRouteRouteChildren =
   {
-    AppOrganizationsShortIdAlertsRoute: AppOrganizationsShortIdAlertsRoute,
-    AppOrganizationsShortIdDevicesRoute: AppOrganizationsShortIdDevicesRoute,
-    AppOrganizationsShortIdEditRoute: AppOrganizationsShortIdEditRoute,
-    AppOrganizationsShortIdLocationsRoute:
-      AppOrganizationsShortIdLocationsRoute,
-    AppOrganizationsShortIdPatchingRoute: AppOrganizationsShortIdPatchingRoute,
-    AppOrganizationsShortIdPoliciesRoute: AppOrganizationsShortIdPoliciesRoute,
-    AppOrganizationsShortIdScriptsRoute: AppOrganizationsShortIdScriptsRoute,
-    AppOrganizationsShortIdIndexRoute: AppOrganizationsShortIdIndexRoute,
+    AppCompaniesShortIdAlertsRoute: AppCompaniesShortIdAlertsRoute,
+    AppCompaniesShortIdDevicesRoute: AppCompaniesShortIdDevicesRoute,
+    AppCompaniesShortIdEditRoute: AppCompaniesShortIdEditRoute,
+    AppCompaniesShortIdPatchingRoute: AppCompaniesShortIdPatchingRoute,
+    AppCompaniesShortIdPoliciesRoute: AppCompaniesShortIdPoliciesRoute,
+    AppCompaniesShortIdScriptsRoute: AppCompaniesShortIdScriptsRoute,
+    AppCompaniesShortIdSitesRoute: AppCompaniesShortIdSitesRoute,
+    AppCompaniesShortIdIndexRoute: AppCompaniesShortIdIndexRoute,
   }
 
-const AppOrganizationsShortIdRouteRouteWithChildren =
-  AppOrganizationsShortIdRouteRoute._addFileChildren(
-    AppOrganizationsShortIdRouteRouteChildren,
+const AppCompaniesShortIdRouteRouteWithChildren =
+  AppCompaniesShortIdRouteRoute._addFileChildren(
+    AppCompaniesShortIdRouteRouteChildren,
   )
 
-interface AppOrganizationsRouteRouteChildren {
-  AppOrganizationsShortIdRouteRoute: typeof AppOrganizationsShortIdRouteRouteWithChildren
-  AppOrganizationsNewRoute: typeof AppOrganizationsNewRoute
-  AppOrganizationsIndexRoute: typeof AppOrganizationsIndexRoute
+interface AppCompaniesRouteRouteChildren {
+  AppCompaniesShortIdRouteRoute: typeof AppCompaniesShortIdRouteRouteWithChildren
+  AppCompaniesNewRoute: typeof AppCompaniesNewRoute
+  AppCompaniesIndexRoute: typeof AppCompaniesIndexRoute
 }
 
-const AppOrganizationsRouteRouteChildren: AppOrganizationsRouteRouteChildren = {
-  AppOrganizationsShortIdRouteRoute:
-    AppOrganizationsShortIdRouteRouteWithChildren,
-  AppOrganizationsNewRoute: AppOrganizationsNewRoute,
-  AppOrganizationsIndexRoute: AppOrganizationsIndexRoute,
+const AppCompaniesRouteRouteChildren: AppCompaniesRouteRouteChildren = {
+  AppCompaniesShortIdRouteRoute: AppCompaniesShortIdRouteRouteWithChildren,
+  AppCompaniesNewRoute: AppCompaniesNewRoute,
+  AppCompaniesIndexRoute: AppCompaniesIndexRoute,
 }
 
-const AppOrganizationsRouteRouteWithChildren =
-  AppOrganizationsRouteRoute._addFileChildren(
-    AppOrganizationsRouteRouteChildren,
-  )
+const AppCompaniesRouteRouteWithChildren =
+  AppCompaniesRouteRoute._addFileChildren(AppCompaniesRouteRouteChildren)
 
 interface AppAdminGroupsRouteRouteChildren {
   AppAdminGroupsNewRoute: typeof AppAdminGroupsNewRoute
@@ -899,11 +891,11 @@ interface AppAdminRouteChildren {
   AppAdminRolesRouteRoute: typeof AppAdminRolesRouteRouteWithChildren
   AppAdminUsersRouteRoute: typeof AppAdminUsersRouteRouteWithChildren
   AppAdminActivityLogsRoute: typeof AppAdminActivityLogsRoute
+  AppAdminCompanySidebarRoute: typeof AppAdminCompanySidebarRoute
+  AppAdminCompanyStatusesRoute: typeof AppAdminCompanyStatusesRoute
+  AppAdminCompanyTypesRoute: typeof AppAdminCompanyTypesRoute
   AppAdminExportRoute: typeof AppAdminExportRoute
   AppAdminImportRoute: typeof AppAdminImportRoute
-  AppAdminOrganizationSidebarRoute: typeof AppAdminOrganizationSidebarRoute
-  AppAdminOrganizationStatusesRoute: typeof AppAdminOrganizationStatusesRoute
-  AppAdminOrganizationTypesRoute: typeof AppAdminOrganizationTypesRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
 }
@@ -913,11 +905,11 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminRolesRouteRoute: AppAdminRolesRouteRouteWithChildren,
   AppAdminUsersRouteRoute: AppAdminUsersRouteRouteWithChildren,
   AppAdminActivityLogsRoute: AppAdminActivityLogsRoute,
+  AppAdminCompanySidebarRoute: AppAdminCompanySidebarRoute,
+  AppAdminCompanyStatusesRoute: AppAdminCompanyStatusesRoute,
+  AppAdminCompanyTypesRoute: AppAdminCompanyTypesRoute,
   AppAdminExportRoute: AppAdminExportRoute,
   AppAdminImportRoute: AppAdminImportRoute,
-  AppAdminOrganizationSidebarRoute: AppAdminOrganizationSidebarRoute,
-  AppAdminOrganizationStatusesRoute: AppAdminOrganizationStatusesRoute,
-  AppAdminOrganizationTypesRoute: AppAdminOrganizationTypesRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
 }
@@ -927,14 +919,14 @@ const AppAdminRouteWithChildren = AppAdminRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
-  AppOrganizationsRouteRoute: typeof AppOrganizationsRouteRouteWithChildren
+  AppCompaniesRouteRoute: typeof AppCompaniesRouteRouteWithChildren
   AppSplatRoute: typeof AppSplatRoute
   AppAccountRoute: typeof AppAccountRoute
   AppAdminRoute: typeof AppAdminRouteWithChildren
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppOrganizationsRouteRoute: AppOrganizationsRouteRouteWithChildren,
+  AppCompaniesRouteRoute: AppCompaniesRouteRouteWithChildren,
   AppSplatRoute: AppSplatRoute,
   AppAccountRoute: AppAccountRoute,
   AppAdminRoute: AppAdminRouteWithChildren,

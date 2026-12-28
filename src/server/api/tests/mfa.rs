@@ -780,9 +780,7 @@ async fn the_policy_holds_users_until_they_enroll(pool: PgPool) {
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(res.json()["mfa_enrollment_required"], true);
     let s = app.login("new@example.com", PW).await;
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.status, StatusCode::FORBIDDEN);
     assert_eq!(res.json()["code"], "mfa_enrollment_required");
     let res = app
@@ -798,15 +796,13 @@ async fn the_policy_holds_users_until_they_enroll(pool: PgPool) {
     enable(&app, &s, &user).await;
     let me = app.send(Method::GET, "/api/v1/me", None, &s).await;
     assert_eq!(me.json()["mfa_enrollment_required"], false);
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.status, StatusCode::OK);
 
     // Signing out is always allowed.
     let held = app.login("boss@example.com", PW).await;
     let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &held)
+        .send(Method::GET, "/api/v1/companies", None, &held)
         .await;
     assert_eq!(res.json()["code"], "mfa_enrollment_required");
     let res = app
@@ -936,20 +932,16 @@ async fn administrators_require_it_of_one_user(pool: PgPool) {
     // They are held until they enroll; others on the instance are not.
     let other = app.login("other@example.com", PW).await;
     let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &other)
+        .send(Method::GET, "/api/v1/companies", None, &other)
         .await;
     assert_eq!(res.status, StatusCode::OK);
     let s = app.login("one@example.com", PW).await;
     let me = app.send(Method::GET, "/api/v1/me", None, &s).await;
     assert_eq!(me.json()["mfa_enrollment_required"], true);
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.json()["code"], "mfa_enrollment_required");
     let enabled = enable(&app, &s, &user).await;
-    let res = app
-        .send(Method::GET, "/api/v1/organizations", None, &s)
-        .await;
+    let res = app.send(Method::GET, "/api/v1/companies", None, &s).await;
     assert_eq!(res.status, StatusCode::OK);
 
     // And they cannot turn it off while it is required.

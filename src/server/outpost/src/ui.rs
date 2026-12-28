@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn client_routes_fall_back_but_missing_files_do_not() {
-        assert!(is_spa_route("organizations/123"));
+        assert!(is_spa_route("companies/123"));
         assert!(is_spa_route("login"));
         assert!(!is_spa_route("assets/missing.js"));
         assert!(!is_spa_route("missing.png"));

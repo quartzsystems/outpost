@@ -109,7 +109,7 @@ export function RoleForm({ role, builtIn, onDone }: Props) {
             Permissions
           </Title>
           <Text size="sm" c="dimmed">
-            Everyone can view the organizations they can access. Choose what else this role
+            Everyone can view the companies they can access. Choose what else this role
             allows.
           </Text>
         </Stack>

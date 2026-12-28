@@ -17,7 +17,7 @@ import {
   useCreateLabel,
   useRenameLabel,
   type LabelSummary,
-} from "../organizations/queries";
+} from "../companies/queries";
 import { LABEL_KIND_TEXT, type AdminLabelKind, type LabelKindText } from "./labelKinds";
 
 /** One entry of a list, with how many things have it. */
@@ -43,8 +43,8 @@ export interface LabelList {
   useArchive: () => UseMutationResult<void, Error, string>;
 }
 
-const organizationRows = (labels: LabelSummary[]): LabelRow[] =>
-  labels.map((l) => ({ id: l.id, name: l.name, count: l.organization_count }));
+const companyRows = (labels: LabelSummary[]): LabelRow[] =>
+  labels.map((l) => ({ id: l.id, name: l.name, count: l.company_count }));
 
 /** Takes the form's input for a mutation that wants only a name (and an id). */
 function useByName<I, V>(mutation: UseMutationResult<unknown, Error, V>, of: (input: I) => V) {
@@ -52,18 +52,18 @@ function useByName<I, V>(mutation: UseMutationResult<unknown, Error, V>, of: (in
 }
 
 function useTypeRows() {
-  return useQuery({ ...labelsQueryOptions("type"), select: organizationRows });
+  return useQuery({ ...labelsQueryOptions("type"), select: companyRows });
 }
 
 function useStatusRows() {
-  return useQuery({ ...labelsQueryOptions("status"), select: organizationRows });
+  return useQuery({ ...labelsQueryOptions("status"), select: companyRows });
 }
 
 export const LABEL_LISTS: Record<AdminLabelKind, LabelList> = {
   type: {
     kind: "type",
     text: LABEL_KIND_TEXT.type,
-    tableId: "organization-types",
+    tableId: "company-types",
     useRows: useTypeRows,
     useCreate: () => useByName(useCreateLabel("type"), (i: LabelInput) => i.name),
     useRename: () => useByName(useRenameLabel("type"), (i: LabelInput & { id: string }) => i),
@@ -72,7 +72,7 @@ export const LABEL_LISTS: Record<AdminLabelKind, LabelList> = {
   status: {
     kind: "status",
     text: LABEL_KIND_TEXT.status,
-    tableId: "organization-statuses",
+    tableId: "company-statuses",
     useRows: useStatusRows,
     useCreate: () => useByName(useCreateLabel("status"), (i: LabelInput) => i.name),
     useRename: () => useByName(useRenameLabel("status"), (i: LabelInput & { id: string }) => i),

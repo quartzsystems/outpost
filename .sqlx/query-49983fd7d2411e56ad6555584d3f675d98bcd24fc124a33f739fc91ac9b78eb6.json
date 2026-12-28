@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update companies set sidebar = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49983fd7d2411e56ad6555584d3f675d98bcd24fc124a33f739fc91ac9b78eb6"
+}

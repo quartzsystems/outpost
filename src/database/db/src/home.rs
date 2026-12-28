@@ -2,10 +2,10 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! An organization's home page: its Quick Notes, its locations and
+//! A company's home page: its Quick Notes, its sites and
 //! who changed what.
 
-use model::{OffsetDateTime, OrganizationId, UserId};
+use model::{CompanyId, OffsetDateTime, UserId};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -14,32 +14,29 @@ use crate::Error;
 /// The longest Quick Notes, in characters.
 pub const QUICK_NOTES_MAX: usize = 20_000;
 
-/// The organization's Quick Notes, in Markdown; empty without any.
-pub async fn quick_notes<'e>(
-    ex: impl PgExecutor<'e>,
-    organization: OrganizationId,
-) -> Result<String, Error> {
+/// The company's Quick Notes, in Markdown; empty without any.
+pub async fn quick_notes<'e>(ex: impl PgExecutor<'e>, company: CompanyId) -> Result<String, Error> {
     sqlx::query_scalar!(
-        "select quick_notes from organizations where id = $1",
-        organization.as_uuid()
+        "select quick_notes from companies where id = $1",
+        company.as_uuid()
     )
     .fetch_optional(ex)
     .await?
     .ok_or(Error::NotFound)
 }
 
-/// Replaces the organization's Quick Notes; whether they changed.
+/// Replaces the company's Quick Notes; whether they changed.
 pub async fn set_quick_notes<'e>(
     ex: impl PgExecutor<'e>,
-    organization: OrganizationId,
+    company: CompanyId,
     notes: &str,
 ) -> Result<bool, Error> {
     if notes.chars().count() > QUICK_NOTES_MAX {
         return Err(Error::Invalid("at most 20,000 characters"));
     }
     let done = sqlx::query!(
-        "update organizations set quick_notes = $2 where id = $1 and quick_notes <> $2",
-        organization.as_uuid(),
+        "update companies set quick_notes = $2 where id = $1 and quick_notes <> $2",
+        company.as_uuid(),
         notes,
     )
     .execute(ex)
@@ -47,19 +44,19 @@ pub async fn set_quick_notes<'e>(
     Ok(done.rows_affected() > 0)
 }
 
-/// The organization's locations, archived ones left out: the primary one
+/// The company's sites, archived ones left out: the primary one
 /// first, then by name.
-pub async fn locations<'e>(
+pub async fn sites<'e>(
     ex: impl PgExecutor<'e>,
-    organization: OrganizationId,
+    company: CompanyId,
     limit: i64,
 ) -> Result<Vec<(Uuid, String)>, Error> {
     let rows = sqlx::query!(
-        "select id, name from organization_locations
-         where organization_id = $1 and archived_at is null
+        "select id, name from company_sites
+         where company_id = $1 and archived_at is null
          order by is_primary desc, lower(name), id
          limit $2",
-        organization.as_uuid(),
+        company.as_uuid(),
         limit,
     )
     .fetch_all(ex)
@@ -67,11 +64,11 @@ pub async fn locations<'e>(
     Ok(rows.into_iter().map(|r| (r.id, r.name)).collect())
 }
 
-/// The audit actions the activity feed shows: changes to the organization.
+/// The audit actions the activity feed shows: changes to the company.
 pub const ACTIVITY_ACTIONS: &[&str] = &[
-    "organization.create",
-    "organization.update",
-    "organization.quick_notes_update",
+    "company.create",
+    "company.update",
+    "company.quick_notes_update",
 ];
 
 /// One change in the activity feed.
@@ -86,10 +83,10 @@ pub struct Activity {
     pub actor_avatar_updated_at: Option<OffsetDateTime>,
 }
 
-/// The organization's latest changes, newest first.
+/// The company's latest changes, newest first.
 pub async fn activity<'e>(
     ex: impl PgExecutor<'e>,
-    organization: OrganizationId,
+    company: CompanyId,
     limit: i64,
 ) -> Result<Vec<Activity>, Error> {
     let actions: Vec<String> = ACTIVITY_ACTIONS.iter().map(|a| (*a).to_owned()).collect();
@@ -101,10 +98,10 @@ pub async fn activity<'e>(
            from audit_log a
            left join users u on u.id = a.actor_id
            left join user_avatars av on av.user_id = a.actor_id
-           where a.organization_id = $1 and a.action = any($2)
+           where a.company_id = $1 and a.action = any($2)
            order by a.at desc, a.id desc
            limit $3"#,
-        organization.as_uuid(),
+        company.as_uuid(),
         &actions,
         limit,
     )

@@ -80,7 +80,7 @@ pub async fn update_security(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(current.user().id),
-            organization_id: None,
+            company_id: None,
             action: "settings.update",
             resource_type: "settings",
             resource_id: None,

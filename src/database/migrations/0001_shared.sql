@@ -14,7 +14,7 @@ end;
 $$;
 
 -- A random nine-digit number not yet used in `tbl`'s short_id column, for
--- addresses such as /organizations/123456789; the API keeps using the UUID.
+-- addresses such as /companies/123456789; the API keeps using the UUID.
 -- It never starts with 0 and says nothing about how many rows there are or in
 -- which order they were added.
 create function next_short_id(tbl regclass) returns bigint

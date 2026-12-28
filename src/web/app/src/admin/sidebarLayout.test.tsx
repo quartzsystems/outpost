@@ -6,14 +6,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { respond, respondWith, resetApi, result } from "../test/apiMock";
-import { ADA, organization, renderApp, signIn } from "../test/render";
+import { ADA, company, renderApp, signIn } from "../test/render";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = organization("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
+const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
 const ALL = [
   "devices",
-  "locations",
+  "sites",
   "alerts",
   "scripts",
   "patching",
@@ -23,21 +23,21 @@ const ALL = [
 beforeEach(() => {
   resetApi();
   signIn(ADA);
-  respond("GET", "/api/v1/settings/organization-sidebar", 200, {
+  respond("GET", "/api/v1/settings/company-sidebar", 200, {
     groups: [{ title: "Manage", items: ALL }],
   });
-  respond("GET", "/api/v1/organizations", 200, { items: [ACME], matching: 1 });
+  respond("GET", "/api/v1/companies", 200, { items: [ACME], matching: 1 });
 });
 
-describe("Admin / Organization Sidebar", () => {
+describe("Admin / Company Sidebar", () => {
   it("edits the default layout: headers, the pages under each, and hidden pages", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];
-    respondWith("PUT", "/api/v1/settings/organization-sidebar", (body) => {
+    respondWith("PUT", "/api/v1/settings/company-sidebar", (body) => {
       saved.push(body);
       return result(200, body);
     });
-    renderApp("/admin/organization-sidebar");
+    renderApp("/admin/company-sidebar");
 
     const name = await screen.findByRole(
       "textbox",
@@ -74,7 +74,7 @@ describe("Admin / Organization Sidebar", () => {
             { title: "New Header", items: ["devices"] },
             {
               title: "Core",
-              items: ["locations", "alerts", "scripts", "patching"],
+              items: ["sites", "alerts", "scripts", "patching"],
             },
           ],
         },
@@ -82,23 +82,23 @@ describe("Admin / Organization Sidebar", () => {
     });
   }, 15000);
 
-  it("gives one organization a layout of its own, and puts it back on the default", async () => {
+  it("gives one company a layout of its own, and puts it back on the default", async () => {
     const user = userEvent.setup();
     let customized = false;
-    respondWith("GET", "/api/v1/organizations/{id}/sidebar", () =>
+    respondWith("GET", "/api/v1/companies/{id}/sidebar", () =>
       result(200, { groups: [{ title: "Manage", items: ALL }], customized }),
     );
     const saved: unknown[] = [];
-    respondWith("PUT", "/api/v1/organizations/{id}/sidebar", (body) => {
+    respondWith("PUT", "/api/v1/companies/{id}/sidebar", (body) => {
       saved.push(body);
       customized = true;
       return result(200, { ...(body as object), customized });
     });
-    respondWith("DELETE", "/api/v1/organizations/{id}/sidebar", () => {
+    respondWith("DELETE", "/api/v1/companies/{id}/sidebar", () => {
       customized = false;
       return result(204);
     });
-    renderApp("/admin/organization-sidebar");
+    renderApp("/admin/company-sidebar");
 
     await user.click(
       await screen.findByLabelText("Layout For", { selector: "input" }, { timeout: 5000 }),

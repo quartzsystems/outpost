@@ -5,7 +5,7 @@
 //! Admin's Activity Logs: everything everyone did, from the audit log.
 
 use axum::extract::State;
-use model::{OffsetDateTime, OrganizationId, UserId};
+use model::{CompanyId, OffsetDateTime, UserId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -29,8 +29,8 @@ const MAX_PER_PAGE: u32 = 200;
 pub struct LogParams {
     /// Only what this user did.
     pub user_id: Option<Uuid>,
-    /// Only what happened in this organization.
-    pub organization_id: Option<Uuid>,
+    /// Only what happened in this company.
+    pub company_id: Option<Uuid>,
     /// Only actions of this kind: the part before the dot, such as `password`.
     pub category: Option<String>,
     /// From 1.
@@ -39,9 +39,9 @@ pub struct LogParams {
     pub per_page: Option<u32>,
 }
 
-/// An organization an entry happened in.
+/// A company an entry happened in.
 #[derive(Debug, Serialize, ToSchema)]
-pub struct LogOrganization {
+pub struct LogCompany {
     pub id: Uuid,
     pub short_id: i64,
     pub name: String,
@@ -64,7 +64,7 @@ pub struct LogEntryView {
     #[schema(required = true)]
     pub actor_avatar_url: Option<String>,
     #[schema(required = true)]
-    pub organization: Option<LogOrganization>,
+    pub company: Option<LogCompany>,
     /// The kind of thing acted on, such as `password` or `user`.
     pub resource_type: String,
     #[schema(required = true)]
@@ -107,7 +107,7 @@ fn per_page(params: &LogParams) -> ApiResult<(i64, i64)> {
     ))
 }
 
-/// Everything everyone did, newest first: in the organizations you may
+/// Everything everyone did, newest first: in the companies you may
 /// access, and outside any.
 #[utoipa::path(
     get,
@@ -131,13 +131,13 @@ pub async fn list(
 ) -> ApiResult<axum::Json<LogPage>> {
     current.authorize(Action::ActivityLogRead, Resource::Instance)?;
     let (limit, offset) = per_page(&params)?;
-    let within = match &current.access().organizations {
-        model::OrganizationAccess::All => None,
-        model::OrganizationAccess::Only(orgs) => Some(orgs.iter().copied().collect()),
+    let within = match &current.access().companies {
+        model::CompanyAccess::All => None,
+        model::CompanyAccess::Only(companies) => Some(companies.iter().copied().collect()),
     };
     let query = db::audit::LogQuery {
         actor: params.user_id.map(UserId::from_uuid),
-        organization: params.organization_id.map(OrganizationId::from_uuid),
+        company: params.company_id.map(CompanyId::from_uuid),
         category: params.category.filter(|c| !c.is_empty()),
         within,
         limit,
@@ -157,7 +157,7 @@ pub async fn list(
                     _ => None,
                 },
                 actor_name: e.actor_name,
-                organization: e.organization.map(|(id, short_id, name)| LogOrganization {
+                company: e.company.map(|(id, short_id, name)| LogCompany {
                     id: id.as_uuid(),
                     short_id,
                     name,

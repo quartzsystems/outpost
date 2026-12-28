@@ -2,14 +2,14 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Groups of users and the organizations their members can access.
+//! Groups of users and the companies their members can access.
 
 use axum::{
     extract::State,
     http::{StatusCode, header},
     response::IntoResponse,
 };
-use model::{Group, GroupId, GroupInput, OrganizationId, UserId};
+use model::{CompanyId, Group, GroupId, GroupInput, UserId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -21,7 +21,7 @@ use crate::{
     AppState,
     error::{ApiError, ApiResult, Problem},
     extract::{Json, Path},
-    routes::users::{authorize_grants, hidden_organizations, id_set, visible_organization_ids},
+    routes::users::{authorize_grants, hidden_companies, id_set, visible_company_ids},
     session::{ClientIp, CurrentSession},
 };
 
@@ -34,12 +34,12 @@ pub struct GroupView {
     pub name: String,
     /// May be empty.
     pub description: String,
-    /// New organizations are added to the group as they are created.
-    pub auto_add_organizations: bool,
+    /// New companies are added to the group as they are created.
+    pub auto_add_companies: bool,
     /// Active members.
     pub member_ids: Vec<Uuid>,
-    /// Organizations the members can access through the group.
-    pub organization_ids: Vec<Uuid>,
+    /// Companies the members can access through the group.
+    pub company_ids: Vec<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -53,16 +53,16 @@ impl From<&Group> for GroupView {
             short_id: g.short_id,
             name: g.name.clone(),
             description: g.description.clone(),
-            auto_add_organizations: g.auto_add_organizations,
+            auto_add_companies: g.auto_add_companies,
             member_ids: g.member_ids.iter().map(|u| u.as_uuid()).collect(),
-            organization_ids: g.organization_ids.iter().map(|o| o.as_uuid()).collect(),
+            company_ids: g.company_ids.iter().map(|o| o.as_uuid()).collect(),
             created_at: g.created_at,
             updated_at: g.updated_at,
         }
     }
 }
 
-/// A group's fields; members and organizations replace the old ones.
+/// A group's fields; members and companies replace the old ones.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GroupBody {
@@ -71,14 +71,14 @@ pub struct GroupBody {
     /// At most 500 characters.
     #[serde(default)]
     pub description: String,
-    /// Only someone with access to every organization can turn it on.
+    /// Only someone with access to every company can turn it on.
     #[serde(default)]
-    pub auto_add_organizations: bool,
+    pub auto_add_companies: bool,
     #[serde(default)]
     pub member_ids: Vec<Uuid>,
-    /// Only organizations you can access yourself can be added.
+    /// Only companies you can access yourself can be added.
     #[serde(default)]
-    pub organization_ids: Vec<Uuid>,
+    pub company_ids: Vec<Uuid>,
 }
 
 impl GroupBody {
@@ -88,9 +88,9 @@ impl GroupBody {
         GroupInput::new(
             &self.name,
             &self.description,
-            self.auto_add_organizations,
+            self.auto_add_companies,
             members,
-            id_set(&self.organization_ids, OrganizationId::from_uuid),
+            id_set(&self.company_ids, CompanyId::from_uuid),
         )
     }
 }
@@ -104,7 +104,7 @@ fn audit<'a>(
 ) -> db::audit::Entry<'a> {
     db::audit::Entry {
         actor_id: Some(current.user().id),
-        organization_id: None,
+        company_id: None,
         action,
         resource_type: "group",
         resource_id: Some(group.as_uuid()),
@@ -125,9 +125,9 @@ fn name_conflict(e: db::Error) -> ApiError {
 fn detail(g: &Group) -> serde_json::Value {
     serde_json::json!({
         "name": g.name,
-        "auto_add_organizations": g.auto_add_organizations,
+        "auto_add_companies": g.auto_add_companies,
         "member_ids": g.member_ids,
-        "organization_ids": g.organization_ids,
+        "company_ids": g.company_ids,
     })
 }
 
@@ -155,11 +155,11 @@ pub async fn list(
     ))
 }
 
-/// A group as the actor may see it: without the organizations they cannot
+/// A group as the actor may see it: without the companies they cannot
 /// access.
 fn group_view(current: &CurrentSession, group: &Group) -> GroupView {
     let mut view = GroupView::from(group);
-    visible_organization_ids(current, &mut view.organization_ids);
+    visible_company_ids(current, &mut view.company_ids);
     view
 }
 
@@ -195,9 +195,9 @@ pub async fn create(
     authorize_grants(
         &current,
         false,
-        input.auto_add_organizations,
+        input.auto_add_companies,
         &[],
-        &input.organization_ids,
+        &input.company_ids,
     )?;
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
     let group = db::groups::create(&mut tx, &input)
@@ -216,7 +216,7 @@ pub async fn create(
     ))
 }
 
-/// Replace a group's fields, members and organizations.
+/// Replace a group's fields, members and companies.
 #[utoipa::path(
     put,
     path = "/groups/{id}",
@@ -252,14 +252,14 @@ pub async fn update(
     let before = db::groups::get(&mut *tx, id).await?;
     // What the actor was not shown, a list sent back keeps.
     input
-        .organization_ids
-        .extend(hidden_organizations(&current, &before.organization_ids));
+        .company_ids
+        .extend(hidden_companies(&current, &before.company_ids));
     authorize_grants(
         &current,
-        before.auto_add_organizations,
-        input.auto_add_organizations,
-        &before.organization_ids,
-        &input.organization_ids,
+        before.auto_add_companies,
+        input.auto_add_companies,
+        &before.company_ids,
+        &input.company_ids,
     )?;
     let after = db::groups::update(&mut tx, id, &input)
         .await
@@ -279,7 +279,7 @@ pub async fn update(
     Ok(axum::Json(group_view(&current, &after)))
 }
 
-/// Delete a group. Its members lose the organizations it gave them.
+/// Delete a group. Its members lose the companies it gave them.
 #[utoipa::path(
     delete,
     path = "/groups/{id}",

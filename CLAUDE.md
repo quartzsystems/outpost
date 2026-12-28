@@ -1,7 +1,7 @@
 # Outpost
 
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
-desktop: one instance, many client organizations. Single static binary (Rust, axum,
+desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
 `docs/M0.md` is the founding handoff; `docs/ARCHITECTURE.md` describes how the pieces
 fit.
@@ -43,7 +43,7 @@ logos or their UI assets anywhere in code, docs or UI.
   where needed; no hex colors or pixel font sizes in components. The theme lives
   only in `src/web/app/src/theme.ts`. Nothing is loaded from another origin.
 - Navigation is the left sidebar only: headers with pages under them
-  (`layout/MainSidebar.tsx`, and `OrganizationSidebar.tsx` inside an organization).
+  (`layout/MainSidebar.tsx`, and `CompanySidebar.tsx` inside a company).
   The header bar has no tabs; do not add any.
 - Brand assets are the Quartz-supplied Outpost logo files: the favicon in
   `src/web/app/public/`, logo and mark SVGs in `src/web/app/src/assets/`, shown

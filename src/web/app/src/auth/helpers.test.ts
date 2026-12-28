@@ -12,8 +12,8 @@ const ORIGIN = "https://docs.example.com";
 
 describe("safeRedirect", () => {
   it.each([
-    ["/organizations", "/organizations"],
-    ["/organizations/123?tab=sites#top", "/organizations/123?tab=sites#top"],
+    ["/companies", "/companies"],
+    ["/companies/123?tab=sites#top", "/companies/123?tab=sites#top"],
     ["/admin", "/admin"],
   ])("honors the same-origin path %s", (input, expected) => {
     expect(safeRedirect(input, ORIGIN)).toBe(expected);
@@ -24,12 +24,12 @@ describe("safeRedirect", () => {
     null,
     42,
     "",
-    "organizations",
+    "companies",
     "//evil.example/x",
     "/\\evil.example",
     "\\\\evil.example",
     "https://evil.example/",
-    "https://docs.example.com/organizations",
+    "https://docs.example.com/companies",
     "javascript:alert(1)",
     "/\t/evil.example",
     "/login",
@@ -44,7 +44,7 @@ describe("can", () => {
   it("opens Admin to anyone with an administration permission", () => {
     expect(can(["users.manage"], "admin.access")).toBe(true);
     expect(can(["activity_logs.view"], "admin.access")).toBe(true);
-    expect(can(["devices.manage", "organizations.create"], "admin.access")).toBe(false);
+    expect(can(["devices.manage", "companies.create"], "admin.access")).toBe(false);
     expect(can([], "admin.access")).toBe(false);
   });
 

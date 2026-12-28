@@ -13,8 +13,8 @@ use axum::{
 use std::collections::BTreeSet;
 
 use model::{
-    Avatar, Email, GroupId, MAX_AVATAR_BYTES, NewUser, OrganizationId, PermissionSet, PersonName,
-    Role, UserId, ValidationError,
+    Avatar, CompanyId, Email, GroupId, MAX_AVATAR_BYTES, NewUser, PermissionSet, PersonName, Role,
+    UserId, ValidationError,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -45,13 +45,13 @@ pub struct CreateUser {
     /// Required when `role` is `custom`, absent otherwise.
     #[serde(default)]
     pub custom_role_id: Option<Uuid>,
-    /// Work in every organization (default true). Only someone who does can
+    /// Work in every company (default true). Only someone who does can
     /// give it.
     #[serde(default = "yes")]
-    pub all_organizations: bool,
-    /// Organizations given directly; only ones you can access yourself.
+    pub all_companies: bool,
+    /// Companies given directly; only ones you can access yourself.
     #[serde(default)]
-    pub organization_ids: Vec<Uuid>,
+    pub company_ids: Vec<Uuid>,
     /// Groups to put the user in; only ones you may change.
     #[serde(default)]
     pub group_ids: Vec<Uuid>,
@@ -141,9 +141,9 @@ pub struct UpdateUser {
     pub role: Option<RoleView>,
     /// With `role`: required when it is `custom`, absent otherwise.
     pub custom_role_id: Option<Uuid>,
-    pub all_organizations: Option<bool>,
-    /// Replaces the organizations given directly.
-    pub organization_ids: Option<Vec<Uuid>>,
+    pub all_companies: Option<bool>,
+    /// Replaces the companies given directly.
+    pub company_ids: Option<Vec<Uuid>>,
     /// Replaces the user's groups.
     pub group_ids: Option<Vec<Uuid>>,
     /// Require a second factor of this user, whatever the instance setting.
@@ -159,7 +159,7 @@ fn audit<'a>(
 ) -> db::audit::Entry<'a> {
     db::audit::Entry {
         actor_id: Some(current.user().id),
-        organization_id: None,
+        company_id: None,
         action,
         resource_type: "user",
         resource_id: Some(user.as_uuid()),
@@ -176,20 +176,20 @@ fn role_detail(role: Role) -> serde_json::Value {
     }
 }
 
-/// Checks that the actor may give the organizations `after` adds to `before`,
-/// and all organizations if `all_after` newly gives them.
+/// Checks that the actor may give the companies `after` adds to `before`,
+/// and all companies if `all_after` newly gives them.
 pub(crate) fn authorize_grants(
     current: &CurrentSession,
     all_before: bool,
     all_after: bool,
-    before: &[OrganizationId],
-    after: &BTreeSet<OrganizationId>,
+    before: &[CompanyId],
+    after: &BTreeSet<CompanyId>,
 ) -> Result<(), ApiError> {
     if all_after && !all_before {
-        current.authorize(Action::OrganizationGrantAll, Resource::Instance)?;
+        current.authorize(Action::CompanyGrantAll, Resource::Instance)?;
     }
-    for org in after.iter().filter(|o| !before.contains(o)) {
-        current.authorize(Action::OrganizationGrant, Resource::Organization(*org))?;
+    for company in after.iter().filter(|o| !before.contains(o)) {
+        current.authorize(Action::CompanyGrant, Resource::Company(*company))?;
     }
     Ok(())
 }
@@ -228,32 +228,24 @@ fn authorize_group_changes(
     Ok(())
 }
 
-/// The organizations an actor limited to some cannot see, out of `ids`.
-pub(crate) fn hidden_organizations(
-    current: &CurrentSession,
-    ids: &[OrganizationId],
-) -> BTreeSet<OrganizationId> {
+/// The companies an actor limited to some cannot see, out of `ids`.
+pub(crate) fn hidden_companies(current: &CurrentSession, ids: &[CompanyId]) -> BTreeSet<CompanyId> {
     ids.iter()
         .copied()
-        .filter(|o| !current.access().organizations.allows(*o))
+        .filter(|o| !current.access().companies.allows(*o))
         .collect()
 }
 
-/// Leaves out of `ids` the organizations the actor cannot access, so their
+/// Leaves out of `ids` the companies the actor cannot access, so their
 /// ids do not reach someone who may not know of them.
-pub(crate) fn visible_organization_ids(current: &CurrentSession, ids: &mut Vec<Uuid>) {
-    ids.retain(|o| {
-        current
-            .access()
-            .organizations
-            .allows(OrganizationId::from_uuid(*o))
-    });
+pub(crate) fn visible_company_ids(current: &CurrentSession, ids: &mut Vec<Uuid>) {
+    ids.retain(|o| current.access().companies.allows(CompanyId::from_uuid(*o)));
 }
 
 /// A user as the actor may see them.
 fn user_view(current: &CurrentSession, user: &model::User) -> UserView {
     let mut view = UserView::from(user);
-    visible_organization_ids(current, &mut view.organization_ids);
+    visible_company_ids(current, &mut view.company_ids);
     view
 }
 
@@ -318,9 +310,9 @@ pub async fn create(
     if role.is_admin() {
         current.authorize(Action::AdministratorManage, Resource::Instance)?;
     }
-    let organizations = id_set(&body.organization_ids, OrganizationId::from_uuid);
+    let companies = id_set(&body.company_ids, CompanyId::from_uuid);
     let groups = id_set(&body.group_ids, GroupId::from_uuid);
-    authorize_grants(&current, false, body.all_organizations, &[], &organizations)?;
+    authorize_grants(&current, false, body.all_companies, &[], &companies)?;
     authorize_group_changes(&current, &[], &groups)?;
     authorize_role(&current, &state.pool, role).await?;
     let new = NewUser::new(&body.email, &body.first_name, &body.last_name, role)?;
@@ -331,8 +323,7 @@ pub async fn create(
     let created = db::users::create(&mut tx, &new, &hash)
         .await
         .map_err(email_conflict)?;
-    db::users::set_organizations(&mut tx, created.id, body.all_organizations, &organizations)
-        .await?;
+    db::users::set_companies(&mut tx, created.id, body.all_companies, &companies).await?;
     db::users::set_groups(&mut tx, created.id, &groups).await?;
     if body.mfa_required {
         db::users::set_mfa_required(&mut *tx, created.id, true).await?;
@@ -342,8 +333,8 @@ pub async fn create(
     let user = db::users::get(&mut *tx, created.id).await?;
     let mut detail = role_detail(user.role);
     detail["email"] = user.email.as_str().into();
-    detail["all_organizations"] = user.all_organizations.into();
-    detail["organization_ids"] = serde_json::json!(user.organization_ids);
+    detail["all_companies"] = user.all_companies.into();
+    detail["company_ids"] = serde_json::json!(user.company_ids);
     detail["group_ids"] = serde_json::json!(user.group_ids);
     detail["mfa_required"] = user.mfa_required.into();
     db::audit::record(
@@ -359,7 +350,7 @@ pub async fn create(
     ))
 }
 
-/// Change a user's e-mail address, name, role, organizations, groups, or
+/// Change a user's e-mail address, name, role, companies, groups, or
 /// whether they must use a second factor.
 #[utoipa::path(
     patch,
@@ -419,16 +410,16 @@ pub async fn update(
     if role != before.role {
         authorize_role(&current, &mut *tx, role).await?;
     }
-    let all = body.all_organizations.unwrap_or(before.all_organizations);
+    let all = body.all_companies.unwrap_or(before.all_companies);
     // The ones the actor cannot see were left out of what they were shown,
     // so a list sent back keeps them.
-    let organizations = match &body.organization_ids {
+    let companies = match &body.company_ids {
         Some(ids) => {
-            let mut set = id_set(ids, OrganizationId::from_uuid);
-            set.extend(hidden_organizations(&current, &before.organization_ids));
+            let mut set = id_set(ids, CompanyId::from_uuid);
+            set.extend(hidden_companies(&current, &before.company_ids));
             set
         }
-        None => before.organization_ids.iter().copied().collect(),
+        None => before.company_ids.iter().copied().collect(),
     };
     let groups = match &body.group_ids {
         Some(ids) => id_set(ids, GroupId::from_uuid),
@@ -436,10 +427,10 @@ pub async fn update(
     };
     authorize_grants(
         &current,
-        before.all_organizations,
+        before.all_companies,
         all,
-        &before.organization_ids,
-        &organizations,
+        &before.company_ids,
+        &companies,
     )?;
     authorize_group_changes(&current, &before.group_ids, &groups)?;
 
@@ -465,17 +456,17 @@ pub async fn update(
             serde_json::json!({ "from": role_detail(before.role), "to": role_detail(role) }),
         );
     }
-    if all != before.all_organizations {
+    if all != before.all_companies {
         changes.insert(
-            "all_organizations".into(),
-            serde_json::json!({ "from": before.all_organizations, "to": all }),
+            "all_companies".into(),
+            serde_json::json!({ "from": before.all_companies, "to": all }),
         );
     }
-    let old_orgs: BTreeSet<_> = before.organization_ids.iter().copied().collect();
-    if organizations != old_orgs {
+    let old_companies: BTreeSet<_> = before.company_ids.iter().copied().collect();
+    if companies != old_companies {
         changes.insert(
-            "organization_ids".into(),
-            serde_json::json!({ "from": old_orgs, "to": organizations }),
+            "company_ids".into(),
+            serde_json::json!({ "from": old_companies, "to": companies }),
         );
     }
     let old_groups: BTreeSet<_> = before.group_ids.iter().copied().collect();
@@ -505,7 +496,7 @@ pub async fn update(
     db::users::update(&mut *tx, id, &email, &name, role)
         .await
         .map_err(email_conflict)?;
-    db::users::set_organizations(&mut tx, id, all, &organizations).await?;
+    db::users::set_companies(&mut tx, id, all, &companies).await?;
     db::users::set_groups(&mut tx, id, &groups).await?;
     db::users::set_mfa_required(&mut *tx, id, mfa_required).await?;
     db::audit::record(
@@ -862,7 +853,7 @@ pub async fn set_my_avatar(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(id),
-            organization_id: None,
+            company_id: None,
             action: "user.avatar_set",
             resource_type: "user",
             resource_id: Some(id.as_uuid()),
@@ -906,7 +897,7 @@ pub async fn remove_my_avatar(
             &mut *tx,
             &db::audit::Entry {
                 actor_id: Some(id),
-                organization_id: None,
+                company_id: None,
                 action: "user.avatar_remove",
                 resource_type: "user",
                 resource_id: Some(id.as_uuid()),

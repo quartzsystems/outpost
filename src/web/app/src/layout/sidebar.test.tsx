@@ -6,7 +6,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { respond, resetApi } from "../test/apiMock";
-import { ADA, organization, renderApp, signIn } from "../test/render";
+import { ADA, company, renderApp, signIn } from "../test/render";
 import {
   resizedSidebar,
   SIDEBAR_COLLAPSED_WIDTH,
@@ -16,29 +16,29 @@ import {
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = organization("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
+const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
 
 beforeEach(() => {
   resetApi();
   localStorage.clear();
   signIn(ADA);
-  respond("GET", "/api/v1/organizations/{id}", 200, {
+  respond("GET", "/api/v1/companies/{id}", 200, {
     ...ACME,
-    primary_location: null,
+    primary_site: null,
   });
 });
 
 async function sidebar() {
-  renderApp(`/organizations/${String(ACME.short_id)}`);
+  renderApp(`/companies/${String(ACME.short_id)}`);
   return within(await screen.findByRole("navigation", { name: "Sidebar" }));
 }
 
 describe("Sidebar", () => {
-  it("shows the organization's layout: its headers, and the pages under each", async () => {
-    respond("GET", "/api/v1/organizations/{id}/sidebar", 200, {
+  it("shows the company's layout: its headers, and the pages under each", async () => {
+    respond("GET", "/api/v1/companies/{id}/sidebar", 200, {
       groups: [
         { title: "Core", items: ["alerts", "devices"] },
-        { title: "Places", items: ["locations"] },
+        { title: "Places", items: ["sites"] },
         { title: "Empty", items: [] },
       ],
       customized: true,
@@ -51,7 +51,7 @@ describe("Sidebar", () => {
     expect(nav.queryByRole("button", { name: "Manage" })).toBeNull();
     expect(
       nav.getAllByRole("link").map((a) => a.textContent),
-    ).toEqual(["All Organizations", "Home", "Alerts", "Devices", "Locations"]);
+    ).toEqual(["All Companies", "Home", "Alerts", "Devices", "Sites"]);
   });
 
   it("collapses to icons, with rules for its sections, and back", async () => {

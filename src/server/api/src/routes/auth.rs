@@ -47,8 +47,8 @@ pub struct SessionInfo {
     pub user: UserView,
     /// What the user may do: their role's permissions.
     pub permissions: Vec<PermissionView>,
-    /// Works in every organization, directly or as an administrator.
-    pub all_organizations: bool,
+    /// Works in every company, directly or as an administrator.
+    pub all_companies: bool,
     pub csrf_token: String,
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
@@ -72,7 +72,7 @@ impl From<&db::sessions::ActiveSession> for SessionInfo {
         Self {
             user: UserView::from(&s.user),
             permissions: permission_views(s.access.permissions),
-            all_organizations: s.access.organizations.is_all(),
+            all_companies: s.access.companies.is_all(),
             csrf_token: s.csrf_token.clone(),
             expires_at: s.expires_at,
             mfa_enrollment_required: s.mfa_enrollment_required(),
@@ -216,7 +216,7 @@ async fn record_login_failure(
         &state.pool,
         &db::audit::Entry {
             actor_id: None,
-            organization_id: None,
+            company_id: None,
             action: "auth.login_failed",
             resource_type: "session",
             resource_id: None,
@@ -261,7 +261,7 @@ async fn mfa_challenge(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(user.id),
-            organization_id: None,
+            company_id: None,
             action: "auth.mfa_challenge",
             resource_type: "login_challenge",
             resource_id: Some(id),
@@ -313,7 +313,7 @@ pub(crate) async fn create_session(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(user),
-            organization_id: None,
+            company_id: None,
             action: "auth.login",
             resource_type: "session",
             resource_id: Some(session_id.as_uuid()),
@@ -370,7 +370,7 @@ pub async fn logout(
         &mut *tx,
         &db::audit::Entry {
             actor_id: Some(current.user().id),
-            organization_id: None,
+            company_id: None,
             action: "auth.logout",
             resource_type: "session",
             resource_id: Some(current.0.id.as_uuid()),

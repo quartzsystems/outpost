@@ -15,7 +15,7 @@ use sqlx::PgExecutor;
 use crate::Error;
 
 const SECURITY: &str = "security";
-const ORGANIZATION_SIDEBAR: &str = "organization_sidebar";
+const COMPANY_SIDEBAR: &str = "company_sidebar";
 const BRANDING: &str = "branding";
 const EMAIL: &str = "email";
 
@@ -200,29 +200,26 @@ pub async fn set_security<'e>(
     Ok(())
 }
 
-/// The instance's default organization sidebar, or the built-in one if none
+/// The instance's default company sidebar, or the built-in one if none
 /// was saved.
-pub async fn organization_sidebar<'e>(ex: impl PgExecutor<'e>) -> Result<SidebarLayout, Error> {
-    let value = sqlx::query_scalar!(
-        "select value from settings where key = $1",
-        ORGANIZATION_SIDEBAR
-    )
-    .fetch_optional(ex)
-    .await?;
+pub async fn company_sidebar<'e>(ex: impl PgExecutor<'e>) -> Result<SidebarLayout, Error> {
+    let value = sqlx::query_scalar!("select value from settings where key = $1", COMPANY_SIDEBAR)
+        .fetch_optional(ex)
+        .await?;
     match value {
         Some(v) => serde_json::from_value(v).map_err(|e| Error::Corrupt(e.to_string())),
         None => Ok(SidebarLayout::default()),
     }
 }
 
-/// The default organization sidebar, locking its row (if there is one) until
+/// The default company sidebar, locking its row (if there is one) until
 /// the transaction ends.
-pub async fn organization_sidebar_for_update<'e>(
+pub async fn company_sidebar_for_update<'e>(
     ex: impl PgExecutor<'e>,
 ) -> Result<SidebarLayout, Error> {
     let value = sqlx::query_scalar!(
         "select value from settings where key = $1 for update",
-        ORGANIZATION_SIDEBAR
+        COMPANY_SIDEBAR
     )
     .fetch_optional(ex)
     .await?;
@@ -232,8 +229,8 @@ pub async fn organization_sidebar_for_update<'e>(
     }
 }
 
-/// Saves the default organization sidebar.
-pub async fn set_organization_sidebar<'e>(
+/// Saves the default company sidebar.
+pub async fn set_company_sidebar<'e>(
     ex: impl PgExecutor<'e>,
     layout: &SidebarLayout,
 ) -> Result<(), Error> {
@@ -241,7 +238,7 @@ pub async fn set_organization_sidebar<'e>(
     sqlx::query!(
         "insert into settings (key, value) values ($1, $2)
          on conflict (key) do update set value = excluded.value",
-        ORGANIZATION_SIDEBAR,
+        COMPANY_SIDEBAR,
         value,
     )
     .execute(ex)

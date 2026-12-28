@@ -36,7 +36,7 @@ import {
   type BrandingSettings,
 } from "../branding/queries";
 import { PRODUCT_NAME } from "../components/usePageTitle";
-import { LOGO_TYPES, prepareLogo } from "../organizations/logo";
+import { LOGO_TYPES, prepareLogo } from "../companies/logo";
 import { ACCENTS, DEFAULT_ACCENT, type CornerRadius } from "../theme";
 
 /** The largest side of the instance's logo, in pixels: sharp in the header. */

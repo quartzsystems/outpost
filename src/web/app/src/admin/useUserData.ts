@@ -4,27 +4,27 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { groupsQueryOptions } from "./groupsQueries";
-import { organizationsQueryOptions } from "./organizationsQuery";
+import { companiesQueryOptions } from "./companiesQuery";
 import { rolesQueryOptions } from "./rolesQueries";
 import { usersQueryOptions } from "./users";
 
-/** Users with the roles, groups and organizations they refer to. */
+/** Users with the roles, groups and companies they refer to. */
 export function useUserData() {
   return useQueries({
-    queries: [usersQueryOptions, rolesQueryOptions, groupsQueryOptions, organizationsQueryOptions],
-    combine: ([users, roles, groups, organizations]) => ({
-      isPending: users.isPending || roles.isPending || groups.isPending || organizations.isPending,
-      error: users.error ?? roles.error ?? groups.error ?? organizations.error,
+    queries: [usersQueryOptions, rolesQueryOptions, groupsQueryOptions, companiesQueryOptions],
+    combine: ([users, roles, groups, companies]) => ({
+      isPending: users.isPending || roles.isPending || groups.isPending || companies.isPending,
+      error: users.error ?? roles.error ?? groups.error ?? companies.error,
       data:
         users.data !== undefined &&
         roles.data !== undefined &&
         groups.data !== undefined &&
-        organizations.data !== undefined
+        companies.data !== undefined
           ? {
               users: users.data,
               roles: roles.data,
               groups: groups.data,
-              organizations: organizations.data,
+              companies: companies.data,
             }
           : undefined,
     }),

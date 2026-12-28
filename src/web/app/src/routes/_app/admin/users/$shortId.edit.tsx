@@ -47,7 +47,7 @@ function EditUserPage() {
           user={user}
           roles={data.data.roles}
           groups={data.data.groups}
-          organizations={data.data.organizations}
+          companies={data.data.companies}
           onDone={done}
         />
       )}

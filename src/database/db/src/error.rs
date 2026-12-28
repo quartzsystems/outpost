@@ -11,7 +11,7 @@ pub enum Error {
     #[error("conflict: {0}")]
     Conflict(&'static str),
     /// The input names something that does not exist, such as an unknown
-    /// organization; a validation failure.
+    /// company; a validation failure.
     #[error("invalid: {0}")]
     Invalid(&'static str),
     #[error(transparent)]

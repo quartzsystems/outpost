@@ -31,7 +31,7 @@ export function DeleteGroupModal({
             </Alert>
           )}
           <Text size="sm">
-            Delete the group <strong>{group.name}</strong>? Its members lose the organizations it
+            Delete the group <strong>{group.name}</strong>? Its members lose the companies it
             gave them; their own accounts stay.
           </Text>
           <Group justify="flex-end" gap="sm">

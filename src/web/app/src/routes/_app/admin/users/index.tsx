@@ -44,7 +44,7 @@ function UsersPage() {
           users={data.data.users}
           roles={data.data.roles}
           groups={data.data.groups}
-          organizations={data.data.organizations}
+          companies={data.data.companies}
           onDelete={setDeleting}
         />
       )}

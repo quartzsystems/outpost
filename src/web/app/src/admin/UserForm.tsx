@@ -19,7 +19,7 @@ import { useForm } from "@mantine/form";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiProblem } from "../api/problem";
-import { useAllOrganizations, useCan, useCurrentUser } from "../auth/guards";
+import { useAllCompanies, useCan, useCurrentUser } from "../auth/guards";
 import {
   describePolicy,
   passwordPolicyQueryOptions,
@@ -27,8 +27,8 @@ import {
 } from "../auth/passwordPolicy";
 import type { User } from "../auth/session";
 import type { Group as UserGroup } from "./groupsQueries";
-import { groupOptions, organizationOptions } from "./options";
-import type { Organization } from "./organizationsQuery";
+import { groupOptions, companyOptions } from "./options";
+import type { Company } from "./companiesQuery";
 import { BUILT_IN_ORDER, BUILT_IN_ROLES, type RoleKey } from "./roles";
 import type { Roles } from "./rolesQueries";
 import { UserMfaField } from "./UserMfaField";
@@ -60,23 +60,23 @@ interface Props {
   user: User | null;
   roles: Roles;
   groups: readonly UserGroup[];
-  organizations: readonly Organization[];
+  companies: readonly Company[];
   /** After saving or cancelling. */
   onDone: () => void;
 }
 
-/** New user, or edit one: name, email, role, organizations, groups, two-factor
+/** New user, or edit one: name, email, role, companies, groups, two-factor
  * authentication and (new only) password. */
 export function UserForm({
   user,
   roles,
   groups,
-  organizations,
+  companies,
   onDone,
 }: Props) {
   const me = useCurrentUser();
   const canManageAdmins = useCan("administrators.manage");
-  const iHaveAll = useAllOrganizations();
+  const iHaveAll = useAllCompanies();
   const isNew = user === null;
   const isMe = user?.id === me.id;
   // The rule for the first password; the server checks it either way.
@@ -92,8 +92,8 @@ export function UserForm({
       last_name: user?.last_name ?? "",
       email: user?.email ?? "",
       role: roleValue(user),
-      access: user === null || user.all_organizations ? "all" : "selected",
-      organization_ids: user?.organization_ids ?? [],
+      access: user === null || user.all_companies ? "all" : "selected",
+      company_ids: user?.company_ids ?? [],
       group_ids: user?.group_ids ?? [],
       mfa_required: user?.mfa_required ?? false,
       password: "",
@@ -144,8 +144,8 @@ export function UserForm({
       last_name: v.last_name.trim(),
       email: v.email.trim(),
       ...parseRole(v.role),
-      all_organizations: v.access === "all",
-      organization_ids: v.organization_ids,
+      all_companies: v.access === "all",
+      company_ids: v.company_ids,
       group_ids: v.group_ids,
       mfa_required: v.mfa_required,
     };
@@ -217,41 +217,41 @@ export function UserForm({
           {...form.getInputProps("role")}
         />
         {isAdmin ? (
-          <Input.Wrapper label="Organization Access">
+          <Input.Wrapper label="Company Access">
             <Text size="sm" c="dimmed">
-              Administrators can access every organization.
+              Administrators can access every company.
             </Text>
           </Input.Wrapper>
         ) : (
           <Stack gap="sm">
             <Radio.Group
-              label="Organization Access"
+              label="Company Access"
               key={form.key("access")}
               {...form.getInputProps("access")}
             >
               <Stack gap="xs" mt="xs">
                 <Radio
                   value="all"
-                  label="All organizations, including new ones"
+                  label="All companies, including new ones"
                   disabled={!iHaveAll && values.access !== "all"}
                 />
-                <Radio value="selected" label="Selected organizations" />
+                <Radio value="selected" label="Selected companies" />
               </Stack>
             </Radio.Group>
             {values.access === "selected" && (
               <MultiSelect
-                label="Organizations"
+                label="Companies"
                 description="Their groups may give them more."
-                placeholder="Search organizations"
-                data={organizationOptions(
-                  organizations,
-                  values.organization_ids,
+                placeholder="Search companies"
+                data={companyOptions(
+                  companies,
+                  values.company_ids,
                 )}
                 searchable
                 clearable
-                nothingFoundMessage="No such organization"
-                key={form.key("organization_ids")}
-                {...form.getInputProps("organization_ids")}
+                nothingFoundMessage="No such company"
+                key={form.key("company_ids")}
+                {...form.getInputProps("company_ids")}
               />
             )}
           </Stack>

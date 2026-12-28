@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use model::{
-    Email, GroupId, NewUser, OffsetDateTime, OrganizationId, PersonName, Role, RoleId, User, UserId,
+    CompanyId, Email, GroupId, NewUser, OffsetDateTime, PersonName, Role, RoleId, User, UserId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -95,13 +95,13 @@ pub(crate) struct UserRow {
     pub last_name: String,
     pub role: String,
     pub custom_role_id: Option<Uuid>,
-    pub all_organizations: bool,
+    pub all_companies: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub archived_at: Option<OffsetDateTime>,
     pub avatar_updated_at: Option<OffsetDateTime>,
     pub last_login_at: Option<OffsetDateTime>,
-    pub organization_ids: Vec<Uuid>,
+    pub company_ids: Vec<Uuid>,
     pub group_ids: Vec<Uuid>,
     pub mfa_enabled: bool,
     pub mfa_required: bool,
@@ -123,11 +123,11 @@ impl UserRow {
             archived_at: self.archived_at,
             avatar_updated_at: self.avatar_updated_at,
             last_login_at: self.last_login_at,
-            all_organizations: self.all_organizations,
-            organization_ids: self
-                .organization_ids
+            all_companies: self.all_companies,
+            company_ids: self
+                .company_ids
                 .into_iter()
-                .map(OrganizationId::from_uuid)
+                .map(CompanyId::from_uuid)
                 .collect(),
             group_ids: self.group_ids.into_iter().map(GroupId::from_uuid).collect(),
             mfa_enabled: self.mfa_enabled,
@@ -147,13 +147,13 @@ macro_rules! user_row {
             last_name: $r.last_name,
             role: $r.role,
             custom_role_id: $r.custom_role_id,
-            all_organizations: $r.all_organizations,
+            all_companies: $r.all_companies,
             created_at: $r.created_at,
             updated_at: $r.updated_at,
             archived_at: $r.archived_at,
             avatar_updated_at: $r.avatar_updated_at,
             last_login_at: $r.last_login_at,
-            organization_ids: $r.organization_ids,
+            company_ids: $r.company_ids,
             group_ids: $r.group_ids,
             mfa_enabled: $r.mfa_enabled,
             mfa_required: $r.mfa_required,
@@ -191,7 +191,7 @@ fn user_write_error(e: sqlx::Error) -> Error {
     }
 }
 
-/// Creates a user with access to all organizations and no groups. Fails with
+/// Creates a user with access to all companies and no groups. Fails with
 /// `Conflict` if an active user has the e-mail address, `Invalid` if the
 /// custom role does not exist.
 pub async fn create(
@@ -224,10 +224,10 @@ pub async fn find_credentials<'e>(
 ) -> Result<Option<Credentials>, Error> {
     let row = sqlx::query!(
         r#"select u.id, u.short_id, u.email, u.first_name, u.last_name, u.role, u.custom_role_id,
-                  u.all_organizations, u.created_at, u.updated_at, u.archived_at,
+                  u.all_companies, u.created_at, u.updated_at, u.archived_at,
                   a.updated_at as "avatar_updated_at?", u.last_login_at,
-                  array(select uo.organization_id from user_organizations uo
-                        where uo.user_id = u.id order by uo.organization_id) as "organization_ids!",
+                  array(select uo.company_id from user_companies uo
+                        where uo.user_id = u.id order by uo.company_id) as "company_ids!",
                   array(select gm.group_id from group_members gm
                         where gm.user_id = u.id order by gm.group_id) as "group_ids!",
                   exists(select 1 from user_totp t
@@ -258,10 +258,10 @@ pub async fn find_credentials<'e>(
 pub async fn get<'e>(ex: impl PgExecutor<'e>, id: UserId) -> Result<User, Error> {
     let r = sqlx::query!(
         r#"select u.id, u.short_id, u.email, u.first_name, u.last_name, u.role, u.custom_role_id,
-                  u.all_organizations, u.created_at, u.updated_at, u.archived_at,
+                  u.all_companies, u.created_at, u.updated_at, u.archived_at,
                   a.updated_at as "avatar_updated_at?", u.last_login_at,
-                  array(select uo.organization_id from user_organizations uo
-                        where uo.user_id = u.id order by uo.organization_id) as "organization_ids!",
+                  array(select uo.company_id from user_companies uo
+                        where uo.user_id = u.id order by uo.company_id) as "company_ids!",
                   array(select gm.group_id from group_members gm
                         where gm.user_id = u.id order by gm.group_id) as "group_ids!",
                   exists(select 1 from user_totp t
@@ -282,11 +282,11 @@ pub async fn get<'e>(ex: impl PgExecutor<'e>, id: UserId) -> Result<User, Error>
 pub async fn get_active_for_update<'e>(ex: impl PgExecutor<'e>, id: UserId) -> Result<User, Error> {
     let r = sqlx::query!(
         r#"select u.id, u.short_id, u.email, u.first_name, u.last_name, u.role, u.custom_role_id,
-                  u.all_organizations, u.created_at, u.updated_at, u.archived_at,
+                  u.all_companies, u.created_at, u.updated_at, u.archived_at,
                   (select a.updated_at from user_avatars a where a.user_id = u.id)
                       as "avatar_updated_at?", u.last_login_at,
-                  array(select uo.organization_id from user_organizations uo
-                        where uo.user_id = u.id order by uo.organization_id) as "organization_ids!",
+                  array(select uo.company_id from user_companies uo
+                        where uo.user_id = u.id order by uo.company_id) as "company_ids!",
                   array(select gm.group_id from group_members gm
                         where gm.user_id = u.id order by gm.group_id) as "group_ids!",
                   exists(select 1 from user_totp t
@@ -307,10 +307,10 @@ pub async fn get_active_for_update<'e>(ex: impl PgExecutor<'e>, id: UserId) -> R
 pub async fn list_active<'e>(ex: impl PgExecutor<'e>) -> Result<Vec<User>, Error> {
     let rows = sqlx::query!(
         r#"select u.id, u.short_id, u.email, u.first_name, u.last_name, u.role, u.custom_role_id,
-                  u.all_organizations, u.created_at, u.updated_at, u.archived_at,
+                  u.all_companies, u.created_at, u.updated_at, u.archived_at,
                   a.updated_at as "avatar_updated_at?", u.last_login_at,
-                  array(select uo.organization_id from user_organizations uo
-                        where uo.user_id = u.id order by uo.organization_id) as "organization_ids!",
+                  array(select uo.company_id from user_companies uo
+                        where uo.user_id = u.id order by uo.company_id) as "company_ids!",
                   array(select gm.group_id from group_members gm
                         where gm.user_id = u.id order by gm.group_id) as "group_ids!",
                   exists(select 1 from user_totp t
@@ -355,37 +355,37 @@ pub async fn update<'e>(
     Ok(())
 }
 
-/// Sets which organizations a user works in: all, or those given directly
-/// (plus their groups'). `Invalid` if an organization does not exist.
-pub async fn set_organizations(
+/// Sets which companies a user works in: all, or those given directly
+/// (plus their groups'). `Invalid` if a company does not exist.
+pub async fn set_companies(
     conn: &mut PgConnection,
     id: UserId,
     all: bool,
-    organizations: &BTreeSet<OrganizationId>,
+    companies: &BTreeSet<CompanyId>,
 ) -> Result<(), Error> {
     sqlx::query!(
-        "update users set all_organizations = $2 where id = $1",
+        "update users set all_companies = $2 where id = $1",
         id.as_uuid(),
         all
     )
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
-        "delete from user_organizations where user_id = $1",
+        "delete from user_companies where user_id = $1",
         id.as_uuid()
     )
     .execute(&mut *conn)
     .await?;
-    let ids: Vec<Uuid> = organizations.iter().map(|o| o.as_uuid()).collect();
+    let ids: Vec<Uuid> = companies.iter().map(|o| o.as_uuid()).collect();
     sqlx::query!(
-        "insert into user_organizations (user_id, organization_id)
+        "insert into user_companies (user_id, company_id)
          select $1, unnest($2::uuid[])",
         id.as_uuid(),
         &ids,
     )
     .execute(&mut *conn)
     .await
-    .map_err(unknown("unknown organization"))?;
+    .map_err(unknown("unknown company"))?;
     Ok(())
 }
 

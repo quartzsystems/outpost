@@ -6,10 +6,10 @@
 //!
 //! Every handler calls [`authorize`] before acting; handlers never inspect roles
 //! or permissions themselves. The decision uses the actor's [`Access`]: the
-//! permissions of their role and the organizations they can access, directly
+//! permissions of their role and the companies they can access, directly
 //! or through their groups. Administrators may do everything.
 
-use model::{Access, GroupId, OrganizationId, Permission, PermissionSet, Role, RoleId, UserId};
+use model::{Access, CompanyId, GroupId, Permission, PermissionSet, Role, RoleId, UserId};
 
 /// Who is acting.
 #[derive(Debug, Clone, Copy)]
@@ -24,8 +24,8 @@ impl Actor<'_> {
         self.access.can(p)
     }
 
-    fn in_organization(&self, org: OrganizationId) -> bool {
-        self.access.organizations.allows(org)
+    fn in_company(&self, company: CompanyId) -> bool {
+        self.access.companies.allows(company)
     }
 }
 
@@ -42,7 +42,7 @@ pub enum Action {
     UserList,
     /// Create a user account.
     UserCreate,
-    /// Change a user's e-mail address, name, role, organizations or groups.
+    /// Change a user's e-mail address, name, role, companies or groups.
     UserUpdate,
     /// Delete (archive) a user account.
     UserDelete,
@@ -66,27 +66,27 @@ pub enum Action {
     /// List groups: to manage groups or to put users in them.
     GroupList,
     GroupCreate,
-    /// Change a group, its members or its organizations.
+    /// Change a group, its members or its companies.
     GroupUpdate,
     GroupDelete,
-    /// Give a user or group access to an organization (on top of the user or
+    /// Give a user or group access to a company (on top of the user or
     /// group action): only to one the actor can access.
-    OrganizationGrant,
-    /// Give a user access to all organizations, or let a group take new ones
+    CompanyGrant,
+    /// Give a user access to all companies, or let a group take new ones
     /// automatically: only an actor who has all.
-    OrganizationGrantAll,
-    /// List the organizations one can access.
-    OrganizationList,
-    OrganizationCreate,
-    OrganizationRead,
-    OrganizationUpdate,
-    OrganizationArchive,
-    /// Add an organization type or status, for everyone to pick from.
-    OrganizationLabelCreate,
-    /// Rename or archive an organization type or status: an instance setting.
-    OrganizationLabelManage,
-    /// Add an organization to, or take it from, one's own favorites.
-    OrganizationFavorite,
+    CompanyGrantAll,
+    /// List the companies one can access.
+    CompanyList,
+    CompanyCreate,
+    CompanyRead,
+    CompanyUpdate,
+    CompanyArchive,
+    /// Add a company type or status, for everyone to pick from.
+    CompanyLabelCreate,
+    /// Rename or archive a company type or status: an instance setting.
+    CompanyLabelManage,
+    /// Add a company to, or take it from, one's own favorites.
+    CompanyFavorite,
     /// See one's own second-factor status.
     MfaRead,
     /// Set up, confirm or turn off one's own second factor, or get new
@@ -98,7 +98,7 @@ pub enum Action {
     PasswordChangeOwn,
     /// Give someone else a temporary sign-in password.
     UserPasswordReset,
-    /// Read the activity log: everything everyone did, in the organizations
+    /// Read the activity log: everything everyone did, in the companies
     /// one may access and outside any.
     ActivityLogRead,
     /// Read the instance settings.
@@ -116,8 +116,8 @@ pub enum Resource {
     Instance,
     /// The session of the given user.
     Session { owner: UserId },
-    /// One organization.
-    Organization(OrganizationId),
+    /// One company.
+    Company(CompanyId),
     /// One user account.
     User(UserId),
     /// One custom role.
@@ -164,23 +164,23 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
             actor.role.is_admin()
                 || (actor.can(P::GroupsManage) && actor.access.groups.contains(&group))
         }
-        (OrganizationGrant, Resource::Organization(org)) => actor.in_organization(org),
-        (OrganizationGrantAll, Resource::Instance) => actor.access.organizations.is_all(),
-        (OrganizationList, Resource::Instance) => true,
-        // Creating needs access to every organization, the new one included.
-        (OrganizationCreate, Resource::Instance) => {
-            actor.can(P::OrganizationsCreate) && actor.access.organizations.is_all()
+        (CompanyGrant, Resource::Company(company)) => actor.in_company(company),
+        (CompanyGrantAll, Resource::Instance) => actor.access.companies.is_all(),
+        (CompanyList, Resource::Instance) => true,
+        // Creating needs access to every company, the new one included.
+        (CompanyCreate, Resource::Instance) => {
+            actor.can(P::CompaniesCreate) && actor.access.companies.is_all()
         }
-        (OrganizationRead, Resource::Organization(org)) => actor.in_organization(org),
-        (OrganizationUpdate, Resource::Organization(org)) => {
-            actor.can(P::OrganizationsEdit) && actor.in_organization(org)
+        (CompanyRead, Resource::Company(company)) => actor.in_company(company),
+        (CompanyUpdate, Resource::Company(company)) => {
+            actor.can(P::CompaniesEdit) && actor.in_company(company)
         }
-        (OrganizationArchive, Resource::Organization(org)) => {
-            actor.can(P::OrganizationsArchive) && actor.in_organization(org)
+        (CompanyArchive, Resource::Company(company)) => {
+            actor.can(P::CompaniesArchive) && actor.in_company(company)
         }
-        (OrganizationLabelCreate, Resource::Instance) => actor.can(P::OrganizationsCreate),
-        (OrganizationLabelManage, Resource::Instance) => actor.can(P::SettingsManage),
-        (OrganizationFavorite, Resource::Organization(org)) => actor.in_organization(org),
+        (CompanyLabelCreate, Resource::Instance) => actor.can(P::CompaniesCreate),
+        (CompanyLabelManage, Resource::Instance) => actor.can(P::SettingsManage),
+        (CompanyFavorite, Resource::Company(company)) => actor.in_company(company),
         (MfaRead | MfaManage, Resource::User(user)) => user == actor.user_id,
         (UserMfaReset, Resource::User(_)) => actor.can(P::UsersManage),
         (PasswordChangeOwn, Resource::User(user)) => user == actor.user_id,
@@ -200,20 +200,20 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
 mod tests {
     use std::collections::BTreeSet;
 
-    use model::{OrganizationAccess, PermissionSet};
+    use model::{CompanyAccess, PermissionSet};
 
     use super::*;
 
-    fn access(role: Role, organizations: OrganizationAccess) -> Access {
+    fn access(role: Role, companies: CompanyAccess) -> Access {
         Access {
             permissions: role.permissions(PermissionSet::EMPTY),
-            organizations,
+            companies,
             groups: BTreeSet::new(),
         }
     }
 
     fn all(role: Role) -> Access {
-        access(role, OrganizationAccess::All)
+        access(role, CompanyAccess::All)
     }
 
     fn actor(role: Role, access: &Access) -> Actor<'_> {
@@ -229,154 +229,103 @@ mod tests {
     }
 
     #[test]
-    fn organizations_follow_permissions_and_access() {
-        let acme = OrganizationId::new();
-        let other = OrganizationId::new();
-        let only_acme = OrganizationAccess::Only([acme].into());
+    fn companies_follow_permissions_and_access() {
+        let acme = CompanyId::new();
+        let other = CompanyId::new();
+        let only_acme = CompanyAccess::Only([acme].into());
 
         let admin_access = all(Role::Admin);
         let admin = actor(Role::Admin, &admin_access);
         for action in [
-            Action::OrganizationRead,
-            Action::OrganizationUpdate,
-            Action::OrganizationArchive,
+            Action::CompanyRead,
+            Action::CompanyUpdate,
+            Action::CompanyArchive,
         ] {
-            assert!(
-                ok(&admin, action, Resource::Organization(other)),
-                "{action:?}"
-            );
+            assert!(ok(&admin, action, Resource::Company(other)), "{action:?}");
         }
-        assert!(ok(&admin, Action::OrganizationCreate, Resource::Instance));
+        assert!(ok(&admin, Action::CompanyCreate, Resource::Instance));
 
-        // Managers work in their organizations only, and create none when limited.
+        // Managers work in their companies only, and create none when limited.
         let limited = access(Role::Manager, only_acme.clone());
         let limited = actor(Role::Manager, &limited);
+        assert!(ok(&limited, Action::CompanyRead, Resource::Company(acme)));
         assert!(ok(
             &limited,
-            Action::OrganizationRead,
-            Resource::Organization(acme)
+            Action::CompanyArchive,
+            Resource::Company(acme)
         ));
-        assert!(ok(
-            &limited,
-            Action::OrganizationArchive,
-            Resource::Organization(acme)
-        ));
+        assert!(!ok(&limited, Action::CompanyRead, Resource::Company(other)));
         assert!(!ok(
             &limited,
-            Action::OrganizationRead,
-            Resource::Organization(other)
+            Action::CompanyUpdate,
+            Resource::Company(other)
         ));
-        assert!(!ok(
-            &limited,
-            Action::OrganizationUpdate,
-            Resource::Organization(other)
-        ));
-        assert!(!ok(
-            &limited,
-            Action::OrganizationCreate,
-            Resource::Instance
-        ));
+        assert!(!ok(&limited, Action::CompanyCreate, Resource::Instance));
         let unlimited = all(Role::Manager);
         assert!(ok(
             &actor(Role::Manager, &unlimited),
-            Action::OrganizationCreate,
+            Action::CompanyCreate,
             Resource::Instance
         ));
 
         // A role that only edits does not archive; read-only users only read.
         let edits = Access {
-            permissions: PermissionSet::of(&[Permission::OrganizationsEdit]),
-            organizations: only_acme.clone(),
+            permissions: PermissionSet::of(&[Permission::CompaniesEdit]),
+            companies: only_acme.clone(),
             groups: BTreeSet::new(),
         };
         let editor = actor(Role::Custom(RoleId::new()), &edits);
-        assert!(ok(
-            &editor,
-            Action::OrganizationUpdate,
-            Resource::Organization(acme)
-        ));
+        assert!(ok(&editor, Action::CompanyUpdate, Resource::Company(acme)));
         assert!(!ok(
             &editor,
-            Action::OrganizationArchive,
-            Resource::Organization(acme)
+            Action::CompanyArchive,
+            Resource::Company(acme)
         ));
         let reader_access = access(Role::ReadOnly, only_acme);
         let reader = actor(Role::ReadOnly, &reader_access);
+        assert!(ok(&reader, Action::CompanyRead, Resource::Company(acme)));
+        assert!(!ok(&reader, Action::CompanyUpdate, Resource::Company(acme)));
+        assert!(ok(&reader, Action::CompanyList, Resource::Instance));
         assert!(ok(
             &reader,
-            Action::OrganizationRead,
-            Resource::Organization(acme)
+            Action::CompanyFavorite,
+            Resource::Company(acme)
         ));
         assert!(!ok(
             &reader,
-            Action::OrganizationUpdate,
-            Resource::Organization(acme)
+            Action::CompanyFavorite,
+            Resource::Company(other)
         ));
-        assert!(ok(&reader, Action::OrganizationList, Resource::Instance));
-        assert!(ok(
-            &reader,
-            Action::OrganizationFavorite,
-            Resource::Organization(acme)
-        ));
-        assert!(!ok(
-            &reader,
-            Action::OrganizationFavorite,
-            Resource::Organization(other)
-        ));
-        assert!(!ok(
-            &reader,
-            Action::OrganizationLabelCreate,
-            Resource::Instance
-        ));
-        assert!(ok(
-            &admin,
-            Action::OrganizationLabelCreate,
-            Resource::Instance
-        ));
-        assert!(ok(
-            &admin,
-            Action::OrganizationLabelManage,
-            Resource::Instance
-        ));
+        assert!(!ok(&reader, Action::CompanyLabelCreate, Resource::Instance));
+        assert!(ok(&admin, Action::CompanyLabelCreate, Resource::Instance));
+        assert!(ok(&admin, Action::CompanyLabelManage, Resource::Instance));
         let m = all(Role::Manager);
         let manager = actor(Role::Manager, &m);
-        assert!(ok(
-            &manager,
-            Action::OrganizationLabelCreate,
-            Resource::Instance
-        ));
+        assert!(ok(&manager, Action::CompanyLabelCreate, Resource::Instance));
         assert!(!ok(
             &manager,
-            Action::OrganizationLabelManage,
+            Action::CompanyLabelManage,
             Resource::Instance
         ));
     }
 
     #[test]
     fn access_is_granted_only_from_what_one_has() {
-        let acme = OrganizationId::new();
-        let other = OrganizationId::new();
-        let m = access(Role::Manager, OrganizationAccess::Only([acme].into()));
+        let acme = CompanyId::new();
+        let other = CompanyId::new();
+        let m = access(Role::Manager, CompanyAccess::Only([acme].into()));
         let manager = actor(Role::Manager, &m);
-        assert!(ok(
-            &manager,
-            Action::OrganizationGrant,
-            Resource::Organization(acme)
-        ));
+        assert!(ok(&manager, Action::CompanyGrant, Resource::Company(acme)));
         assert!(!ok(
             &manager,
-            Action::OrganizationGrant,
-            Resource::Organization(other)
+            Action::CompanyGrant,
+            Resource::Company(other)
         ));
-        assert!(!ok(
-            &manager,
-            Action::OrganizationGrantAll,
-            Resource::Instance
-        ));
+        assert!(!ok(&manager, Action::CompanyGrantAll, Resource::Instance));
         let a = all(Role::Manager);
         assert!(ok(
             &actor(Role::Manager, &a),
-            Action::OrganizationGrantAll,
+            Action::CompanyGrantAll,
             Resource::Instance
         ));
     }
@@ -428,7 +377,7 @@ mod tests {
         let role = Role::Custom(RoleId::new());
         let a = Access {
             permissions: PermissionSet::of(&[Permission::ActivityLogsView]),
-            organizations: OrganizationAccess::All,
+            companies: CompanyAccess::All,
             groups: BTreeSet::new(),
         };
         let a = actor(role, &a);
@@ -436,7 +385,7 @@ mod tests {
         assert!(ok(&a, Action::ActivityLogRead, Resource::Instance));
         assert!(!ok(&a, Action::UserList, Resource::Instance));
         assert!(!ok(&a, Action::SettingsRead, Resource::Instance));
-        assert!(!ok(&a, Action::OrganizationCreate, Resource::Instance));
+        assert!(!ok(&a, Action::CompanyCreate, Resource::Instance));
     }
 
     #[test]
@@ -521,7 +470,7 @@ mod tests {
         }
         let custom = Access {
             permissions: PermissionSet::of(&[Permission::UsersManage]),
-            organizations: OrganizationAccess::All,
+            companies: CompanyAccess::All,
             groups: BTreeSet::new(),
         };
         let c = actor(Role::Custom(RoleId::new()), &custom);
@@ -554,7 +503,7 @@ mod tests {
         let manager = actor(Role::Manager, &manager);
         let only_users = Access {
             permissions: PermissionSet::of(&[Permission::UsersManage]),
-            organizations: OrganizationAccess::All,
+            companies: CompanyAccess::All,
             groups: BTreeSet::new(),
         };
         let custom = actor(Role::Custom(RoleId::new()), &only_users);
@@ -587,8 +536,8 @@ mod tests {
         let a = actor(Role::Admin, &a);
         assert!(!ok(
             &a,
-            Action::OrganizationCreate,
-            Resource::Organization(OrganizationId::new())
+            Action::CompanyCreate,
+            Resource::Company(CompanyId::new())
         ));
         assert!(!ok(&a, Action::SessionRead, Resource::Instance));
         assert!(!ok(&a, Action::GroupUpdate, Resource::Instance));

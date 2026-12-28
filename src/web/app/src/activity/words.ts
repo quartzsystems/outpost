@@ -31,14 +31,14 @@ const WHOLE: Record<string, ActionWords> = {
   "user.avatar_set": { verb: "changed their picture" },
   "user.avatar_remove": { verb: "removed their picture" },
   "settings.update": { verb: "changed the settings" },
-  "organization.create": { verb: "created the organization" },
-  "organization.update": { verb: "updated the organization's details" },
-  "organization.archive": { verb: "archived the organization" },
-  "organization.favorite": { verb: "added the organization to their favorites" },
-  "organization.unfavorite": { verb: "removed the organization from their favorites" },
-  "organization.logo_set": { verb: "changed the organization's logo" },
-  "organization.logo_remove": { verb: "removed the organization's logo" },
-  "organization.quick_notes_update": { verb: "updated the Quick Notes" },
+  "company.create": { verb: "created the company" },
+  "company.update": { verb: "updated the company's details" },
+  "company.archive": { verb: "archived the company" },
+  "company.favorite": { verb: "added the company to their favorites" },
+  "company.unfavorite": { verb: "removed the company from their favorites" },
+  "company.logo_set": { verb: "changed the company's logo" },
+  "company.logo_remove": { verb: "removed the company's logo" },
+  "company.quick_notes_update": { verb: "updated the Quick Notes" },
   "data.import": { verb: "imported data" },
 };
 
@@ -74,7 +74,7 @@ export function categoryLabel(category: string): string {
     role: "Roles",
     group: "Groups",
     settings: "Settings",
-    organization: "Organizations",
+    company: "Companies",
     data: "Data",
   };
   return labels[category] ?? category;

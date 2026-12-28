@@ -2,8 +2,8 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-// Admin / Organization Sidebar: the headers of the sidebar inside an
-// organization and the pages under each, for every organization (the
+// Admin / Company Sidebar: the headers of the sidebar inside a
+// company and the pages under each, for every company (the
 // default) or for one in its place.
 
 import {
@@ -42,33 +42,33 @@ import {
   SIDEBAR_PAGE_ORDER,
   SIDEBAR_PAGES,
   type SidebarPage,
-} from "../organizations/sections";
+} from "../companies/sections";
 import {
   BUILT_IN_SIDEBAR,
   defaultSidebarQueryOptions,
-  organizationSidebarQueryOptions,
-  useResetOrganizationSidebar,
+  companySidebarQueryOptions,
+  useResetCompanySidebar,
   useSaveDefaultSidebar,
-  useSaveOrganizationSidebar,
+  useSaveCompanySidebar,
   type SidebarHeader,
   type SidebarLayout,
-} from "../organizations/sidebarQueries";
-import { organizationsQueryOptions } from "./organizationsQuery";
+} from "../companies/sidebarQueries";
+import { companiesQueryOptions } from "./companiesQuery";
 
 const DEFAULT = "default";
 
 export function SidebarLayoutPage() {
-  usePageTitle("Organization Sidebar");
+  usePageTitle("Company Sidebar");
   const [scope, setScope] = useState<string>(DEFAULT);
-  const organizations = useQuery(organizationsQueryOptions);
-  const chosen = organizations.data?.find((o) => String(o.short_id) === scope);
+  const companies = useQuery(companiesQueryOptions);
+  const chosen = companies.data?.find((o) => String(o.short_id) === scope);
   return (
     <Stack gap="lg">
       <Stack gap={4}>
-        <Title order={1}>Organization Sidebar</Title>
+        <Title order={1}>Company Sidebar</Title>
         <Text size="sm" c="dimmed" maw="48rem">
-          The headers in the sidebar inside an organization, and the pages under each. Every
-          organization shows the default layout unless it has one of its own. Home is always
+          The headers in the sidebar inside a company, and the pages under each. Every
+          company shows the default layout unless it has one of its own. Home is always
           first; a page under no header is not listed.
         </Text>
       </Stack>
@@ -82,8 +82,8 @@ export function SidebarLayoutPage() {
           setScope(v ?? DEFAULT);
         }}
         data={[
-          { value: DEFAULT, label: "All organizations (default)" },
-          ...(organizations.data ?? [])
+          { value: DEFAULT, label: "All companies (default)" },
+          ...(companies.data ?? [])
             .filter((o) => o.archived_at === null)
             .map((o) => ({ value: String(o.short_id), label: o.name })),
         ]}
@@ -91,7 +91,7 @@ export function SidebarLayoutPage() {
       {scope === DEFAULT ? (
         <DefaultLayout />
       ) : (
-        <OrganizationLayout key={scope} shortId={scope} name={chosen?.name ?? "This organization"} />
+        <CompanyLayout key={scope} shortId={scope} name={chosen?.name ?? "This company"} />
       )}
     </Stack>
   );
@@ -138,10 +138,10 @@ function DefaultLayout() {
   );
 }
 
-function OrganizationLayout({ shortId, name }: { shortId: string; name: string }) {
-  const layout = useQuery(organizationSidebarQueryOptions(shortId));
-  const save = useSaveOrganizationSidebar(shortId);
-  const reset = useResetOrganizationSidebar(shortId);
+function CompanyLayout({ shortId, name }: { shortId: string; name: string }) {
+  const layout = useQuery(companySidebarQueryOptions(shortId));
+  const save = useSaveCompanySidebar(shortId);
+  const reset = useResetCompanySidebar(shortId);
   const [customizing, setCustomizing] = useState(false);
   if (layout.data === undefined) return <Loading error={layout.error} />;
   const { customized, groups } = layout.data;
