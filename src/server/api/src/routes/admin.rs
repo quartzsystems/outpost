@@ -6,10 +6,7 @@
 
 use axum::http::StatusCode;
 
-use crate::{
-    error::{ApiResult, Problem},
-    session::CurrentSession,
-};
+use http::{ApiResult, CurrentSession, Problem};
 
 /// Succeeds only for users who may use administration. The web UI hides the
 /// Admin pages from everyone else, but this is the real gate.

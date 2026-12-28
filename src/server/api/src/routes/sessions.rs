@@ -12,12 +12,9 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::Path,
-    session::{ClientIp, CurrentSession},
-};
+use http::{ApiError, ApiResult, ClientIp, CurrentSession, Problem, extract::Path};
+
+use crate::AppState;
 
 /// One of your sessions.
 #[derive(Debug, Serialize, ToSchema)]

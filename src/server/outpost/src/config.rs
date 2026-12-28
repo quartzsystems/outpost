@@ -44,7 +44,7 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub log_format: LogFormat,
     /// Reverse proxies whose `X-Forwarded-For` names the client.
-    pub trusted_proxies: api::client_ip::TrustedProxies,
+    pub trusted_proxies: http::client_ip::TrustedProxies,
 }
 
 impl fmt::Debug for Config {
@@ -156,9 +156,9 @@ impl Config {
         };
 
         let trusted_proxies = match &raw.trusted_proxies {
-            Some(list) => api::client_ip::TrustedProxies::parse(list)
+            Some(list) => http::client_ip::TrustedProxies::parse(list)
                 .map_err(|e| anyhow!("trusted_proxies: {e}"))?,
-            None => api::client_ip::TrustedProxies::default(),
+            None => http::client_ip::TrustedProxies::default(),
         };
 
         Ok(Self {
@@ -206,7 +206,10 @@ mod tests {
         assert_eq!(c.data_dir, PathBuf::from("/var/lib/outpost"));
         assert_eq!(c.log_format, LogFormat::Text);
         assert!(c.database_url().is_err());
-        assert_eq!(c.trusted_proxies, api::client_ip::TrustedProxies::default());
+        assert_eq!(
+            c.trusted_proxies,
+            http::client_ip::TrustedProxies::default()
+        );
         assert!(c.trusted_proxies.contains("127.0.0.1".parse().unwrap()));
         assert!(c.trusted_proxies.contains("::1".parse().unwrap()));
         assert!(!c.trusted_proxies.contains("10.0.0.1".parse().unwrap()));

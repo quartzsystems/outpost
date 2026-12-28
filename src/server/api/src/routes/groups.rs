@@ -17,12 +17,14 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    extract::{Json, Path},
+};
+
 use crate::{
     AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::{Json, Path},
     routes::users::{authorize_grants, hidden_companies, id_set, visible_company_ids},
-    session::{ClientIp, CurrentSession},
 };
 
 /// A group of users.

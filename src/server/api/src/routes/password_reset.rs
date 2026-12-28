@@ -13,14 +13,15 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
-    hashing,
+};
+
+use crate::{
+    AppState, hashing,
     mailer::{self, Mail},
     routes::users::{authorize_role, check_new_password},
-    session::{ClientIp, CurrentSession},
 };
 
 /// How long a link asked for on the sign-in page works.

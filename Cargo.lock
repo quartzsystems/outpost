@@ -112,6 +112,7 @@ dependencies = [
  "authz",
  "axum",
  "db",
+ "http 0.1.0",
  "http-body-util",
  "lettre",
  "model",
@@ -222,7 +223,7 @@ dependencies = [
  "bytes",
  "form_urlencoded",
  "futures-util",
- "http",
+ "http 1.6.0",
  "http-body",
  "http-body-util",
  "hyper",
@@ -253,7 +254,7 @@ checksum = "08c78f31d7b1291f7ee735c1c6780ccde7785daae9a9206026862dab7d8792d1"
 dependencies = [
  "bytes",
  "futures-core",
- "http",
+ "http 1.6.0",
  "http-body",
  "http-body-util",
  "mime",
@@ -906,6 +907,20 @@ dependencies = [
 
 [[package]]
 name = "http"
+version = "0.1.0"
+dependencies = [
+ "authz",
+ "axum",
+ "db",
+ "model",
+ "serde",
+ "serde_json",
+ "tracing",
+ "utoipa",
+]
+
+[[package]]
+name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
@@ -921,7 +936,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c"
 dependencies = [
  "bytes",
- "http",
+ "http 1.6.0",
 ]
 
 [[package]]
@@ -932,7 +947,7 @@ checksum = "23169fe34a5fbcdd3f3862e78fb9b6fccd5f02a6dc6f732547005d45631ce71c"
 dependencies = [
  "bytes",
  "futures-core",
- "http",
+ "http 1.6.0",
  "http-body",
  "pin-project-lite",
 ]
@@ -967,7 +982,7 @@ dependencies = [
  "atomic-waker",
  "bytes",
  "futures-core",
- "http",
+ "http 1.6.0",
  "http-body",
  "httparse",
  "httpdate",
@@ -987,7 +1002,7 @@ dependencies = [
  "bytes",
  "futures-channel",
  "futures-util",
- "http",
+ "http 1.6.0",
  "http-body",
  "httparse",
  "hyper",
@@ -1386,6 +1401,7 @@ dependencies = [
  "axum",
  "clap",
  "db",
+ "http 0.1.0",
  "http-body-util",
  "hyper-util",
  "model",
@@ -1601,7 +1617,7 @@ version = "0.1.0"
 dependencies = [
  "authz",
  "axum",
- "db",
+ "http 0.1.0",
  "serde",
  "utoipa",
  "utoipa-axum",
@@ -1627,7 +1643,7 @@ version = "0.1.0"
 dependencies = [
  "authz",
  "axum",
- "db",
+ "http 0.1.0",
  "serde",
  "utoipa",
  "utoipa-axum",
@@ -2405,7 +2421,7 @@ dependencies = [
  "bitflags",
  "bytes",
  "futures-core",
- "http",
+ "http 1.6.0",
  "http-body",
  "percent-encoding",
  "pin-project-lite",

@@ -16,12 +16,11 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 
+use http::{ApiError, ApiResult, ClientIp, CurrentSession, Problem, extract::Json};
+
 use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::Json,
-    hashing,
-    session::{self, ClientIp, CurrentSession, MFA_CHALLENGE_TTL, SESSION_TTL},
+    AppState, hashing,
+    session::{self, MFA_CHALLENGE_TTL, SESSION_TTL},
     views::{PermissionView, UserView, permission_views},
 };
 

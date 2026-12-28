@@ -12,16 +12,15 @@ use std::{
     fmt,
     net::{IpAddr, SocketAddr},
     str::FromStr,
+    sync::Arc,
 };
 
 use axum::{
-    extract::{ConnectInfo, Request, State},
-    http::HeaderMap,
+    extract::{ConnectInfo, FromRequestParts, Request, State},
+    http::{HeaderMap, request::Parts},
     middleware::Next,
     response::Response,
 };
-
-use crate::AppState;
 
 /// One trusted address, or a CIDR range of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,15 +163,32 @@ fn parse_entry(entry: &str) -> Option<IpAddr> {
 pub struct ClientAddr(pub Option<IpAddr>);
 
 /// Middleware over every API route: works out the client address once, for
-/// [`crate::session::ClientIp`] to read.
-pub async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+/// [`ClientIp`] to read.
+pub async fn resolve(
+    State(proxies): State<Arc<TrustedProxies>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|c| c.0.ip());
-    let client = state.trusted_proxies.client(peer, req.headers());
+    let client = proxies.client(peer, req.headers());
     req.extensions_mut().insert(ClientAddr(client));
     next.run(req).await
+}
+
+/// Client address of the request, as [`resolve`] worked it
+/// out: the TCP peer, or behind a trusted proxy the address it forwarded.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientIp(pub Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(parts.extensions.get::<ClientAddr>().and_then(|c| c.0)))
+    }
 }
 
 #[cfg(test)]

@@ -61,6 +61,8 @@ src/security/authz   authorize(actor, action, resource)
 src/security/vault   envelope encryption (master key, seal/open)
 src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
+src/server/http      what api, rmm and remote share: Problem errors, extractors,
+                     the session a handler reads, client address, rate limits
 src/rmm/rmm          the RMM component: its routes under /api/v1/rmm
 src/remote/remote    the remote desktop component: its routes under /api/v1/remote
 src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
@@ -70,8 +72,9 @@ src/packaging        systemd unit, sysusers, example config, package scripts
 ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh
 ```
 
-Dependency direction: `outpost -> api -> {rmm, remote} -> db -> {model, authn, authz,
-vault}`; anything may use `release`. Nothing in `core/` or `security/` depends on `db`, `api` or axum.
+Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,
+authz, vault}`; anything may use `release`. Nothing in `core/` or `security/` depends
+on `db`, `http`, `api` or axum.
 
 ## Commands
 

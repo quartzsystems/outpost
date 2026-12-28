@@ -24,13 +24,15 @@ use uuid::Uuid;
 use authn::{recovery, totp};
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
-    hashing,
+};
+
+use crate::{
+    AppState, hashing,
     routes::auth::{self, SessionInfo},
-    session::{self, ClientIp, CurrentSession},
+    session,
 };
 
 /// Shown by authenticator apps above the account.

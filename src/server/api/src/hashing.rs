@@ -13,10 +13,9 @@ use std::{sync::Arc, time::Duration};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult},
-};
+use http::{ApiError, ApiResult};
+
+use crate::AppState;
 
 /// The longest a request waits for a free hashing slot.
 pub const WAIT: Duration = Duration::from_secs(2);

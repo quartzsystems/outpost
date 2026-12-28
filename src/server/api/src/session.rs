@@ -4,17 +4,19 @@
 
 //! Session cookie, session middleware and CSRF enforcement.
 
-use std::{net::IpAddr, sync::Arc};
+use std::sync::Arc;
 
 use axum::{
-    extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::Next,
     response::Response,
 };
 use time::Duration;
 
-use crate::{AppState, error::ApiError};
+use http::{ApiError, CurrentSession};
+
+use crate::AppState;
 
 /// Name of the session cookie. `__Host-`: the browser keeps it only if it is
 /// `Secure`, has `Path=/` and no `Domain`, so no subdomain can set or shadow it.
@@ -61,70 +63,6 @@ fn allowed_before_password_change(method: &Method, path: &str) -> bool {
     PASSWORD_CHANGE_ROUTES
         .iter()
         .any(|(m, p)| method.as_str() == *m && path == *p)
-}
-
-/// The authenticated session of the current request, put in place by
-/// [`require_session`].
-#[derive(Debug, Clone)]
-pub struct CurrentSession(pub Arc<db::sessions::ActiveSession>);
-
-impl CurrentSession {
-    pub fn user(&self) -> &model::User {
-        &self.0.user
-    }
-
-    /// What the user may do.
-    pub fn access(&self) -> &model::Access {
-        &self.0.access
-    }
-
-    /// The actor for authorization decisions.
-    pub fn actor(&self) -> authz::Actor<'_> {
-        authz::Actor {
-            user_id: self.0.user.id,
-            role: self.0.user.role,
-            access: &self.0.access,
-        }
-    }
-
-    /// Checks `action` on `resource` for this session's user.
-    pub fn authorize(
-        &self,
-        action: authz::Action,
-        resource: authz::Resource,
-    ) -> Result<(), ApiError> {
-        Ok(authz::authorize(&self.actor(), action, resource)?)
-    }
-}
-
-impl<S: Send + Sync> FromRequestParts<S> for CurrentSession {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        parts
-            .extensions
-            .get::<CurrentSession>()
-            .cloned()
-            .ok_or_else(|| ApiError::unauthorized("Sign in required."))
-    }
-}
-
-/// Client address of the request, as [`crate::client_ip::resolve`] worked it
-/// out: the TCP peer, or behind a trusted proxy the address it forwarded.
-#[derive(Debug, Clone, Copy)]
-pub struct ClientIp(pub Option<IpAddr>);
-
-impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
-    type Rejection = std::convert::Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(
-            parts
-                .extensions
-                .get::<crate::client_ip::ClientAddr>()
-                .and_then(|c| c.0),
-        ))
-    }
 }
 
 fn is_mutating(method: &Method) -> bool {
@@ -232,10 +170,8 @@ pub async fn require_session(
         ));
     }
 
-    let session = Arc::new(session);
-    // The same session, as the `rmm` and `remote` crates read it.
-    req.extensions_mut().insert(session.clone());
-    req.extensions_mut().insert(CurrentSession(session));
+    req.extensions_mut()
+        .insert(CurrentSession(Arc::new(session)));
     Ok(next.run(req).await)
 }
 

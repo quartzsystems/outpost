@@ -8,11 +8,10 @@ use axum::extract::State;
 
 use authz::{Action, Resource};
 
+use http::{ApiError, ApiResult, ClientIp, CurrentSession, Problem, extract::Json};
+
 use crate::{
     AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::Json,
-    session::{ClientIp, CurrentSession},
     views::{PasswordPolicyView, SecuritySettings},
 };
 

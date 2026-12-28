@@ -6,10 +6,9 @@ use axum::{Json, extract::State};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
-};
+use http::{ApiError, ApiResult, Problem};
+
+use crate::AppState;
 
 /// Readiness response.
 #[derive(Debug, Serialize, ToSchema)]

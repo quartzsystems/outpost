@@ -17,6 +17,7 @@ authn = { path = "../../security/authn" }
 authz = { path = "../../security/authz" }
 axum = { version = "0.8.9", features = ["macros"] }
 db = { path = "../../database/db" }
+http = { path = "../http" }
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "rustls-native-certs", "builder", "hostname"] }
 model = { path = "../../core/model" }
 release = { path = "../../core/release" }

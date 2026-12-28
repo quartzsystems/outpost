@@ -17,11 +17,13 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    extract::{Json, Path, Query},
+};
+
 use crate::{
     AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::{Json, Path, Query},
-    session::{ClientIp, CurrentSession},
     views::{PermissionView, RoleView, permission_views},
 };
 

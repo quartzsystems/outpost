@@ -12,13 +12,9 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::Query,
-    session::CurrentSession,
-    views::avatar_url,
-};
+use http::{ApiError, ApiResult, CurrentSession, Problem, extract::Query};
+
+use crate::{AppState, views::avatar_url};
 
 const DEFAULT_PER_PAGE: u32 = 50;
 const MAX_PER_PAGE: u32 = 200;

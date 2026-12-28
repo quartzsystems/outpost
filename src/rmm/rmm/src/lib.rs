@@ -12,18 +12,15 @@
 //! `core/`, `security/` or `database/`. The `api` crate mounts [`router`]
 //! behind its session middleware.
 
-use std::sync::Arc;
-
-use authz::{Action, Actor, Resource};
-use axum::{Extension, Json, http::StatusCode};
-use db::sessions::ActiveSession;
+use authz::{Action, Resource};
+use axum::Json;
+use http::{ApiResult, CurrentSession, Problem};
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-/// The component's routes, for `api` to mount under `/api/v1`, behind the
-/// middleware that puts the [`ActiveSession`] in the request. A refusal is a
-/// bare status, which `api` turns into problem+json.
+/// The component's routes, for `api` to mount under `/api/v1`, behind its
+/// session middleware.
 pub fn router<S: Clone + Send + Sync + 'static>() -> OpenApiRouter<S> {
     OpenApiRouter::new().routes(routes!(status))
 }
@@ -47,21 +44,13 @@ pub struct RmmStatus {
     responses(
         (status = OK, description = "The component is running", body = RmmStatus),
         (status = UNAUTHORIZED, description = "No valid session",
-            body = ref("#/components/schemas/Problem"), content_type = "application/problem+json"),
+            body = Problem, content_type = "application/problem+json"),
         (status = FORBIDDEN, description = "The user may not use administration",
-            body = ref("#/components/schemas/Problem"), content_type = "application/problem+json"),
+            body = Problem, content_type = "application/problem+json"),
     )
 )]
-async fn status(
-    Extension(session): Extension<Arc<ActiveSession>>,
-) -> Result<Json<RmmStatus>, StatusCode> {
-    let actor = Actor {
-        user_id: session.user.id,
-        role: session.user.role,
-        access: &session.access,
-    };
-    authz::authorize(&actor, Action::AdminAccess, Resource::Instance)
-        .map_err(|_| StatusCode::FORBIDDEN)?;
+async fn status(current: CurrentSession) -> ApiResult<Json<RmmStatus>> {
+    current.authorize(Action::AdminAccess, Resource::Instance)?;
     Ok(Json(RmmStatus {
         component: "rmm",
         status: "ok",

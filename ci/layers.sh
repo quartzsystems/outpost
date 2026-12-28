@@ -7,7 +7,11 @@
 # not reach (see "Crates" in docs/ARCHITECTURE.md):
 #
 #   - rmm and remote never depend on each other
-#   - nothing in core/ or security/ depends on db, api or axum
+#   - http, which both use, depends on neither of them
+#   - nothing in core/ or security/ depends on db, http, api or axum
+#   - the agent side (agent/, platform/) never depends on the server side: db,
+#     http, api, rmm, remote, axum or sqlx
+#   - wire and signing depend on nothing in the workspace but release
 #
 # Reads `cargo metadata`; every kind of dependency counts (normal, build, dev).
 
@@ -22,7 +26,15 @@ const root = meta.workspace_root.replaceAll("\\", "/") + "/";
 const packages = new Map(meta.packages.map((p) => [p.id, p]));
 const deps = new Map(meta.resolve.nodes.map((n) => [n.id, n.deps.map((d) => d.pkg)]));
 
-// Shortest path from a crate to one named in `banned`, as names, or null.
+const members = new Set(meta.workspace_members);
+
+// A crate of this workspace, or one from outside it: crates.io has an `http`
+// of its own, which is not the one in src/server.
+const ours = (...names) => (id) => members.has(id) && names.includes(packages.get(id).name);
+const theirs = (...names) => (id) => !members.has(id) && names.includes(packages.get(id).name);
+
+// Shortest path from a crate to one that a rule in `banned` matches, as names,
+// or null.
 function path(from, banned) {
   const queue = [[from]];
   const seen = new Set([from]);
@@ -31,7 +43,7 @@ function path(from, banned) {
       if (seen.has(next)) continue;
       seen.add(next);
       const longer = [...way, next];
-      if (banned.includes(packages.get(next).name)) {
+      if (banned.some((rule) => rule(next))) {
         return longer.map((id) => packages.get(id).name);
       }
       queue.push(longer);
@@ -46,9 +58,16 @@ for (const id of meta.workspace_members) {
   const { name, manifest_path } = packages.get(id);
   const dir = manifest_path.replaceAll("\\", "/").slice(root.length);
   const banned = [];
-  if (dir.startsWith("src/rmm/")) banned.push("remote");
-  if (dir.startsWith("src/remote/")) banned.push("rmm");
-  if (/^src\/(core|security)\//.test(dir)) banned.push("db", "api", "axum");
+  if (dir.startsWith("src/rmm/")) banned.push(ours("remote", "api"));
+  if (dir.startsWith("src/remote/")) banned.push(ours("rmm", "api"));
+  if (dir.startsWith("src/server/http/")) banned.push(ours("rmm", "remote", "api"));
+  if (/^src\/(core|security)\//.test(dir)) banned.push(ours("db", "http", "api"), theirs("axum"));
+  if (/^src\/(agent|platform)\//.test(dir)) {
+    banned.push(ours("db", "http", "api", "rmm", "remote"), theirs("axum", "sqlx"));
+  }
+  if (/^src\/(protocol\/wire|security\/signing)\//.test(dir)) {
+    banned.push((other) => members.has(other) && packages.get(other).name !== "release");
+  }
   if (banned.length === 0) continue;
   checked += 1;
   const found = path(id, banned);

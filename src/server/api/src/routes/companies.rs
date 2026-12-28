@@ -22,12 +22,12 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path, Query},
-    session::{ClientIp, CurrentSession},
 };
+
+use crate::AppState;
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;

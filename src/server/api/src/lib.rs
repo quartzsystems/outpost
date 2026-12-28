@@ -9,12 +9,8 @@
 //! (health, readiness, login and its second step) or protected; every protected route sits behind
 //! [`session::require_session`].
 
-pub mod client_ip;
-pub mod error;
-mod extract;
 mod hashing;
 mod mailer;
-pub mod rate_limit;
 mod routes;
 pub mod session;
 mod views;
@@ -28,7 +24,7 @@ use utoipa::{
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub use error::{ApiError, Problem};
+use http::{client_ip, error, rate_limit};
 
 /// Shared state for every handler.
 #[derive(Clone)]
@@ -39,7 +35,7 @@ pub struct AppState {
     pub reset_limiter: Arc<rate_limit::LoginLimiter>,
     /// Slots for argon2id runs; see [`hashing`].
     pub hashing: Arc<tokio::sync::Semaphore>,
-    /// Whose `X-Forwarded-For` is believed; see [`client_ip`].
+    /// Whose `X-Forwarded-For` is believed; see [`http::client_ip`].
     pub trusted_proxies: Arc<client_ip::TrustedProxies>,
     /// The `auth` instance key: seals users' TOTP secrets.
     pub auth_key: Arc<vault::DataKey>,
@@ -215,9 +211,7 @@ fn protected() -> OpenApiRouter<AppState> {
 
 /// The routes of the RMM and remote desktop components.
 fn components() -> OpenApiRouter<AppState> {
-    rmm::router()
-        .merge(remote::router())
-        .layer(middleware::map_response(error::component_problem))
+    rmm::router().merge(remote::router())
 }
 
 struct Parts {
@@ -298,7 +292,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api", axum::routing::any(error::api_not_found))
         .route("/api/{*rest}", axum::routing::any(error::api_not_found))
         .layer(middleware::from_fn_with_state(
-            state.clone(),
+            state.trusted_proxies.clone(),
             client_ip::resolve,
         ))
         .with_state(state)

@@ -22,12 +22,13 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
-    hashing, routes,
-    session::{ClientIp, CurrentSession},
+};
+
+use crate::{
+    AppState, hashing, routes,
     views::{RoleView, UserView},
 };
 

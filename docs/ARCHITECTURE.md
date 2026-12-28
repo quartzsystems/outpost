@@ -38,24 +38,25 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `security/authz` | `authorize(actor, action, resource)` | `model` |
 | `security/vault` | Envelope encryption: master key, data keys, seal/open | nothing |
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
-| `rmm/rmm` | The RMM component: devices, monitoring, policies, scripts and patching, as they are built | `db`, `model`, `authn`, `authz`, `vault`, `release` |
-| `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `db`, `model`, `authn`, `authz`, `vault`, `release` |
-| `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits | `db`, `model`, `authz` |
+| `rmm/rmm` | The RMM component: devices, monitoring, policies, scripts and patching, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything |
 
 `core/` and `security/` crates do no network or database I/O and do not depend on
 axum or sqlx, so they are unit-tested without a database.
 
-Dependency direction: `outpost -> api -> {rmm, remote} -> db -> {model, authn, authz,
-vault}`; anything may use `release`. `rmm` and `remote` never depend on each other:
-what both need lives in `core/`, `security/` or `database/`. Nothing in `core/` or
-`security/` depends on `db`, `api` or axum. `ci/layers.sh`, part of `just check`,
-reads `cargo metadata` and fails when one of these is broken.
+Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,
+authz, vault}`; anything may use `release`. `rmm` and `remote` never depend on each
+other: what both need lives in `core/`, `security/`, `database/` or `server/http`.
+Nothing in `core/` or `security/` depends on `db`, `http`, `api` or axum.
+`ci/layers.sh`, part of `just check`, reads `cargo metadata` and fails when one of
+these is broken.
 
 `rmm::router()` and `remote::router()` are merged into the protected routes, so the
-session middleware runs first and leaves the session in the request as
-`Extension<Arc<db::sessions::ActiveSession>>`. They answer a refusal with a
-bare status, and `api` turns it into the problem document every other route sends.
+session middleware runs first and leaves the session in the request for
+`http::CurrentSession` to read, as every handler in `api` does.
 
 ## Requests
 

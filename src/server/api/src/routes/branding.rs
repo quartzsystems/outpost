@@ -17,12 +17,9 @@ use utoipa::ToSchema;
 
 use authz::{Action, Resource};
 
-use crate::{
-    AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::Json,
-    session::{ClientIp, CurrentSession},
-};
+use http::{ApiError, ApiResult, ClientIp, CurrentSession, Problem, extract::Json};
+
+use crate::AppState;
 
 /// How round corners are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

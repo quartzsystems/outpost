@@ -12,12 +12,14 @@ use utoipa::ToSchema;
 use authz::{Action, Resource};
 use model::{CompanyId, SidebarGroup, SidebarItem, SidebarLayout};
 
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    extract::{Json, Path},
+};
+
 use crate::{
     AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::{Json, Path},
     routes::companies::{authorize_in, resolve as resolve_company},
-    session::{ClientIp, CurrentSession},
 };
 
 /// A page of a company the sidebar can list. Home is always first.

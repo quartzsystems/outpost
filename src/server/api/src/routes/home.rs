@@ -13,12 +13,14 @@ use uuid::Uuid;
 
 use authz::{Action, Resource};
 
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    extract::{Json, Path, Query},
+};
+
 use crate::{
     AppState,
-    error::{ApiError, ApiResult, Problem},
-    extract::{Json, Path, Query},
     routes::companies::{authorize_in, resolve},
-    session::{ClientIp, CurrentSession},
     views::avatar_url,
 };
 
