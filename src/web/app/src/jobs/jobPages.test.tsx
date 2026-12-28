@@ -4,13 +4,19 @@
 
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, resetApi, respond, respondWith, result } from "../test/apiMock";
 import { ACME, device, OFFICE, site } from "../test/devices";
 import { sendEvent } from "../test/events";
 import { ADA, companyPage, GRACE, renderApp, signIn } from "../test/render";
 import { counts, item, job, log, run, task } from "../test/tasks";
 import type { JobView, RunView } from "./queries";
+
+// Its charts and terminal take long to load on a busy machine; the tests wait
+// for what the page does, not for that.
+beforeAll(async () => {
+  await import("../devices/DevicePage");
+}, 60_000);
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 

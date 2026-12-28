@@ -4,7 +4,7 @@
 
 //! `outpost-setup uninstall`.
 
-use std::{fs, io};
+use std::{fs, io, path::Path};
 
 use service::{Places, SERVICES};
 
@@ -22,6 +22,11 @@ pub fn run(voice: Voice, from: &Places) -> Result<(), Failure> {
     for service in SERVICES {
         service.remove()?;
     }
+    // Before anything is deleted: the record of it is in there. No agent and
+    // no server is needed for it.
+    if let Some(updater) = updates::system() {
+        give_back(&*updater, &from.state)?;
+    }
     #[cfg(windows)]
     {
         step_out(from)?;
@@ -37,6 +42,22 @@ pub fn run(voice: Voice, from: &Places) -> Result<(), Failure> {
     }
     voice.say("The Outpost agents are removed.");
     Ok(())
+}
+
+/// Has the system manage its own updates again, exactly as it did before
+/// Outpost took that over.
+fn give_back(updater: &dyn updates::Updater, state: &Path) -> Result<(), Failure> {
+    let directory = updates::record_directory(state);
+    updates::Record::new(&directory)
+        .restore(updater)
+        .map(|_| ())
+        .map_err(|e| {
+            Failure::new(format!(
+                "cannot put the system's update settings back as they were, so nothing was \
+                 deleted: {e}. Run this again; what they were is in {}",
+                directory.display()
+            ))
+        })
 }
 
 /// Windows deletes no program that runs, but renames it: this one goes to the
@@ -68,4 +89,41 @@ fn step_out(from: &Places) -> Result<(), Failure> {
         .spawn()
         .doing("removing this program")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use patching::SystemConfiguration;
+    use updates::{Record, Setting, Updater, Value, fake::Fake};
+
+    use super::*;
+
+    #[test]
+    fn the_systems_own_updating_is_given_back_from_the_record() {
+        let state = tempfile::tempdir().unwrap();
+        let fake = Fake::new([]);
+        fake.write(Setting::NoAutoUpdate, Some(&Value::number(0)))
+            .unwrap();
+        let before: Vec<_> = Setting::ALL.map(|s| fake.read(s).unwrap()).into();
+        let directory = updates::record_directory(state.path());
+        fs::create_dir_all(&directory).unwrap();
+        let ours = SystemConfiguration {
+            user_can_check: false,
+            auto_update: false,
+            auto_reboot: false,
+        };
+        assert!(Record::new(&directory).apply(&fake, ours).unwrap().changed);
+        assert_ne!(before, Setting::ALL.map(|s| fake.read(s).unwrap()));
+        // Also a second time, as after an interruption.
+        for _ in 0..2 {
+            give_back(&fake, state.path()).unwrap();
+            assert_eq!(before, Setting::ALL.map(|s| fake.read(s).unwrap()));
+        }
+
+        // A record nobody can read stops it before anything is deleted.
+        fs::write(directory.join("windows-update-before.json"), "{").unwrap();
+        assert!(give_back(&fake, state.path()).is_err());
+    }
 }
