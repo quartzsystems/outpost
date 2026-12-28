@@ -14,59 +14,75 @@ L1="Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is"
 L2="licensed under the terms of the MIT license which can be found in the"
 L3="root directory of this project."
 
-# Prints the comment style for a path, or nothing if the file is exempt.
+# Sets `style` to the comment style of a path, or to nothing if it is exempt.
 style_for() {
+  style=""
   case "$1" in
     .sqlx/* | *.json | *.lock | *.html | *.md | LICENSE) ;;
-    *.rs | *.ts | *.tsx | *.js | *.mjs | *.cjs) echo slash ;;
-    *.css) echo block ;;
-    *.sql) echo dash ;;
-    *.sh | justfile | *.toml | *.yml | *.yaml | *.service | *.conf) echo hash ;;
-    src/packaging/scripts/*) echo hash ;;
+    *.rs | *.ts | *.tsx | *.js | *.mjs | *.cjs | *.proto) style=slash ;;
+    *.css) style=block ;;
+    *.sql) style=dash ;;
+    *.plist) style=xml ;;
+    *.sh | *.ps1 | justfile | *.toml | *.yml | *.yaml | *.service | *.conf) style="hash" ;;
+    src/packaging/scripts/*) style="hash" ;;
   esac
 }
 
-expected() {
-  case "$1" in
-    slash) printf '// %s\n// %s\n// %s\n\n' "$L1" "$L2" "$L3" ;;
-    dash) printf -- '-- %s\n-- %s\n-- %s\n\n' "$L1" "$L2" "$L3" ;;
-    hash) printf '# %s\n# %s\n# %s\n\n' "$L1" "$L2" "$L3" ;;
-    block) printf '/*\n * %s\n * %s\n * %s\n */\n\n' "$L1" "$L2" "$L3" ;;
-  esac
+# Reads "style<TAB>file" lines and checks every file in one process: starting
+# several per file takes a minute on Windows.
+# shellcheck disable=SC2016
+CHECK='
+BEGIN {
+  FS = "\t"
+  l[1] = L1; l[2] = L2; l[3] = L3
+  mark["slash"] = "// "; mark["dash"] = "-- "; mark["hash"] = "# "
+  for (s in mark) {
+    size[s] = 3
+    for (i = 1; i <= 3; i++) want[s, i] = mark[s] l[i]
+  }
+  size["block"] = 5; want["block", 1] = "/*"; want["block", 5] = " */"
+  size["xml"] = 5; want["xml", 1] = "<!--"; want["xml", 5] = "-->"
+  for (i = 1; i <= 3; i++) {
+    want["block", i + 1] = " * " l[i]
+    want["xml", i + 1] = "  " l[i]
+  }
 }
+{
+  style = $1; file = $2; bad = 0
+  more = (getline line < file) > 0
+  # A shebang or the XML declaration comes before the header.
+  if (more && (line ~ /^#!/ || (style == "xml" && line ~ /^<\?xml/)))
+    more = (getline line < file) > 0
+  for (i = 1; i <= size[style]; i++) {
+    if (!more || line != want[style, i]) { bad = 1; break }
+    line = ""
+    more = (getline line < file) > 0
+  }
+  if (bad) print "missing or malformed license header: " file
+  else if (more && line != "") print "license header must be followed by a blank line: " file
+  close(file)
+}
+'
 
-check_file() {
-  local file="$1" style want lines start got first
-  style="$(style_for "$file")"
-  [ -n "$style" ] || return 0
-  [ -f "$file" ] || return 0
-  want="$(expected "$style")"
-  # Number of header lines (command substitution dropped the final newlines).
-  lines=$(($(printf '%s' "$want" | wc -l) + 1))
-  first="$(head -n 1 "$file")"
-  start=1
-  [[ "$first" == '#!'* ]] && start=2
-  got="$(sed -n "${start},$((start + lines - 1))p" "$file")"
-  if [ "$got" != "$(printf '%s' "$want")" ]; then
-    echo "missing or malformed license header: $file" >&2
-    return 1
-  fi
-  if [ -n "$(sed -n "$((start + lines))p" "$file")" ]; then
-    echo "license header must be followed by a blank line: $file" >&2
-    return 1
-  fi
+list() {
+  local file style
+  while IFS= read -r file; do
+    style_for "$file"
+    if [ -n "$style" ] && [ -f "$file" ]; then printf '%s\t%s\n' "$style" "$file"; fi
+  done
 }
 
 main() {
-  local failed=0 file
-  if [ "$#" -gt 0 ]; then
-    for file in "$@"; do check_file "$file" || failed=1; done
-  else
-    while IFS= read -r file; do
-      check_file "$file" || failed=1
-    done < <(git ls-files --cached --others --exclude-standard)
-  fi
-  if [ "$failed" -ne 0 ]; then
+  local problems
+  problems="$(
+    if [ "$#" -gt 0 ]; then
+      printf '%s\n' "$@"
+    else
+      git ls-files --cached --others --exclude-standard
+    fi | list | awk -v L1="$L1" -v L2="$L2" -v L3="$L3" "$CHECK"
+  )"
+  if [ -n "$problems" ]; then
+    printf '%s\n' "$problems" >&2
     echo "license header check failed" >&2
     exit 1
   fi
