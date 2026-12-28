@@ -32,6 +32,10 @@ logos or their UI assets anywhere in code, docs or UI.
 - Every handler calls `authz::authorize`; never inline permission checks.
   Every mutation writes an `audit_log` row in the same transaction.
 - `src/web/app/src/api/schema.d.ts` is generated (`just gen-api`); never edit it.
+- **Agents.** What runs on devices is in `src/agent` and `src/platform` and never
+  depends on the server's crates. `unsafe` is allowed only in `platform/service`, each block
+  with a `SAFETY` comment. Never generate, read or ask for the agent signing key's
+  private half; tests make throwaway keys.
 - **Components.** RMM code goes in `src/rmm`, remote desktop code in `src/remote`.
   The two never depend on each other; what both need lives in `core/`, `security/` or
   `database/`. Tables a component owns are prefixed `rmm_` or `remote_`; shared
@@ -69,6 +73,14 @@ src/security/signing Ed25519: device keys, the handshake, signed agent manifests
 src/protocol/wire    Protobuf messages between agents and the server (proto/)
 src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
+src/platform/facts   what a device is (host name, OS, type, last user, last restart)
+src/platform/service services on Windows, macOS and Linux
+src/agent/link       an agent's connection: enroll, handshake, reconnect
+src/agent/update     signed updates: fetch, verify, swap
+src/agent/agent      what both agents share: supervisor, worker, log
+src/agent/outpost-agent, outpost-remote-agent   the two agents
+src/agent/outpost-setup  the installer, with both agents inside
+src/agent/sim        simulated devices; bins tls-proxy and load-test
 src/server/http      what api, rmm and remote share: Problem errors, extractors,
                      the session a handler reads, client address, rate limits
 src/rmm/rmm          the RMM component: its routes under /api/v1/rmm
@@ -76,12 +88,15 @@ src/remote/remote    the remote desktop component: its routes under /api/v1/remo
 src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
 src/server/outpost   the binary: config, CLI, tracing, embedded UI
 src/web/app          Vite + React + TypeScript
-src/packaging        systemd unit, sysusers, example config, package scripts
-ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh
+src/packaging        systemd unit, sysusers, example config, package scripts;
+                     agents/ has the agents' units, plists and install scripts
+ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh,
+                     agents.sh, agent-test.sh, load-test.sh, test-postgres.sh
 ```
 
 Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,
-authz, vault}`; anything may use `release`. Nothing in `core/` or `security/` depends
+authz, vault}`; anything may use `release`; `signing` and `wire` depend on nothing of
+ours and serve both the server and the agents. Nothing in `core/` or `security/` depends
 on `db`, `http`, `api` or axum.
 
 ## Commands
@@ -105,6 +120,7 @@ just build          web build + static musl binary (Linux)
 just package        .deb, .rpm and SHA256SUMS into dist/ (Linux)
 just package-next   the same build as the next patch version, into dist-next/
 just install-test IMAGE   install/update test in a container
+just load-test      2,000 simulated agents for five minutes against a release build
 ```
 
 `DATABASE_URL` defaults to the dev database,

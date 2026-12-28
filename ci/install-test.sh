@@ -211,6 +211,9 @@ inside() {
   [ "$(stat -c '%a %U' /etc/outpost/master.key)" = "600 outpost" ] || fail "master.key permissions"
   [ "$(stat -c '%a %G' /etc/outpost/config.toml)" = "640 outpost" ] || fail "config.toml permissions"
   [ -d /var/lib/outpost ] || fail "/var/lib/outpost missing"
+  grep -q "\"version\": *\"$v1\"" /usr/share/outpost/agents/manifest.json || fail "no agents of version $v1"
+  [ -s /usr/share/outpost/agents/manifest.sig ] || fail "the agents' manifest is not signed"
+  [ -s /usr/share/outpost/agents/outpost-setup-linux-x86_64 ] || fail "outpost-setup missing"
 
   say "re-run is a no-op"
   local key_before
@@ -241,6 +244,7 @@ inside() {
   echo "$out"
   grep -q "updated Outpost from $v1 to $v2" <<<"$out" || fail "update not reported"
   expect_version "$v2" "update"
+  grep -q "\"version\": *\"$v2\"" /usr/share/outpost/agents/manifest.json || fail "the agents were not updated"
   [ "$(sha256sum /etc/outpost/config.toml)" = "$config_sum" ] || fail "config.toml changed on update"
   [ "$(sha256sum /etc/outpost/master.key)" = "$key_sum" ] || fail "master.key changed on update"
   [ "$(sha256sum /var/lib/outpost/install-test-marker)" = "$marker_sum" ] || fail "state marker changed on update"

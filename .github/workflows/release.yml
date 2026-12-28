@@ -5,8 +5,8 @@
 # Tags and publishes v<VERSION> when VERSION on main names a version that has
 # a CHANGELOG section and no tag yet. Every other push ends at the gate.
 # A dry_run dispatch runs the full CI pipeline whatever the gate says, signs
-# SHA256SUMS to prove the signing secrets work, and publishes nothing. See
-# docs/releasing.md.
+# the agents and SHA256SUMS to prove the signing secrets work, and publishes
+# nothing. See docs/releasing.md.
 
 name: Release
 
@@ -71,6 +71,10 @@ jobs:
     needs: gate
     if: needs.gate.outputs.build == 'true'
     uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+    secrets:
+      AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
 
   publish:
     needs: [gate, ci]

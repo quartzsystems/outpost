@@ -69,6 +69,7 @@ assets = [
     ["../../packaging/config/config.example.toml", "usr/share/outpost/config.example.toml", "644"],
     ["../../packaging/config/config.example.toml", "etc/outpost/config.toml", "640"],
     ["../../packaging/scripts/package-hooks.sh", "usr/lib/outpost/package-hooks.sh", "755"],
+    ["../../../target/package-agents/*", "usr/share/outpost/agents/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -88,6 +89,7 @@ assets = [
     { source = "../../packaging/config/config.example.toml", dest = "/usr/share/outpost/config.example.toml", mode = "644" },
     { source = "../../packaging/config/config.example.toml", dest = "/etc/outpost/config.toml", mode = "640", group = "outpost", config = "noreplace" },
     { source = "../../packaging/scripts/package-hooks.sh", dest = "/usr/lib/outpost/package-hooks.sh", mode = "755" },
+    { source = "../../../target/package-agents/*", dest = "/usr/share/outpost/agents/", mode = "644" },
     { source = "../../../LICENSE", dest = "/usr/share/licenses/outpost/LICENSE", mode = "644", doc = true },
 ]
 

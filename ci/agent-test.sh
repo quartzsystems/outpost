@@ -81,7 +81,7 @@ start_server() {
 call() {
   local data=()
   if [ -n "${3:-}" ]; then data=(-H "content-type: application/json" --data "$3"); fi
-  curl -sS --fail-with-body -X "$1" -b "$cookie" -H "x-csrf-token: $csrf" "${data[@]}" "$API$2" ||
+  curl -sS --fail-with-body -X "$1" -b "$cookie" -H "x-csrf-token: $csrf" ${data[@]+"${data[@]}"} "$API$2" ||
     fail "$1 $2"
 }
 
@@ -243,7 +243,7 @@ main() {
   curl -sS --fail-with-body -D "$work/headers" -H "content-type: application/json" \
     --data "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$API/auth/login" > "$work/login.json"
   csrf="$(jq -r .csrf_token "$work/login.json")"
-  cookie="$(sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' "$work/headers" | head -n 1)"
+  cookie="$(sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' "$work/headers" | head -n 1)"
   call PUT /settings/branding "{\"radius\":\"md\",\"site_url\":\"$URL\"}" > /dev/null
   company="$(call POST /companies '{"name":"Acme"}' | jq -r .id)"
   site="$(call POST "/companies/$company/sites" '{"name":"Head office","address_1":"1 Main St"}' | jq -r .id)"

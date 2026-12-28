@@ -101,7 +101,18 @@ client sent:
 proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header Host $host;
 proxy_pass http://127.0.0.1:8090;
+
+# Agents hold WebSocket connections, and the web UI an event stream.
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $http_connection;
+proxy_buffering off;
+proxy_read_timeout 90s;
 ```
+
+Every device keeps two connections open, and nginx uses two of its own for each.
+Raise `worker_connections` (in `events`) and `worker_rlimit_nofile` to at least five
+times the number of devices.
 
 ```caddyfile
 # Caddy 2.5 or newer: reverse_proxy sets X-Forwarded-For from the connection and
@@ -184,6 +195,78 @@ sudo systemctl start outpost
 one. The old key no longer opens anything afterwards, so Outpost will not start until
 `master_key_file` points at the new file. Rotation does not re-encrypt backups made
 before it: they still need the old key, so keep it with them, or retire them too.
+
+## Devices
+
+Agents run on Windows and Linux on x86_64, and on macOS 12 or newer on Apple silicon and
+Intel. Each device gets two services: `outpost-agent` and `outpost-remote-agent`.
+
+### Before the first one
+
+- Set the **site URL** under Settings, General, Branding. It must start with
+  `https://` and have no path: devices connect to it. If you change it later, devices
+  that are online follow by themselves once the new address answers; keep the old one
+  working until they have.
+- The certificate must be one the devices trust. A private certificate authority works
+  if it is in each device's system trust store. There is no option to skip the check.
+- The reverse proxy must pass WebSocket connections (see above; Caddy does by itself).
+- Each device belongs to a site: add at least one to the company, under Sites.
+
+### Adding a device
+
+Open **Endpoints, Devices**, then **Manage, Download Agent**. Choose the company and the
+site; the dialog then shows, for Windows, Mac and Linux:
+
+- a **script**: one line to paste into a terminal with administrator or root rights.
+  It installs without asking anything and suits a deployment tool;
+- an **installer** to download and run by hand. It knows the server from its own file
+  name, so do not rename it.
+
+Both hold an enrollment token, good for 7 days and any number of devices unless you
+choose otherwise under Options. Anyone who has it can add devices to that site, so
+treat it as a password; the **Tokens** tab lists and revokes them. Revoking one
+does not affect devices already added.
+
+The installers are **not yet signed** by Microsoft or Apple. Windows SmartScreen warns
+about a downloaded installer (More info, Run anyway), and macOS does not open it by
+double-click. The script works on both without a warning.
+
+The installer can also be run with everything given:
+
+```sh
+sudo ./outpost-setup install --silent --url https://outpost.example.com --token TOKEN
+```
+
+Installing again on the same machine replaces the agents and keeps the device.
+
+### Updates
+
+Agents update themselves to the server's version within about 10 minutes of a server
+update. If a new version cannot connect, the device goes back to the one before by
+itself, and Activity Logs says so.
+
+### Removing a device
+
+On the device, with administrator or root rights:
+
+| System | Remove with |
+|---|---|
+| Windows | Settings, Apps, Installed apps, Outpost; or `"C:\Program Files\Outpost\outpost-setup.exe" uninstall --silent` |
+| macOS | `sudo /Library/Outpost/outpost-setup uninstall` |
+| Linux | `sudo /opt/outpost-agent/outpost-setup uninstall` |
+
+This removes both services and everything they stored. The device stays in the list as
+offline; **Archive** on its page takes it off. Archiving also locks the device out: its
+agents are disconnected and refused, even if they are still installed.
+
+| System | Programs | Identity and logs |
+|---|---|---|
+| Windows | `C:\Program Files\Outpost` | `C:\ProgramData\Outpost` |
+| macOS | `/Library/Outpost` | `/Library/Application Support/Outpost` |
+| Linux | `/opt/outpost-agent` | `/etc/outpost-agent`, `/var/lib/outpost-agent`; logs in the journal |
+
+A copy of `device.toml` lets another machine pose as the device. Leave it out of
+images: install the agents after a machine is cloned, not before.
 
 ## Uninstall
 

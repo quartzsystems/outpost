@@ -16,8 +16,10 @@ That is all. On that push `release.yml`:
 1. **gate** reads `VERSION`. If tag `vX.Y.Z` already exists, or `CHANGELOG.md` has no
    non-empty `## X.Y.Z` section, it stops there and the run is green. This is what
    happens on every ordinary push.
-2. **ci** runs `ci.yml` as a reusable workflow: `just check`, the static musl build,
-   `ci/package.sh`, and the install, update and uninstall test on Debian 12,
+2. **ci** runs `ci.yml` as a reusable workflow: `just check`; the agents built and
+   tested on Linux, Windows and macOS runners; the static musl build; the agents'
+   manifest signed (see [The agent signing key](#the-agent-signing-key));
+   `ci/package.sh`; the load test; and the install, update and uninstall test on Debian 12,
    Ubuntu 24.04 and AlmaLinux 8 and 9.
 3. **publish** (the only job with `contents: write`) checks `SHA256SUMS`, signs it
    (see [Signing](#signing)), then
@@ -39,8 +41,8 @@ Actions → Release → Run workflow, with `dry_run` checked (the default), or:
 gh workflow run release.yml -f dry_run=true
 ```
 
-A dry run builds and tests every asset whatever the gate says, signs `SHA256SUMS` to
-prove the signing secrets work, and never publishes. The gate logs whether a real
+A dry run builds and tests every asset whatever the gate says, signs the agents and
+`SHA256SUMS` to prove the signing secrets work, and never publishes. The gate logs whether a real
 run would publish. The packages can be downloaded from the run's `packages` artifact.
 
 ## Signing
@@ -81,6 +83,36 @@ script. Replace the key only if it is lost or exposed:
 
 Copies of `install.sh` from older releases keep trusting the old key; an exposed old
 key is a reason to tell users to fetch `install.sh` again.
+
+## The agent signing key
+
+Agents install only updates whose manifest is signed by this Ed25519 key. Its public
+half is committed as `src/packaging/agent-signing-key.pub` and compiled into the agents
+and `outpost-setup`; the private half is the repository secret `AGENT_SIGNING_KEY`. Only
+the step of `ci.yml` that signs a release's manifest sees it, and that step checks the
+result against the committed public key. It is never on an Outpost server, so whoever
+takes over a server cannot give its devices other software.
+
+To make it, on a trusted machine:
+
+```
+cargo run -p signing --bin agent-keygen
+```
+
+It asks for a file, writes the private key there and prints the public one. Commit the
+public key as `src/packaging/agent-signing-key.pub`, set the secret from the file
+(`gh secret set AGENT_SIGNING_KEY < FILE`), keep an offline backup of the file, delete
+it, and run a dry run.
+
+Every CI run that is not a release, every test, and `just package` use throwaway keys
+instead, so agents from them never accept a release's update, nor the other way round.
+Without the committed key a release build of the agents fails.
+
+**Do not lose it.** Installed agents trust only the key they were built with. After a
+planned change, agents of the last release signed by the old key cannot update to the
+next one by themselves: they must be installed again. If the key was exposed, whoever
+has it still needs to control a server (or its address and certificate) to reach a
+device; replace it, release, and reinstall the agents.
 
 ## If something fails
 

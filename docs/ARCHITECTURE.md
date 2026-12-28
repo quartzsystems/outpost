@@ -4,9 +4,9 @@ Outpost is one Rust binary, `outpost`, that serves a JSON API and the web UI, ba
 by PostgreSQL. It is installed from a `.deb` or `.rpm` and runs under systemd.
 
 It has two components in one service: the RMM (`rmm`) and remote desktop (`remote`).
-Each is a crate with its own routes, mounted by `api`. So far each has only a status
-route; agents, monitoring and remote sessions come in later milestones (`docs/M0.md`,
-section 11). Outpost is the sister product of Papyrus, whose foundation it started
+Each is a crate with its own routes, mounted by `api`, and each has an agent on every
+device. So far devices enroll, connect, report what they are and update themselves;
+monitoring and remote sessions come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
 from; the two share no code or database.
 
 ## Processes and runtime
@@ -16,7 +16,11 @@ browser ──HTTPS──> reverse proxy ──HTTP──> outpost serve ──>
                                              │
                                              ├─ /api/v1/*      JSON API (axum)
                                              ├─ /api/openapi.json
+                                             ├─ /install/*, /download/*   agents
                                              └─ everything else: embedded SPA
+
+outpost-agent ─────────WSS──> reverse proxy ──> /api/v1/rmm/agent
+outpost-remote-agent ──WSS──> reverse proxy ──> /api/v1/remote/agent
 ```
 
 - `outpost serve` listens on plain HTTP (`listen`, default `127.0.0.1:8090`). TLS is
@@ -37,12 +41,22 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `security/authn` | argon2id password hashing, session tokens, CSRF tokens, TOTP, recovery codes | `model` |
 | `security/authz` | `authorize(actor, action, resource)` | `model` |
 | `security/vault` | Envelope encryption: master key, data keys, seal/open | nothing |
+| `security/signing` | Ed25519: device keys, the handshake agents sign, signed manifests; bins `agent-keygen` and `agent-manifest` | nothing |
+| `protocol/wire` | The Protobuf messages between agents and server, close codes, heartbeat times | nothing |
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
-| `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits | `db`, `model`, `authz` |
+| `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, and the hub of connected agents | `signing`, `wire`, `db`, `model`, `authz` |
 | `rmm/rmm` | The RMM component: devices, monitoring, policies, scripts and patching, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
-| `server/outpost` | CLI, config, tracing, embedded UI, startup | everything |
+| `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
+| `platform/facts` | What a device is: names, versions, type, virtual, last user, last restart | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove. With `facts` calls the systems' own interfaces; the only crate with `unsafe` | nothing |
+| `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting | `signing`, `wire` |
+| `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
+| `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent` |
+| `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
+| `agent/sim` | Simulated devices for the tests and the load test | `signing`, `wire` |
 
 `core/` and `security/` crates do no network or database I/O and do not depend on
 axum or sqlx, so they are unit-tested without a database.
@@ -50,7 +64,8 @@ axum or sqlx, so they are unit-tested without a database.
 Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,
 authz, vault}`; anything may use `release`. `rmm` and `remote` never depend on each
 other: what both need lives in `core/`, `security/`, `database/` or `server/http`.
-Nothing in `core/` or `security/` depends on `db`, `http`, `api` or axum.
+Nothing in `core/` or `security/` depends on `db`, `http`, `api` or axum. What runs on
+devices (`agent/`, `platform/`) never depends on the server's crates, axum or sqlx.
 `ci/layers.sh`, part of `just check`, reads `cargo metadata` and fails when one of
 these is broken.
 
@@ -116,13 +131,55 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
   host under the same domain can set or shadow it. The MFA cookie's narrower
   `Path` allows only `__Secure-`.
 
-- Tables a component owns are prefixed `rmm_` or `remote_` (none yet). Shared tables
+- Tables a component owns are prefixed `rmm_` (`rmm_devices`,
+  `rmm_enrollment_tokens`) or `remote_` (none yet). Shared tables
   have no prefix.
 
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
 `0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
 `0007_instance` (instance keys and settings) and `0008_devices` (enrollment tokens and
 devices).
+
+## Devices and their agents
+
+**Enrolling.** An enrollment token belongs to one site of one company, runs out after
+a time or a number of uses, and is stored only as its SHA-256. `outpost-setup` makes an
+Ed25519 key on the device and sends the public half with the token, a hash that
+identifies the machine and its facts to `POST /api/v1/rmm/enroll`. The token is not
+used again; the private key never leaves the device (`device.toml`, readable by root
+or administrators only). The same machine enrolling again into the same company
+keeps its device row and gets the new key.
+
+**Connecting.** Each agent opens a WebSocket to its component's `/agent` route. The
+server sends 32 random bytes; the agent signs them together with the device id, its
+role and the server's host name, so an answer is good once, for one role, on one
+server. Every message is one Protobuf message in a binary frame. Both sides send
+something at least every 10 seconds and give the other up after 25 seconds of silence.
+Agents reconnect with exponential backoff from 1 second to 5 minutes, with full
+jitter; a revoked device tries once an hour.
+
+**Who is online** is known only in memory, in the hub (`http::agents`). A disconnect
+writes "last seen", and so does once a minute while connected; heartbeats never touch
+the database. The hub also publishes what changed; `GET /api/v1/rmm/events` sends each
+user the changes of the devices they may see. The stream starts with `reset`, and sends
+it again after losing anything; the web UI then reloads its lists. It closes the stream
+while its tab is in the background.
+
+**On the device** each service is a supervisor that starts the agent proper as its
+child, the worker, and starts it again if it dies.
+
+**Updating.** The server's welcome names the version it serves. An agent that runs
+another waits a random part of 10 minutes, fetches `manifest.json`, `manifest.sig` and
+its own binary, and checks the signature against the key compiled into it, then size
+and SHA-256. It refuses an older version. The supervisor starts the new binary from
+where it was downloaded; only once that has completed a handshake does it take the old
+one's place. If it has not within 2 minutes, the old one goes on and reports it,
+which writes `device.update_rolled_back`. A manifest that does not verify is reported
+as `device.update_refused`. A version that failed is tried again after 6 hours.
+
+**Which agents a server has.** The packages carry the binaries and the signed
+manifest in `/usr/share/outpost/agents`, always of the server's own version: a release
+build does not start with others. See `docs/releasing.md` for the key.
 
 ## Signing in
 
@@ -209,7 +266,14 @@ data key, with the owning row id as associated data.
 2. `cargo build --release --target x86_64-unknown-linux-musl` embeds `dist` with
    `rust-embed` and links a fully static binary. Debug builds do not embed: they
    proxy UI requests to the Vite dev server.
-3. `ci/package.sh` wraps the binary into a `.deb` (cargo-deb) and an `.rpm`
+3. `ci/agents.sh` builds the agents and `outpost-setup` on a runner of each system
+   (static musl on Linux, static runtime on Windows, one universal file on macOS), and
+   signs their manifest.
+4. `ci/package.sh` wraps the server and the agents into a `.deb` (cargo-deb) and an `.rpm`
    (cargo-generate-rpm), versioned from `VERSION`, and writes `SHA256SUMS`.
-4. `install.sh` fetches the newest package, verifies its checksum, and hands it to
+5. `install.sh` fetches the newest package, verifies its checksum, and hands it to
    `apt-get`/`dnf`. Package scripts own all install and upgrade behaviour.
+
+`ci/agent-test.sh` installs, updates, breaks, rolls back and removes real services on
+a runner of each system. `ci/load-test.sh` holds 2,000 simulated agents for five minutes
+against the packaged server.

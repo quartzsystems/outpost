@@ -11,6 +11,14 @@ on:
   push:
   pull_request:
   workflow_call:
+    inputs:
+      release:
+        description: Package agents signed by the agent signing key
+        type: boolean
+        default: false
+    secrets:
+      AGENT_SIGNING_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -53,8 +61,117 @@ jobs:
         run: command -v sqlx || cargo install --locked sqlx-cli --no-default-features --features postgres,rustls
       - run: just check
 
+  # Every test uses agents that trust a throwaway key, made here, never the
+  # agent signing key. It is shared with the jobs below as an artifact.
+  agent-test-key:
+    name: throwaway agent key
+    runs-on: ubuntu-24.04
+    outputs:
+      public: ${{ steps.key.outputs.public }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: agent-key
+      - id: key
+        run: |
+          public="$(cargo run -q --locked -p signing --bin agent-keygen -- agent-test-key)"
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-test-key
+          path: agent-test-key
+          retention-days: 1
+          if-no-files-found: error
+
+  # The agents and their installer for each system, and the end-to-end test
+  # that installs, updates and removes them there.
+  agents:
+    name: agents (${{ matrix.system }})
+    needs: agent-test-key
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-24.04, facts: '.device_type == "server" and .is_virtual' }
+          - { system: windows, runner: windows-2025, facts: '.device_type == "server" and .is_virtual' }
+          - { system: macos, runner: macos-15, facts: '.device_type == "desktop" and .is_virtual' }
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install musl-tools
+        if: matrix.system == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: Add the macOS targets
+        if: matrix.system == 'macos'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: agents
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest
+      # On Linux `just check` runs these.
+      - name: Test the agents' crates
+        if: matrix.system != 'linux'
+        run: >-
+          cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
+          -p agent -p outpost-agent -p outpost-remote-agent -p outpost-setup
+      - name: Build for the tests, as this version and the next
+        env:
+          OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
+        run: |
+          next="$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
+          ci/agents.sh build agents-test
+          ci/agents.sh build agents-next --version "$next"
+      - name: Build for the release
+        if: inputs.release
+        run: ci/agents.sh build agents-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agents-test-${{ matrix.system }}
+          path: agents-test/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agents-next-${{ matrix.system }}
+          path: agents-next/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.release
+        with:
+          name: agents-release-${{ matrix.system }}
+          path: agents-release/
+          if-no-files-found: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-test-key
+          path: ${{ runner.temp }}/agent-key
+      - name: Build the test server
+        run: cargo build --locked -p outpost -p sim -p signing
+      - name: Start PostgreSQL
+        run: ci/test-postgres.sh
+      - name: Install, update and remove the agents
+        env:
+          OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
+          KEY_DIR: ${{ runner.temp }}/agent-key
+          EXPECT_FACTS: ${{ matrix.facts }}
+        run: |
+          AGENT_SIGNING_KEY="$(cat "$KEY_DIR/agent-test-key")"
+          export AGENT_SIGNING_KEY
+          sudo=()
+          if [ "$RUNNER_OS" != Windows ]; then sudo=(sudo -E env "PATH=$PATH"); fi
+          ${sudo[@]+"${sudo[@]}"} bash ci/agent-test.sh target/debug agents-test agents-next
+
   build:
     name: build packages
+    needs: [agent-test-key, agents]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,16 +188,48 @@ jobs:
           tool: cargo-deb
       - name: Install cargo-generate-rpm
         run: command -v cargo-generate-rpm || cargo install --locked cargo-generate-rpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.release && 'agents-release-*' || 'agents-test-*' }}
+          path: agents
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: agents-next-*
+          path: agents-next
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-test-key
+          path: ${{ runner.temp }}/agent-key
+      # The agent signing key is used in this step only, and checked against
+      # the committed public key, the one these agents carry.
+      - name: Sign the agents' manifest for the release
+        if: inputs.release
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+        run: ci/agents.sh sign agents
+      - name: Sign the test agents' manifests with the throwaway key
+        env:
+          OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
+          KEY_DIR: ${{ runner.temp }}/agent-key
+          RELEASE: ${{ inputs.release }}
+        run: |
+          AGENT_SIGNING_KEY="$(cat "$KEY_DIR/agent-test-key")"
+          export AGENT_SIGNING_KEY
+          next="$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
+          [ "$RELEASE" = true ] || ci/agents.sh sign agents
+          ci/agents.sh sign agents-next --version "$next"
       - name: Package the release version
         env:
           OUTPOST_BUILD_ID: ${{ github.sha }}
-        run: ci/package.sh --out dist
+        run: ci/package.sh --agents agents --out dist
       - name: Package the same commit as the next version (update test only)
         env:
           OUTPOST_BUILD_ID: ${{ github.sha }}
         run: |
           next="$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
-          ci/package.sh --out dist-next --version "$next"
+          ci/package.sh --agents agents-next --out dist-next --version "$next"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
@@ -111,3 +260,27 @@ jobs:
           name: packages-next
           path: dist-next
       - run: ci/install-test.sh "${{ matrix.image }}" dist dist-next
+
+  load-test:
+    name: load test
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: load-test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - run: cargo build --release --locked -p sim
+      - name: Take the server out of the package
+        run: |
+          dpkg-deb -x dist/outpost_*_amd64.deb package
+          cp package/usr/bin/outpost target/release/outpost
+      - run: ci/test-postgres.sh
+      - run: ci/load-test.sh target/release

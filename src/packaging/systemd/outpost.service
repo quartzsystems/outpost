@@ -20,6 +20,8 @@ ExecStart=/usr/bin/outpost serve
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s
+# Every device keeps two connections open; the default allows 1024 files.
+LimitNOFILE=65536
 
 StateDirectory=outpost
 StateDirectoryMode=0750

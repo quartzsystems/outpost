@@ -95,19 +95,29 @@ build: web-build
     cargo build --release --locked --target x86_64-unknown-linux-musl -p outpost
     @echo "built target/x86_64-unknown-linux-musl/release/outpost"
 
-# .deb, .rpm and SHA256SUMS into dist/ (Linux; see ci/package.sh).
+# .deb, .rpm and SHA256SUMS into dist/ (Linux; see ci/package.sh). They carry
+# agents for Linux only, signed by a throwaway key.
 package:
-    ci/package.sh
+    ci/package.sh --local-agents
 
 # The same build packaged as the next patch version into dist-next/, for the
 # update test (Linux).
 package-next:
-    ci/package.sh --out dist-next --version "$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
+    ci/package.sh --local-agents --out dist-next --version "$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
 
 # Install, re-run and update test in a container, e.g. `just install-test debian:12`.
 # Needs dist/ and dist-next/ (just package package-next).
 install-test image:
     ci/install-test.sh {{image}} dist dist-next
+
+# 2,000 simulated agents against a release build of the server for five
+# minutes, in a database of its own (needs `just db-up`).
+load-test: db-up
+    sqlx database drop -y --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
+    sqlx database create --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
+    mkdir -p src/web/app/dist
+    cargo build --release --locked -p outpost -p sim
+    DATABASE_URL="$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")" ci/load-test.sh "${CARGO_TARGET_DIR:-target}/release"
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.
