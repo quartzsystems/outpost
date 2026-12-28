@@ -75,6 +75,30 @@ id_type!(
     /// Identifies an audit log entry.
     AuditId
 );
+id_type!(
+    /// Identifies a task.
+    TaskId
+);
+id_type!(
+    /// Identifies a version of a task.
+    TaskVersionId
+);
+id_type!(
+    /// Identifies one request to run a task on some devices.
+    JobId
+);
+id_type!(
+    /// Identifies a job on one device.
+    RunId
+);
+id_type!(
+    /// Identifies a scheduled task.
+    ScheduledTaskId
+);
+id_type!(
+    /// Identifies a terminal session.
+    TerminalSessionId
+);
 
 #[cfg(test)]
 mod tests {

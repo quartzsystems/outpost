@@ -19,7 +19,7 @@ use http::{
 };
 use model::{
     AlertId, Check, CheckId, CheckKind, CompanyId, DeviceId, FreeSpace, OffsetDateTime, Policy,
-    PolicyId, PolicyInput, PolicySettings, SiteId, Volumes,
+    PolicyFeatures, PolicyId, PolicyInput, PolicySettings, SiteId, Volumes,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -215,6 +215,10 @@ pub struct PolicyView {
     pub monitoring: MonitoringView,
     pub remote_access: bool,
     pub patching: bool,
+    /// Whether tasks run on its devices.
+    pub scripts: bool,
+    /// Whether terminals open on its devices.
+    pub terminal: bool,
     pub usage: PolicyUsage,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -238,6 +242,8 @@ impl PolicyView {
             },
             remote_access: p.settings.remote_access,
             patching: p.settings.patching,
+            scripts: p.settings.scripts,
+            terminal: p.settings.terminal,
             usage: PolicyUsage {
                 companies: usage.companies,
                 sites: usage.sites,
@@ -263,6 +269,10 @@ pub struct SavePolicy {
     pub monitoring: MonitoringView,
     pub remote_access: bool,
     pub patching: bool,
+    /// Whether tasks run on its devices.
+    pub scripts: bool,
+    /// Whether terminals open on its devices.
+    pub terminal: bool,
 }
 
 impl SavePolicy {
@@ -271,8 +281,12 @@ impl SavePolicy {
         let settings = PolicySettings::new(
             checks,
             self.monitoring.email,
-            self.remote_access,
-            self.patching,
+            PolicyFeatures {
+                remote_access: self.remote_access,
+                patching: self.patching,
+                scripts: self.scripts,
+                terminal: self.terminal,
+            },
         )?;
         Ok(PolicyInput::new(&self.name, &self.description, settings)?)
     }

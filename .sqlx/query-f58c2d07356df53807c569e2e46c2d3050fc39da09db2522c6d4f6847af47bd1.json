@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_terminal_sessions (id, device_id, company_id, user_id, ip, shell)\n         values ($1, $2, $3, $4, $5::text::inet, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f58c2d07356df53807c569e2e46c2d3050fc39da09db2522c6d4f6847af47bd1"
+}

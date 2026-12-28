@@ -536,7 +536,17 @@ mod tests {
                 minutes: 5,
             },
         }];
-        let settings = PolicySettings::new(checks, true, false, false).unwrap();
+        let settings = PolicySettings::new(
+            checks,
+            true,
+            model::PolicyFeatures {
+                remote_access: false,
+                patching: false,
+                scripts: true,
+                terminal: true,
+            },
+        )
+        .unwrap();
         PolicyInput::new(name, "", settings).unwrap()
     }
 
@@ -558,7 +568,17 @@ mod tests {
         let s = &p.settings;
         assert!(s.remote_access && !s.patching && s.email);
         // As the model would have written it itself.
-        let again = PolicySettings::new(s.checks.clone(), true, true, false).unwrap();
+        let again = PolicySettings::new(
+            s.checks.clone(),
+            true,
+            model::PolicyFeatures {
+                remote_access: true,
+                patching: false,
+                scripts: true,
+                terminal: true,
+            },
+        )
+        .unwrap();
         assert_eq!(&again, s);
         assert_eq!(s.enabled().count(), 5);
     }

@@ -95,6 +95,8 @@ impl Admin {
             "monitoring": monitoring,
             "remote_access": usual["remote_access"],
             "patching": usual["patching"],
+            "scripts": usual["scripts"],
+            "terminal": usual["terminal"],
         });
         let id = usual["id"].as_str().ok_or("no policy id")?;
         self.send("PUT", &format!("/rmm/policies/{id}"), &body)?;

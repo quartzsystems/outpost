@@ -277,6 +277,33 @@ pub async fn get<'e>(ex: impl PgExecutor<'e>, id: UserId) -> Result<User, Error>
     user_row!(r)
 }
 
+/// What an active user may do now; `None` for one that was deleted.
+pub async fn access(
+    conn: &mut PgConnection,
+    id: UserId,
+) -> Result<Option<(User, model::Access)>, Error> {
+    let user = get(&mut *conn, id).await?;
+    if user.archived_at.is_some() {
+        return Ok(None);
+    }
+    let r = sqlx::query!(
+        r#"select (select r.permissions from roles r where r.id = u.custom_role_id)
+                      as "custom_permissions?",
+                  array(select go.company_id
+                        from group_members gm join group_companies go on go.group_id = gm.group_id
+                        where gm.user_id = u.id) as "group_company_ids!"
+           from users u where u.id = $1"#,
+        id.as_uuid()
+    )
+    .fetch_one(conn)
+    .await?;
+    let custom = model::PermissionSet::parse(r.custom_permissions.as_deref().unwrap_or_default())
+        .map_err(|e| Error::Corrupt(e.to_string()))?;
+    let companies = r.group_company_ids.into_iter().map(CompanyId::from_uuid);
+    let access = model::Access::for_user(&user, custom, companies);
+    Ok(Some((user, access)))
+}
+
 /// Fetches an active user by id and locks its row until the transaction ends.
 /// Archived users are `NotFound`.
 pub async fn get_active_for_update<'e>(ex: impl PgExecutor<'e>, id: UserId) -> Result<User, Error> {

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select company_id as \"id!\" from rmm_devices where id = any($1)\n           union select company_id from company_sites where id = $2 and archived_at is null\n           union select id from companies where id = $3 and archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3d13cd1e2c8a2be00ba2ef4276444df23539b6bb6ce74d2daa3697fe66da0a35"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_scheduled_firings (id, scheduled_task_id, due_at, job_id, reason)\n         values ($1, $2, coalesce($3, now()), $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e6dcf9a023d242436e9810978a6009792fead29581000010589d7a43cc858297"
+}

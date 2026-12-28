@@ -1,0 +1,155 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_job_runs r set\n               status = n.status,\n               reason = n.reason,\n               exit_code = n.exit_code,\n               sent_at = coalesce(r.sent_at, n.sent_at, n.started_at, n.finished_at),\n               started_at = coalesce(r.started_at, n.started_at),\n               finished_at = n.finished_at,\n               rows = coalesce(n.rows, r.rows)\n           from unnest($1::uuid[], $2::text[], $3::text[], $4::integer[], $5::timestamptz[],\n                       $6::timestamptz[], $7::timestamptz[], $8::jsonb[])\n                as n (id, status, reason, exit_code, sent_at, started_at, finished_at, rows)\n           where r.id = n.id and n.status is not null\n             and case r.status\n                     when 'queued' then true\n                     when 'sent' then n.status <> 'sent'\n                     when 'running' then n.status not in ('sent', 'running')\n                     when 'expired' then r.sent_at is null\n                     when 'cancelled' then r.sent_at is null\n                     else false\n                 end\n           returning r.id, r.job_id, r.device_id, r.company_id, r.status, r.reason, r.exit_code,\n                     r.sent_at, r.started_at, r.finished_at, r.cancel_requested",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "exit_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "exit_code"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "cancel_requested",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "cancel_requested"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "97f145af0172e5462923e47b89f6ff2848db22624c445eb69fc6f5bd9cbac141"
+}

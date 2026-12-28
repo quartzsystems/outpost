@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_terminal_sessions\n         set ended_at = now(), end_reason = $2, bytes_typed = $3, bytes_shown = $4\n         where id = $1 and ended_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e860dca1ab233308fa31ad3521337f5e67f0e73db5f926bf9822c09b5034246e"
+}

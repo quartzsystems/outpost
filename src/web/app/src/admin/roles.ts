@@ -29,7 +29,7 @@ export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, Described>> = {
   technician: {
     label: "Technician",
     description:
-      "Manages devices and patching, runs scripts and connects remotely in their companies.",
+      "Manages devices and patching, runs tasks and connects remotely in their companies.",
   },
   read_only: {
     label: "Read-only",
@@ -70,8 +70,18 @@ export const PERMISSION_SECTIONS: readonly PermissionSection[] = [
       },
       {
         key: "scripts.run",
-        label: "Run Scripts",
-        description: "Run scripts and open a terminal on devices.",
+        label: "Run Tasks",
+        description: "Run tasks on devices, now or on a schedule.",
+      },
+      {
+        key: "scripts.manage",
+        label: "Manage Tasks",
+        description: "Create, change and delete tasks. Needs access to all companies.",
+      },
+      {
+        key: "terminal.connect",
+        label: "Open Terminals",
+        description: "Open a terminal on devices.",
       },
       {
         key: "remote.connect",

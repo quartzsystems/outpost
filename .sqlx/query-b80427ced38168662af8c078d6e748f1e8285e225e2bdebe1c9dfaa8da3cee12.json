@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, secrets from rmm_jobs where secrets is not null for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "secrets",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "secrets"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "b80427ced38168662af8c078d6e748f1e8285e225e2bdebe1c9dfaa8da3cee12"
+}

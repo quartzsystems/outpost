@@ -111,7 +111,7 @@ pub struct Check {
     pub kind: CheckKind,
 }
 
-/// The three parts of a policy, stored as one JSON document.
+/// What a policy says, stored as one JSON document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicySettings {
     /// Of the document's form.
@@ -121,6 +121,19 @@ pub struct PolicySettings {
     pub email: bool,
     pub remote_access: bool,
     pub patching: bool,
+    /// Whether tasks run.
+    pub scripts: bool,
+    /// Whether terminals open.
+    pub terminal: bool,
+}
+
+/// The features a policy switches on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PolicyFeatures {
+    pub remote_access: bool,
+    pub patching: bool,
+    pub scripts: bool,
+    pub terminal: bool,
 }
 
 fn within(field: &'static str, value: u32, min: u32, max: u32) -> Result<(), ValidationError> {
@@ -221,8 +234,7 @@ impl PolicySettings {
     pub fn new(
         checks: Vec<Check>,
         email: bool,
-        remote_access: bool,
-        patching: bool,
+        features: PolicyFeatures,
     ) -> Result<Self, ValidationError> {
         if checks.len() > MAX_CHECKS {
             return Err(ValidationError::new(
@@ -248,8 +260,10 @@ impl PolicySettings {
             format: Self::FORMAT,
             checks,
             email,
-            remote_access,
-            patching,
+            remote_access: features.remote_access,
+            patching: features.patching,
+            scripts: features.scripts,
+            terminal: features.terminal,
         })
     }
 
@@ -382,6 +396,32 @@ impl AlertSettings {
     }
 }
 
+/// How long what tasks printed is kept unless told otherwise, in days.
+const OUTPUT_DAYS: u16 = 90;
+
+/// The `tasks` settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskSettings {
+    /// How many days the output of a run is kept; the run itself stays.
+    pub output_days: u16,
+}
+
+impl Default for TaskSettings {
+    fn default() -> Self {
+        Self {
+            output_days: OUTPUT_DAYS,
+        }
+    }
+}
+
+impl TaskSettings {
+    pub fn normalize(self) -> Result<Self, ValidationError> {
+        within("output_days", self.output_days.into(), 1, 3650)?;
+        Ok(self)
+    }
+}
+
 /// The id of a check that has none yet.
 pub fn check_id(given: Option<Uuid>) -> CheckId {
     given.map_or_else(CheckId::new, CheckId::from_uuid)
@@ -390,6 +430,13 @@ pub fn check_id(given: Option<Uuid>) -> CheckId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FEATURES: PolicyFeatures = PolicyFeatures {
+        remote_access: true,
+        patching: false,
+        scripts: true,
+        terminal: true,
+    };
 
     fn check(kind: CheckKind) -> Check {
         Check {
@@ -402,7 +449,7 @@ mod tests {
     }
 
     fn settings(kind: CheckKind) -> Result<PolicySettings, ValidationError> {
-        PolicySettings::new(vec![check(kind)], true, true, false)
+        PolicySettings::new(vec![check(kind)], true, FEATURES)
     }
 
     #[test]
@@ -449,7 +496,7 @@ mod tests {
         assert_eq!(json["checks"][0]["volumes"], "system");
         assert_eq!(serde_json::from_value::<PolicySettings>(json).unwrap(), s);
         let twice = vec![s.checks[0].clone(), s.checks[0].clone()];
-        assert!(PolicySettings::new(twice, true, true, true).is_err());
+        assert!(PolicySettings::new(twice, true, FEATURES).is_err());
     }
 
     #[test]

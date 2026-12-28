@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_job_runs r set output_bytes = greatest(r.output_bytes, n.printed),\n                                   stored_bytes = r.stored_bytes + n.added\n         from unnest($1::uuid[], $2::bigint[], $3::bigint[]) as n (id, printed, added)\n         where r.id = n.id and (n.added > 0 or n.printed > r.output_bytes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7e53b51b487f62a0e957dfb1f77292dcdf43993e58772db2bf9a4557deaa86a"
+}

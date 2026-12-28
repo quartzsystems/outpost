@@ -1,0 +1,198 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.id, r.job_id, r.device_id, j.version_id, j.parameters, j.secrets,\n                  d.name, d.friendly_name, d.os_name, d.os_version, d.arch, d.device_type,\n                  d.last_restart_at, c.name as company, s.name as site\n           from rmm_job_runs r\n           join rmm_jobs j on j.id = r.job_id\n           join rmm_devices d on d.id = r.device_id\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           where r.status = 'queued' and j.expires_at > now() and d.archived_at is null\n             and d.command_key = $1\n             and ($2::uuid[] is null or r.device_id = any($2))\n             and ($3::uuid is null or r.job_id = $3)\n           order by r.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "parameters",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "parameters"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "secrets",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "secrets"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "friendly_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "os_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "os_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "os_version"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "arch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "arch"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "device_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "device_type"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "last_restart_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "last_restart_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "company",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "site",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "95fff343bd20a7a3b011fbaaf529a4dcfe6eae18c6012bcc0bb537f0044b9a05"
+}

@@ -720,6 +720,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "task",
  "thiserror",
  "time",
  "tokio",
@@ -1733,6 +1734,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "task",
  "thiserror",
  "time",
  "uuid",

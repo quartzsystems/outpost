@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_jobs j set\n             finished_at = case when o.open then null else coalesce(j.finished_at, now()) end,\n             secrets = case when o.open then j.secrets end\n         from (select i as id, exists (select 1 from rmm_job_runs r\n                                       where r.job_id = i\n                                         and r.status in ('queued', 'sent', 'running')) as open\n               from unnest($1::uuid[]) i) o\n         where j.id = o.id and (j.finished_at is null) <> o.open",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "067cc94e0cef346979747643b7fbabd3ec97475b1bab50df2562b261e69f40e9"
+}

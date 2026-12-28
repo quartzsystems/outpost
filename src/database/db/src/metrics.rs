@@ -69,6 +69,7 @@ pub struct Batch {
 
 const MINUTES: i16 = 1;
 const ALERTS: i16 = 2;
+const RUNS: i16 = 3;
 
 /// Notes a record as taken; false if it was before.
 fn take(have: &mut HashMap<DeviceId, (i64, i64)>, device: DeviceId, queue: i64, n: i64) -> bool {
@@ -203,6 +204,25 @@ pub(crate) async fn new_alert_records(
         .map(|n| take(&mut have, device, queue_id, *n))
         .collect();
     note_progress(conn, ALERTS, &have).await?;
+    Ok(new)
+}
+
+/// Which of these numbers of devices' queues of runs are new, noting them
+/// all. Each is a device, its queue's id, and a number. Call it in the
+/// transaction that stores them.
+pub async fn new_run_records(
+    conn: &mut PgConnection,
+    records: &[(DeviceId, i64, i64)],
+) -> Result<Vec<bool>, Error> {
+    let mut devices: Vec<Uuid> = records.iter().map(|(d, ..)| d.as_uuid()).collect();
+    devices.sort_unstable();
+    devices.dedup();
+    let mut have = progress(conn, RUNS, &devices).await?;
+    let new = records
+        .iter()
+        .map(|(device, queue, n)| take(&mut have, *device, *queue, *n))
+        .collect();
+    note_progress(conn, RUNS, &have).await?;
     Ok(new)
 }
 

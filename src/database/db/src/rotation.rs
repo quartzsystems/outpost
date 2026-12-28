@@ -11,7 +11,7 @@ use model::EmailSettings;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{Error, command_keys, instance_keys, settings};
+use crate::{Error, command_keys, instance_keys, jobs, settings};
 
 fn corrupt(what: impl std::fmt::Display) -> Error {
     Error::Corrupt(what.to_string())
@@ -119,7 +119,14 @@ pub async fn rotate_commands_key(
 ) -> Result<u64, Error> {
     let old = locked_instance_key(&mut *tx, master, instance_keys::COMMANDS).await?;
     let new = vault::DataKey::generate().map_err(corrupt)?;
-    let count = reseal_command_keys(&mut *tx, &old, &new).await?;
+    let mut count = reseal_command_keys(&mut *tx, &old, &new).await?;
+    count += jobs::reseal(&mut *tx, |id, sealed| {
+        let plain = old
+            .open(sealed, id.as_bytes())
+            .map_err(|_| corrupt(format_args!("the secrets of {id} do not open")))?;
+        new.seal(&plain, id.as_bytes()).map_err(corrupt)
+    })
+    .await?;
     let id = Uuid::now_v7();
     let sealed = new.seal(private, id.as_bytes()).map_err(corrupt)?;
     command_keys::replace(&mut *tx, id, public, &sealed).await?;

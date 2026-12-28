@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select (select r.permissions from roles r where r.id = u.custom_role_id)\n                      as \"custom_permissions?\",\n                  array(select go.company_id\n                        from group_members gm join group_companies go on go.group_id = gm.group_id\n                        where gm.user_id = u.id) as \"group_company_ids!\"\n           from users u where u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "custom_permissions?",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "group_company_ids!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "95247eaa459c7eb45630082404c7c7159ab6695841ce80dbc8a7abe31f72205f"
+}

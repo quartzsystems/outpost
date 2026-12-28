@@ -236,7 +236,7 @@ async fn alerts_go_with_their_check_and_their_device(pool: PgPool) {
 
     let mut watch = Watch::open(&bed.app, &bed.admin).await;
     let quiet = json!({
-        "name": "Quiet", "description": "", "remote_access": true, "patching": false,
+        "name": "Quiet", "description": "", "remote_access": true, "patching": false, "scripts": true, "terminal": true,
         "monitoring": { "email": true, "checks": [] },
     });
     let quiet = bed.ok(Method::POST, "/policies", Some(quiet)).await;
@@ -438,7 +438,7 @@ async fn mail_that_fails_is_tried_again_and_a_quiet_policy_sends_none(pool: PgPo
     quiet["monitoring"]["email"] = json!(false);
     let quiet = json!({
         "name": quiet["name"], "description": quiet["description"],
-        "monitoring": quiet["monitoring"], "remote_access": true, "patching": false,
+        "monitoring": quiet["monitoring"], "remote_access": true, "patching": false, "scripts": true, "terminal": true,
     });
     bed.ok(Method::PUT, &uri, Some(quiet)).await;
     report(&mut c, 2, vec![event(&policy, Kind::Opened, "D:")]).await;

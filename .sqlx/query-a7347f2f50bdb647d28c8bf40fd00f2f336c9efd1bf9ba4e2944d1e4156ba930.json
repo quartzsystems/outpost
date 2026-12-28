@@ -1,0 +1,145 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.id, t.short_id, t.version, v.name, v.description, v.kind, v.systems,\n                  v.timeout_seconds, v.saved_at,\n                  (select btrim(u.first_name || ' ' || u.last_name) from users u\n                   where u.id = v.saved_by) as saved_by,\n                  (select max(j.created_at) from rmm_jobs j\n                   where j.task_id = t.id\n                     and ($1::uuid[] is null\n                          or exists (select 1 from rmm_job_runs r\n                                     where r.job_id = j.id and r.company_id = any($1))))\n                      as last_run_at,\n                  (select count(*) from rmm_scheduled_tasks s\n                   where s.task_id = t.id and s.finished_at is null\n                     and s.archived_at is null) as \"scheduled!\"\n           from rmm_tasks t join rmm_task_versions v on v.task_id = t.id and v.number = t.version\n           where t.archived_at is null\n           order by lower(v.name), t.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_tasks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_tasks",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_tasks",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "systems",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "systems"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "timeout_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "timeout_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "saved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "saved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "saved_by",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "last_run_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "scheduled!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a7347f2f50bdb647d28c8bf40fd00f2f336c9efd1bf9ba4e2944d1e4156ba930"
+}

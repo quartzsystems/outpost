@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_task_versions (id, task_id, number, name, description, kind, systems,\n                                        timeout_seconds, script, document, restored_from, saved_by)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int4",
+        "Text",
+        "Jsonb",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1fbcc26a24f04f48f917439a35943cd7a36c018f0c3836540c61ddaf797e3068"
+}

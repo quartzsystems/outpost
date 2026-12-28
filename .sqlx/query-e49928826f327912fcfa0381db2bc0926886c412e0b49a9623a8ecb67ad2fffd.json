@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from rmm_scheduled_tasks\n         where next_at <= now() and not paused and archived_at is null\n         order by next_at limit 1 for update skip locked",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e49928826f327912fcfa0381db2bc0926886c412e0b49a9623a8ecb67ad2fffd"
+}

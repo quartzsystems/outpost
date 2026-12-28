@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select v.id, v.number, v.name, v.restored_from, v.saved_at,\n                  (select btrim(u.first_name || ' ' || u.last_name) from users u\n                   where u.id = v.saved_by) as saved_by\n           from rmm_task_versions v where v.task_id = $1 order by v.number desc",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "restored_from",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "restored_from"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "saved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "saved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "saved_by",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "ea93bcd615e1a6a1c4ac8f6480a3030d091142f22fdf88912289fb574e15fc45"
+}

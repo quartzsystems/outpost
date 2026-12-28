@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_job_runs set stored_bytes = 0, output_removed = true\n         where id in (select id from rmm_job_runs\n                      where stored_bytes > 0 and finished_at < now() - make_interval(days => $1)\n                      order by finished_at limit 500)\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f89fef05a1690c4addb8c3437a46e53b0bc43adf9ba6cb09510dfe0a6615a9e"
+}

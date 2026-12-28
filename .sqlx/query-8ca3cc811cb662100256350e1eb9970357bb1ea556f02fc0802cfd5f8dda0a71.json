@@ -1,0 +1,368 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select e.id, e.short_id, e.name, e.task_id, t.short_id as task_short_id,\n                      v.name as task_name, e.version_id,\n                      (select p.number from rmm_task_versions p where p.id = e.version_id)\n                          as version_number,\n                      e.parameters, e.secrets, e.target, e.device_ids, e.site_id, e.company_id,\n                      (select s.name from company_sites s where s.id = e.site_id) as site_name,\n                      (select c.name from companies c where c.id = e.company_id) as company_name,\n                      e.wait_seconds, e.schedule, e.time_zone, e.next_at, e.last_at, e.paused,\n                      e.pause_reason, e.finished_at, e.saved_by,\n                      btrim(u.first_name || ' ' || u.last_name) as \"saved_by_name!\",\n                      e.created_at, e.updated_at,\n                      j.id as \"job_id?\", j.short_id as \"job_short_id?\",\n                      j.finished_at is not null as \"job_finished!\",\n                      exists (select 1 from rmm_job_runs r\n                              where r.job_id = j.id and r.status in ('failed', 'timed_out'))\n                          as \"job_failed!\"\n               from rmm_scheduled_tasks e\n               join rmm_tasks t on t.id = e.task_id\n               join rmm_task_versions v on v.task_id = t.id and v.number = t.version\n               join users u on u.id = e.saved_by\n               left join lateral (select j.id, j.short_id, j.finished_at from rmm_jobs j\n                                  where j.scheduled_task_id = e.id\n                                  order by j.created_at desc limit 1) j on true\n               where e.archived_at is null order by lower(e.name), e.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "task_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_tasks",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "task_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "version_number",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "parameters",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "parameters"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "secrets",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "secrets"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "device_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "device_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "site_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "site_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "wait_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "wait_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "schedule",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "schedule"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "time_zone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "time_zone"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "next_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "next_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "last_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "last_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "paused",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "paused"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "pause_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "pause_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "saved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "saved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "saved_by_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 26,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_scheduled_tasks",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "job_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "job_short_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "job_finished!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 31,
+        "name": "job_failed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "8ca3cc811cb662100256350e1eb9970357bb1ea556f02fc0802cfd5f8dda0a71"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_scheduled_tasks set archived_at = now(), secrets = null, next_at = null\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1274aa1360b0d8d34ff1b57451c8067d855d9a293cce3b1acbe83b7941e2bc7"
+}

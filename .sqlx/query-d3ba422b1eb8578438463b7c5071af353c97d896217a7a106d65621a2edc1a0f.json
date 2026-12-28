@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_job_run_output (run_id, position, row_id, text)\n             select * from unnest($1::uuid[], $2::bigint[], $3::text[], $4::text[])\n             on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3ba422b1eb8578438463b7c5071af353c97d896217a7a106d65621a2edc1a0f"
+}

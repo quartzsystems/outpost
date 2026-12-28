@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_terminal_sessions set started_at = coalesce(started_at, now()) where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e178db83329fabd1ef7175a8ceeb3a84a3ffaf6d28fb3b2c291db07ba3b095ac"
+}

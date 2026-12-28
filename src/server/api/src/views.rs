@@ -78,6 +78,10 @@ pub enum PermissionView {
     DevicesManage,
     #[serde(rename = "scripts.run")]
     ScriptsRun,
+    #[serde(rename = "scripts.manage")]
+    ScriptsManage,
+    #[serde(rename = "terminal.connect")]
+    TerminalConnect,
     #[serde(rename = "remote.connect")]
     RemoteConnect,
     #[serde(rename = "patching.manage")]
@@ -116,6 +120,8 @@ impl From<model::Permission> for PermissionView {
         match p {
             P::DevicesManage => Self::DevicesManage,
             P::ScriptsRun => Self::ScriptsRun,
+            P::ScriptsManage => Self::ScriptsManage,
+            P::TerminalConnect => Self::TerminalConnect,
             P::RemoteConnect => Self::RemoteConnect,
             P::PatchingManage => Self::PatchingManage,
             P::PoliciesManage => Self::PoliciesManage,

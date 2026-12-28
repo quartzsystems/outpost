@@ -40,6 +40,8 @@ function policy(n: number, name: string, over: Partial<PolicyView> = {}): Policy
     },
     remote_access: true,
     patching: false,
+    scripts: true,
+    terminal: true,
     usage: { companies: 0, sites: 0, devices: 0 },
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

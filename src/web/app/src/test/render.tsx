@@ -51,6 +51,8 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
   admin: [
     "devices.manage",
     "scripts.run",
+    "scripts.manage",
+    "terminal.connect",
     "remote.connect",
     "patching.manage",
     "policies.manage",
@@ -70,6 +72,8 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
   manager: [
     "devices.manage",
     "scripts.run",
+    "scripts.manage",
+    "terminal.connect",
     "remote.connect",
     "patching.manage",
     "policies.manage",
@@ -85,6 +89,7 @@ export const ROLE_PERMISSIONS: Record<Exclude<User["role"], "custom">, ServerPer
   technician: [
     "devices.manage",
     "scripts.run",
+    "terminal.connect",
     "remote.connect",
     "patching.manage",
     "alerts.manage",

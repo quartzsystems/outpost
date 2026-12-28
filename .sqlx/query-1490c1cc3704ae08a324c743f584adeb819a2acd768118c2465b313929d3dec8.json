@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_terminal_sessions set ended_at = now(), end_reason = 'the server stopped'\n         where ended_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1490c1cc3704ae08a324c743f584adeb819a2acd768118c2465b313929d3dec8"
+}

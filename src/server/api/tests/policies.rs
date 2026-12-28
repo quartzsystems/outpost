@@ -27,7 +27,7 @@ fn policy(name: &str) -> Value {
         "description": "",
         "monitoring": { "email": true, "checks": [] },
         "remote_access": true,
-        "patching": false,
+        "patching": false, "scripts": true, "terminal": true,
     })
 }
 
@@ -140,7 +140,14 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
     let id = bed.new_policy(body.clone()).await;
     let uri = format!("/policies/{id}");
     let saved = bed.ok(Method::GET, &uri, None).await;
-    for part in ["name", "monitoring", "remote_access", "patching"] {
+    for part in [
+        "name",
+        "monitoring",
+        "remote_access",
+        "patching",
+        "scripts",
+        "terminal",
+    ] {
         assert_eq!(saved[part], body[part], "{part}");
     }
 

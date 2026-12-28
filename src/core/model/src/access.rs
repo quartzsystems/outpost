@@ -22,8 +22,12 @@ use crate::{CompanyId, GroupId, RoleId, User, UserId, ValidationError};
 pub enum Permission {
     /// Add, edit and remove devices and enrollment tokens.
     DevicesManage,
-    /// Run scripts and open a terminal on devices.
+    /// Run tasks on devices and schedule them.
     ScriptsRun,
+    /// Create, edit and delete tasks; needs access to all companies.
+    ScriptsManage,
+    /// Open a terminal on devices.
+    TerminalConnect,
     /// Start remote desktop sessions.
     RemoteConnect,
     /// Approve and schedule updates.
@@ -57,9 +61,11 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::DevicesManage,
         Self::ScriptsRun,
+        Self::ScriptsManage,
+        Self::TerminalConnect,
         Self::RemoteConnect,
         Self::PatchingManage,
         Self::PoliciesManage,
@@ -81,6 +87,8 @@ impl Permission {
         match self {
             Self::DevicesManage => "devices.manage",
             Self::ScriptsRun => "scripts.run",
+            Self::ScriptsManage => "scripts.manage",
+            Self::TerminalConnect => "terminal.connect",
             Self::RemoteConnect => "remote.connect",
             Self::PatchingManage => "patching.manage",
             Self::PoliciesManage => "policies.manage",
@@ -246,6 +254,8 @@ impl BuiltInRole {
             Self::Manager => PermissionSet::of(&[
                 DevicesManage,
                 ScriptsRun,
+                ScriptsManage,
+                TerminalConnect,
                 RemoteConnect,
                 PatchingManage,
                 PoliciesManage,
@@ -261,6 +271,7 @@ impl BuiltInRole {
             Self::Technician => PermissionSet::of(&[
                 DevicesManage,
                 ScriptsRun,
+                TerminalConnect,
                 RemoteConnect,
                 PatchingManage,
                 AlertsManage,
@@ -591,6 +602,7 @@ mod tests {
             [
                 "devices.manage",
                 "scripts.run",
+                "terminal.connect",
                 "remote.connect",
                 "patching.manage",
                 "alerts.manage"

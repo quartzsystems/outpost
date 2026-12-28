@@ -2680,7 +2680,7 @@ export interface components {
          * @description One permission a role may have.
          * @enum {string}
          */
-        PermissionView: "devices.manage" | "scripts.run" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
+        PermissionView: "devices.manage" | "scripts.run" | "scripts.manage" | "terminal.connect" | "remote.connect" | "patching.manage" | "policies.manage" | "alerts.manage" | "companies.create" | "companies.edit" | "companies.archive" | "users.manage" | "groups.manage" | "activity_logs.view" | "data.import" | "data.export" | "roles.manage" | "settings.manage" | "administrators.manage";
         PolicyList: {
             items: components["schemas"]["PolicyView"][];
         };
@@ -2715,11 +2715,15 @@ export interface components {
             name: string;
             patching: boolean;
             remote_access: boolean;
+            /** @description Whether tasks run on its devices. */
+            scripts: boolean;
             /**
              * Format: int64
              * @description A shorter id for addresses, such as `/policies/123456789`.
              */
             short_id: number;
+            /** @description Whether terminals open on its devices. */
+            terminal: boolean;
             /** Format: date-time */
             updated_at: string;
             usage: components["schemas"]["PolicyUsage"];
@@ -2854,6 +2858,10 @@ export interface components {
             name: string;
             patching: boolean;
             remote_access: boolean;
+            /** @description Whether tasks run on its devices. */
+            scripts: boolean;
+            /** @description Whether terminals open on its devices. */
+            terminal: boolean;
         };
         /** @description Sign-in and password rules for every user of the instance. */
         SecuritySettings: {

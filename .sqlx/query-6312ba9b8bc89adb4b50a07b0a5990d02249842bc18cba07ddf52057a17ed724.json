@@ -1,0 +1,342 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.id, r.job_id, j.short_id as job_short_id, j.task_id,\n                      t.short_id as task_short_id, v.name as task_name, v.kind, j.version_id,\n                      (select btrim(u.first_name || ' ' || u.last_name) from users u\n                       where u.id = j.started_by) as starter,\n                      (select s.name from rmm_scheduled_tasks s\n                       where s.id = j.scheduled_task_id) as scheduled_name,\n                      r.device_id, d.short_id as device_short_id, d.friendly_name as device_name,\n                      r.company_id, c.name as company_name, s.name as site_name, r.status,\n                      r.reason, r.exit_code, r.created_at, r.sent_at, r.started_at, r.finished_at,\n                      r.cancel_requested, r.output_bytes, r.stored_bytes, r.output_removed, r.rows\n               from rmm_job_runs r\n               join rmm_jobs j on j.id = r.job_id\n               join rmm_tasks t on t.id = j.task_id\n               join rmm_task_versions v on v.id = j.version_id\n               join rmm_devices d on d.id = r.device_id\n               join companies c on c.id = r.company_id\n               join company_sites s on s.id = r.site_id where r.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "job_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "task_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_tasks",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "task_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_task_versions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "starter",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "scheduled_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "device_short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "device_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "company_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "site_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "exit_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "exit_code"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "cancel_requested",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "cancel_requested"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "output_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "output_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "stored_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "stored_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "output_removed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "output_removed"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "rows",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "rows"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6312ba9b8bc89adb4b50a07b0a5990d02249842bc18cba07ddf52057a17ed724"
+}

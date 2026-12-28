@@ -187,6 +187,8 @@ const valuesOf = (p: PolicyView): SavePolicy => ({
   monitoring: p.monitoring,
   remote_access: p.remote_access,
   patching: p.patching,
+  scripts: p.scripts,
+  terminal: p.terminal,
 });
 
 function PolicyForm({ policy, canEdit }: { policy: PolicyView; canEdit: boolean }) {
@@ -377,6 +379,36 @@ function PolicyForm({ policy, canEdit }: { policy: PolicyView; canEdit: boolean 
                 disabled={!canEdit}
                 key={form.key("remote_access")}
                 {...form.getInputProps("remote_access", { type: "checkbox" })}
+              />
+            </Stack>
+          </Paper>
+
+          <Paper withBorder p="md" component="section" aria-label="Scripts">
+            <Stack gap="sm">
+              <Title order={2} size="h4">
+                Scripts
+              </Title>
+              <Switch
+                label="Run tasks"
+                description="Off: devices refuse every task, started by hand or by a schedule."
+                disabled={!canEdit}
+                key={form.key("scripts")}
+                {...form.getInputProps("scripts", { type: "checkbox" })}
+              />
+            </Stack>
+          </Paper>
+
+          <Paper withBorder p="md" component="section" aria-label="Terminal">
+            <Stack gap="sm">
+              <Title order={2} size="h4">
+                Terminal
+              </Title>
+              <Switch
+                label="Allow terminals"
+                description="Off: devices open none, and those that are open end."
+                disabled={!canEdit}
+                key={form.key("terminal")}
+                {...form.getInputProps("terminal", { type: "checkbox" })}
               />
             </Stack>
           </Paper>

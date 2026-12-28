@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_job_runs (id, job_id, device_id, company_id, site_id, status, reason,\n                                   finished_at)\n         select i, $1, d, c, s, st, re, case when st <> 'queued' then now() end\n         from unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::text[])\n              as t (i, d, c, s, st, re)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70a0593be5e1ec0a5a0a70059389c615dd3aa5c4dca67eb846067a8e96e4dcbd"
+}

@@ -113,6 +113,22 @@ pub enum Action {
     AlertRead,
     /// Acknowledge or close the company's alerts.
     AlertManage,
+    /// See tasks and their versions, and what was scheduled.
+    TaskList,
+    /// Create, edit or delete a task: it may run in any company.
+    TaskManage,
+    /// Run a task, or schedule one, on devices of the company.
+    TaskRun,
+    /// Run a task, or schedule one, on every device there is.
+    TaskRunEverywhere,
+    /// List the jobs that ran in the companies one can access.
+    JobList,
+    /// See runs on the company's devices, and what they printed.
+    JobRead,
+    /// Open a terminal on a device of the company.
+    TerminalOpen,
+    /// See who opened terminals on the company's devices.
+    TerminalRead,
     /// See one's own second-factor status.
     MfaRead,
     /// Set up, confirm or turn off one's own second factor, or get new
@@ -226,6 +242,20 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (AlertRead, Resource::Company(company)) => actor.in_company(company),
         (AlertManage, Resource::Company(company)) => {
             actor.can(P::AlertsManage) && actor.in_company(company)
+        }
+        (TaskList | JobList, Resource::Instance) => true,
+        (TaskManage, Resource::Instance) => {
+            actor.can(P::ScriptsManage) && actor.access.companies.is_all()
+        }
+        (TaskRunEverywhere, Resource::Instance) => {
+            actor.can(P::ScriptsRun) && actor.access.companies.is_all()
+        }
+        (TaskRun, Resource::Company(company)) => {
+            actor.can(P::ScriptsRun) && actor.in_company(company)
+        }
+        (JobRead | TerminalRead, Resource::Company(company)) => actor.in_company(company),
+        (TerminalOpen, Resource::Company(company)) => {
+            actor.can(P::TerminalConnect) && actor.in_company(company)
         }
         (MfaRead | MfaManage, Resource::User(user)) => user == actor.user_id,
         (UserMfaReset, Resource::User(_)) => actor.can(P::UsersManage),

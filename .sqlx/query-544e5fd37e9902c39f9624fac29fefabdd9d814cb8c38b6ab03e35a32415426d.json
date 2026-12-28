@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select j.id, count(*) over () as \"matching!\"\n           from rmm_jobs j join rmm_task_versions v on v.id = j.version_id\n           where exists (select 1 from rmm_job_runs r\n                         where r.job_id = j.id and ($1::uuid[] is null or r.company_id = any($1))\n                           and ($2::uuid is null or r.company_id = $2)\n                           and ($3::uuid is null or r.site_id = $3))\n             and ($4::timestamptz is null or j.created_at >= $4)\n             and ($5::timestamptz is null or j.created_at < $5)\n             and ($6::uuid is null or j.task_id = $6)\n             and ($7::uuid is null or (j.started_by = $7 and j.scheduled_task_id is null))\n             and ($8::uuid is null or j.scheduled_task_id = $8)\n             and ($9::boolean is null or (j.scheduled_task_id is not null) = $9)\n             and ($10::text is null or v.kind = $10)\n             and case $11::text\n                     when 'any_failed' then exists (\n                         select 1 from rmm_job_runs r\n                         where r.job_id = j.id and r.status in ('failed', 'timed_out')\n                           and ($1::uuid[] is null or r.company_id = any($1)))\n                     when 'all_succeeded' then not exists (\n                         select 1 from rmm_job_runs r\n                         where r.job_id = j.id and r.status <> 'succeeded'\n                           and ($1::uuid[] is null or r.company_id = any($1)))\n                     when 'unfinished' then exists (\n                         select 1 from rmm_job_runs r\n                         where r.job_id = j.id and r.status in ('queued', 'sent', 'running')\n                           and ($1::uuid[] is null or r.company_id = any($1)))\n                     else true\n                 end\n             and not exists (\n                 select 1 from unnest($12::text[]) w\n                 where not (v.name ilike w\n                     or exists (select 1 from users u\n                                where u.id = j.started_by and j.scheduled_task_id is null\n                                  and u.first_name || ' ' || u.last_name ilike w)\n                     or exists (select 1 from rmm_scheduled_tasks s\n                                where s.id = j.scheduled_task_id and s.name ilike w)\n                     or exists (select 1 from rmm_job_runs r join rmm_devices d on d.id = r.device_id\n                                where r.job_id = j.id\n                                  and ($1::uuid[] is null or r.company_id = any($1))\n                                  and (d.name ilike w or d.friendly_name ilike w))))\n           order by j.created_at desc, j.id desc offset $13 limit $14",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "matching!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "544e5fd37e9902c39f9624fac29fefabdd9d814cb8c38b6ab03e35a32415426d"
+}

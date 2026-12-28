@@ -163,6 +163,8 @@ function NewPolicy({ policies }: { policies: PolicyView[] }) {
           },
           remote_access: from?.remote_access ?? true,
           patching: from?.patching ?? false,
+          scripts: from?.scripts ?? true,
+          terminal: from?.terminal ?? true,
         },
       },
       {

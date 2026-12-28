@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_jobs (id, task_id, version_id, started_by, scheduled_task_id, parameters,\n                               secrets, target, site_id, company_id, expires_at, finished_at)\n         values ($1, $2, $3, $4, $5, $6, case when $12 then $7::bytea end, $8, $9, $10, $11,\n                 case when not $12 then now() end)\n         returning short_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "short_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_jobs",
+            "name": "short_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Bytea",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e23afd7db26921bafbb36682fd948a5b09ce11b704e3dfc5c0d0dc7a4a32487e"
+}

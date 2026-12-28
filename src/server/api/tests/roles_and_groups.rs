@@ -75,6 +75,7 @@ async fn roles_list_built_in_and_custom_ones(pool: PgPool) {
         json!([
             "devices.manage",
             "scripts.run",
+            "terminal.connect",
             "remote.connect",
             "patching.manage",
             "alerts.manage"
