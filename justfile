@@ -13,7 +13,7 @@ default:
     @just --list
 
 # Everything CI checks. Must pass before every commit.
-check: fmt-check clippy deny test check-headers check-version shellcheck
+check: fmt-check clippy deny check-sqlx test check-headers check-version shellcheck
 
 # Format all Rust code.
 fmt:
@@ -43,3 +43,21 @@ check-version:
 
 shellcheck:
     shellcheck ci/*.sh
+
+# Start the development PostgreSQL.
+db-up:
+    docker compose -f compose.dev.yml up -d --wait
+
+# Stop the development PostgreSQL (data is kept in a volume).
+db-down:
+    docker compose -f compose.dev.yml down
+
+# Refresh the .sqlx/ offline query cache from the dev database.
+prepare:
+    sqlx migrate run --source src/database/migrations
+    cargo sqlx prepare --workspace -- --all-targets
+
+# Fail if the .sqlx/ cache does not match the queries (migrates DATABASE_URL first).
+check-sqlx:
+    sqlx migrate run --source src/database/migrations
+    cargo sqlx prepare --workspace --check -- --all-targets
