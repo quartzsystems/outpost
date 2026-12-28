@@ -72,7 +72,7 @@ describe("header", () => {
       ["Dashboard", "/dashboard"],
       ["Clients", "/clients"],
       ["Devices", "/devices"],
-      ["Device Groups", "/device-groups"],
+      ["Groups", "/groups"],
       ["Alerts", "/alerts"],
       ["Automations", "/automations"],
       ["Patching", "/patching"],
@@ -101,7 +101,7 @@ describe("header", () => {
       "Dashboard",
       "Clients",
       "Devices",
-      "Device Groups",
+      "Groups",
       "Alerts",
       "Automations",
       "Patching",
@@ -397,7 +397,7 @@ describe("sign out", () => {
 describe("pages", () => {
   it.each([
     ["/dashboard", "Dashboard"],
-    ["/device-groups", "Device Groups"],
+    ["/groups", "Groups"],
     ["/alerts", "Alerts"],
     ["/automations", "Automations"],
     ["/patching", "Patching"],

@@ -5,7 +5,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BlankPage } from "../../components/BlankPage";
 
-export const Route = createFileRoute("/_app/device-groups")({
-  staticData: { crumb: "Device Groups" },
-  component: () => <BlankPage title="Device Groups" />,
+export const Route = createFileRoute("/_app/groups")({
+  staticData: { crumb: "Groups" },
+  component: () => <BlankPage title="Groups" />,
 });

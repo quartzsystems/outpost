@@ -45,7 +45,7 @@ export function MainSidebar() {
       </SidebarDropdown>
       <SidebarDropdown id="main.endpoints" label="Endpoints" icon={IconDevices}>
         {page("Devices", "/devices", IconDeviceDesktop)}
-        {page("Device Groups", "/device-groups", IconStack2)}
+        {page("Groups", "/groups", IconStack2)}
       </SidebarDropdown>
       {page("Alerts", "/alerts", IconBell)}
       {page("Automations", "/automations", IconRobot)}

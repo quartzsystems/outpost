@@ -25,8 +25,8 @@ import { Route as AppAutomationsRouteImport } from './routes/_app/automations'
 import { Route as AppClientsRouteImport } from './routes/_app/clients'
 import { Route as AppCompaniesRouteRouteImport } from './routes/_app/companies/route'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
-import { Route as AppDeviceGroupsRouteImport } from './routes/_app/device-groups'
 import { Route as AppDevicesRouteRouteImport } from './routes/_app/devices/route'
+import { Route as AppGroupsRouteImport } from './routes/_app/groups'
 import { Route as AppPatchingRouteImport } from './routes/_app/patching'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppCompaniesIndexRouteImport } from './routes/_app/companies/index'
@@ -122,14 +122,14 @@ const AppDashboardRoute = AppDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AppRoute,
 } as any)
-const AppDeviceGroupsRoute = AppDeviceGroupsRouteImport.update({
-  id: '/device-groups',
-  path: '/device-groups',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppDevicesRouteRoute = AppDevicesRouteRouteImport.update({
   id: '/devices',
   path: '/devices',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppGroupsRoute = AppGroupsRouteImport.update({
+  id: '/groups',
+  path: '/groups',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPatchingRoute = AppPatchingRouteImport.update({
@@ -334,7 +334,7 @@ export interface FileRoutesByFullPath {
   '/automations': typeof AppAutomationsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/device-groups': typeof AppDeviceGroupsRoute
+  '/groups': typeof AppGroupsRoute
   '/patching': typeof AppPatchingRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
@@ -382,7 +382,7 @@ export interface FileRoutesByTo {
   '/automations': typeof AppAutomationsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/device-groups': typeof AppDeviceGroupsRoute
+  '/groups': typeof AppGroupsRoute
   '/patching': typeof AppPatchingRoute
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
@@ -429,7 +429,7 @@ export interface FileRoutesById {
   '/_app/automations': typeof AppAutomationsRoute
   '/_app/clients': typeof AppClientsRoute
   '/_app/dashboard': typeof AppDashboardRoute
-  '/_app/device-groups': typeof AppDeviceGroupsRoute
+  '/_app/groups': typeof AppGroupsRoute
   '/_app/patching': typeof AppPatchingRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
@@ -481,7 +481,7 @@ export interface FileRouteTypes {
     | '/automations'
     | '/clients'
     | '/dashboard'
-    | '/device-groups'
+    | '/groups'
     | '/patching'
     | '/settings'
     | '/companies/$shortId'
@@ -529,7 +529,7 @@ export interface FileRouteTypes {
     | '/automations'
     | '/clients'
     | '/dashboard'
-    | '/device-groups'
+    | '/groups'
     | '/patching'
     | '/companies/new'
     | '/devices/$shortId'
@@ -575,7 +575,7 @@ export interface FileRouteTypes {
     | '/_app/automations'
     | '/_app/clients'
     | '/_app/dashboard'
-    | '/_app/device-groups'
+    | '/_app/groups'
     | '/_app/patching'
     | '/_app/settings'
     | '/_app/companies/$shortId'
@@ -707,18 +707,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/device-groups': {
-      id: '/_app/device-groups'
-      path: '/device-groups'
-      fullPath: '/device-groups'
-      preLoaderRoute: typeof AppDeviceGroupsRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/devices': {
       id: '/_app/devices'
       path: '/devices'
       fullPath: '/devices'
       preLoaderRoute: typeof AppDevicesRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/groups': {
+      id: '/_app/groups'
+      path: '/groups'
+      fullPath: '/groups'
+      preLoaderRoute: typeof AppGroupsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/patching': {
@@ -1119,7 +1119,7 @@ interface AppRouteChildren {
   AppAutomationsRoute: typeof AppAutomationsRoute
   AppClientsRoute: typeof AppClientsRoute
   AppDashboardRoute: typeof AppDashboardRoute
-  AppDeviceGroupsRoute: typeof AppDeviceGroupsRoute
+  AppGroupsRoute: typeof AppGroupsRoute
   AppPatchingRoute: typeof AppPatchingRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
 }
@@ -1133,7 +1133,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAutomationsRoute: AppAutomationsRoute,
   AppClientsRoute: AppClientsRoute,
   AppDashboardRoute: AppDashboardRoute,
-  AppDeviceGroupsRoute: AppDeviceGroupsRoute,
+  AppGroupsRoute: AppGroupsRoute,
   AppPatchingRoute: AppPatchingRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
 }
