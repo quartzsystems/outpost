@@ -23,11 +23,14 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 thiserror = "2.0.27"
-tokio = { version = "1.55.1", features = ["rt", "sync", "macros", "time", "signal"] }
+tokio = { version = "1.55.1", features = ["rt", "sync", "macros", "time", "signal", "process"] }
 
 [target."cfg(windows)".dependencies]
 windows-service = "0.8.1"
-windows-sys = { version = "0.61", features = ["Win32_System_RemoteDesktop", "Win32_Foundation", "Win32_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Ioctl", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_System_RemoteDesktop", "Win32_Foundation", "Win32_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Ioctl", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Console"] }
 
 [target."cfg(unix)".dependencies]
 rustix = { version = "1.1.7", features = ["process"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

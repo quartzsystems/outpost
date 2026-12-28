@@ -13,6 +13,7 @@ fn main() -> ExitCode {
         role: signing::Role::Remote,
         facts: None,
         monitor: None,
+        commands: &[],
     }
     .main()
 }

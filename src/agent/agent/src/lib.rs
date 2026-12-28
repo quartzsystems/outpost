@@ -21,7 +21,7 @@ use link::{Outbox, Queues};
 use service::{Places, Service};
 use signing::Role;
 use tokio::sync::{mpsc, watch};
-use wire::Policy;
+use wire::{Policy, server_message};
 
 /// What makes an agent this one and not the other.
 #[derive(Clone, Copy)]
@@ -33,6 +33,8 @@ pub struct Agent {
     pub facts: Option<fn() -> wire::Facts>,
     /// Watches over the device, if it does, for as long as the worker runs.
     pub monitor: Option<fn(Monitoring) -> Monitor>,
+    /// Do what the server asks for, for as long as the worker runs.
+    pub commands: &'static [fn(Commands) -> Monitor],
 }
 
 pub type Monitor = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -48,6 +50,24 @@ pub struct Monitoring {
     /// The policy that applies, `None` until there was one.
     pub policy: watch::Receiver<Option<Policy>>,
     pub news: mpsc::UnboundedReceiver<News>,
+}
+
+/// What carrying out the server's commands works with.
+pub struct Commands {
+    pub outbox: Outbox,
+    pub queues: Queues,
+    /// The directory for what it has to remember.
+    pub state: PathBuf,
+    /// `device.toml`: who may command this device.
+    pub identity: PathBuf,
+    /// This agent's version.
+    pub version: String,
+    /// The policy that applies, `None` until there was one.
+    pub policy: watch::Receiver<Option<Policy>>,
+    /// What the server says, its commands among it.
+    pub messages: mpsc::UnboundedReceiver<server_message::Body>,
+    /// Whether anything is under way: an update waits until nothing is.
+    pub busy: watch::Sender<bool>,
 }
 
 /// What happens to the connection.

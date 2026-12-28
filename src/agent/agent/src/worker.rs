@@ -28,7 +28,7 @@ use wire::{
 };
 
 use crate::{
-    Agent, Monitoring, News,
+    Agent, Commands, Monitoring, News,
     supervisor::{CONNECTED, UPDATE},
 };
 
@@ -115,10 +115,18 @@ fn end_of_input() -> oneshot::Receiver<()> {
     end
 }
 
+/// Resolves while nothing is under way.
+async fn idle(busy: &[watch::Sender<bool>]) {
+    while let Some(b) = busy.iter().find(|b| *b.borrow()) {
+        let _ = b.subscribe().wait_for(|b| !*b).await;
+    }
+}
+
 impl Worker<'_> {
     async fn work(mut self) {
         let (events, mut news) = mpsc::unbounded_channel();
-        let queues = self.agent.monitor.map(|_| Queues::open(&self.places.state));
+        let keeps = self.agent.monitor.is_some() || !self.agent.commands.is_empty();
+        let queues = keeps.then(|| Queues::open(&self.places.state));
         let link = Link {
             role: self.agent.role,
             version: self.updater.version.to_string(),
@@ -130,15 +138,36 @@ impl Worker<'_> {
         let (stop, stopped) = watch::channel(false);
         let connection = tokio::spawn(link.run(stopped));
         let (tell, news_for_monitor) = mpsc::unbounded_channel();
-        let monitor = self.agent.monitor.zip(queues).map(|(monitor, queues)| {
-            tokio::spawn(monitor(Monitoring {
+        let mut work = Vec::new();
+        let mut command = Vec::new();
+        let mut busy = Vec::new();
+        for (commands, queues) in self.agent.commands.iter().zip(queues.iter().cycle()) {
+            let (said, messages) = mpsc::unbounded_channel();
+            command.push(said);
+            busy.push(watch::Sender::new(false));
+            work.push(tokio::spawn(commands(Commands {
+                outbox: self.outbox.clone(),
+                queues: queues.clone(),
+                state: self.places.state.clone(),
+                identity: self.places.identity(),
+                version: self.updater.version.to_string(),
+                policy: self.policy.subscribe(),
+                messages,
+                busy: busy[busy.len() - 1].clone(),
+            })));
+        }
+        if let Some((monitor, queues)) = self.agent.monitor.zip(queues) {
+            work.push(tokio::spawn(monitor(Monitoring {
                 outbox: self.outbox.clone(),
                 queues,
                 state: self.places.state.clone(),
                 policy: self.policy.subscribe(),
                 news: news_for_monitor,
-            }))
-        });
+            })));
+        }
+        // An update that is ready.
+        let mut ready: Option<Version> = None;
+        let mut leaving = false;
         let (update, mut updated) = mpsc::unbounded_channel();
         let mut look = interval(LOOK_EVERY);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -163,21 +192,33 @@ impl Worker<'_> {
                     Some(Event::Message(Body::InventoryWanted(_))) => {
                         let _ = tell.send(News::InventoryWanted);
                     }
-                    Some(Event::Message(_)) => {}
+                    // About to be replaced: the server says it again.
+                    Some(Event::Message(_)) if leaving => {}
+                    Some(Event::Message(body)) => {
+                        for said in &command {
+                            let _ = said.send(body.clone());
+                        }
+                    }
                     None => break,
                 },
-                _ = look.tick() => self.report(false).await,
-                version = updated.recv() => {
-                    self.updating = false;
+                () = idle(&busy), if ready.is_some() => {
                     // The supervisor ends this process now.
-                    if let Some(Some(version)) = version {
+                    if let Some(version) = ready.take() {
+                        leaving = true;
                         say(&format!("{UPDATE}{version}"));
                     }
                 }
+                _ = look.tick() => self.report(false).await,
+                version = updated.recv() => {
+                    ready = version.flatten();
+                    self.updating = ready.is_some();
+                }
             }
         }
-        if let Some(monitor) = monitor {
-            monitor.abort();
+        for work in work {
+            work.abort();
+            // Dropped here, it ends what it runs.
+            let _ = work.await;
         }
         stop.send_replace(true);
         let _ = connection.await;

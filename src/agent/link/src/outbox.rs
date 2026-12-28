@@ -64,6 +64,16 @@ impl Outbox {
         self.0.added.notify_one();
     }
 
+    /// The messages that wait, for tests.
+    #[doc(hidden)]
+    pub fn messages(&self) -> Vec<AgentMessage> {
+        self.queue()
+            .messages
+            .iter()
+            .map(|(_, m)| m.clone())
+            .collect()
+    }
+
     /// How many messages wait.
     pub fn len(&self) -> usize {
         self.queue().messages.len()

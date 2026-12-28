@@ -483,6 +483,20 @@ impl Queues {
         self.0.added.notify_one();
     }
 
+    /// Everything that is waiting, for tests.
+    #[doc(hidden)]
+    pub fn bodies(&self) -> Vec<Body> {
+        let mut bodies = Vec::new();
+        for i in 0..self.0.queues.len() {
+            let mut queue = self.queue(i);
+            for n in 0..queue.waiting.len() {
+                let record = queue.read(n).ok().and_then(|r| Record::decode(&*r).ok());
+                bodies.extend(record.and_then(|r| r.body));
+            }
+        }
+        bodies
+    }
+
     /// How many alert events, records of runs and minutes are waiting.
     pub fn waiting(&self) -> [usize; 3] {
         [0, 1, 2].map(|i| self.queue(i).waiting.len())

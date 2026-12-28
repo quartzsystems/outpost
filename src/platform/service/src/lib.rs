@@ -23,6 +23,8 @@ pub mod os;
 #[cfg(unix)]
 mod unix;
 
+pub mod contained;
+
 use std::path::{Path, PathBuf};
 
 use tokio::sync::watch;

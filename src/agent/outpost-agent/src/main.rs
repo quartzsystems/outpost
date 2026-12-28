@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! `outpost-agent`: the agent behind monitoring and management. It tells the
-//! server what the device is, who uses it and how it is doing.
+//! server what the device is, who uses it and how it is doing, and runs tasks.
 
 use std::process::ExitCode;
 
@@ -13,6 +13,7 @@ fn main() -> ExitCode {
         role: signing::Role::Rmm,
         facts: Some(facts::look),
         monitor: Some(monitor::monitor),
+        commands: &[tasks::tasks],
     }
     .main()
 }
