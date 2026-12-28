@@ -53,8 +53,9 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; with `platform/pty` the only crate with `unsafe` | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; with `platform/pty` and `platform/updates` the only crates with `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
+| `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |

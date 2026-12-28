@@ -33,8 +33,8 @@ logos or their UI assets anywhere in code, docs or UI.
   Every mutation writes an `audit_log` row in the same transaction.
 - `src/web/app/src/api/schema.d.ts` is generated (`just gen-api`); never edit it.
 - **Agents.** What runs on devices is in `src/agent` and `src/platform` and never
-  depends on the server's crates. `unsafe` is allowed only in `platform/service` and
-  `platform/pty`, each block with a `SAFETY` comment. A device does nothing the server
+  depends on the server's crates. `unsafe` is allowed only in `platform/service`,
+  `platform/pty` and `platform/updates`, each block with a `SAFETY` comment. A device does nothing the server
   has not signed (`signing::Command`), and starts a run once at most. Never generate, read or ask for the agent signing key's
   private half; tests make throwaway keys.
 - **Components.** RMM code goes in `src/rmm`, remote desktop code in `src/remote`.
@@ -83,6 +83,8 @@ src/platform/facts   what a device is, how it is doing and what it is made of: f
 src/platform/service services on Windows, macOS and Linux; programs that end with all
                      they started
 src/platform/pty     pseudo terminals
+src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
+                     one; taking over its settings and giving them back
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log

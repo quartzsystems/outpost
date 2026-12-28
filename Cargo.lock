@@ -3684,6 +3684,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "updates"
+version = "0.1.0"
+dependencies = [
+ "patching",
+ "serde",
+ "serde_json",
+ "service",
+ "tempfile",
+ "thiserror",
+ "windows",
+ "windows-registry",
+ "windows-result 0.101.0",
+]
+
+[[package]]
 name = "ureq"
 version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -18,6 +18,7 @@ members = [
     "src/rmm/rmm",
     "src/remote/remote",
     "src/platform/service",
+    "src/platform/updates",
     "src/platform/facts",
     "src/platform/pty",
     "src/agent/link",
