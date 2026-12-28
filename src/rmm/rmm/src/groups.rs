@@ -580,6 +580,12 @@ pub async fn update(
     }
     let (after, changes) =
         db::device_groups::save(&mut tx, before.id, &input, current.user().id).await?;
+    if db::device_groups::exclusions_go_round(&mut tx).await? {
+        return Err(ApiError::validation(
+            "rules: an exclusion is assigned to this group, or to one that names it, so its rules \
+             cannot look at Update Compliance: the exclusion changes that",
+        ));
+    }
     let (from, to) = (describe(&before), describe(&after));
     if from != to {
         let detail = serde_json::json!({ "group": after.name, "from": from, "to": to });

@@ -107,6 +107,15 @@ pub enum Action {
     /// Create, edit or delete a group of the company's devices, or, for the
     /// instance, one of any devices.
     DeviceGroupManage,
+    /// See the exclusions of updates that are assigned to what one can access.
+    ExclusionList,
+    /// See that an exclusion is assigned to the company or something in it,
+    /// or, for the instance, to all companies or a group of them.
+    ExclusionRead,
+    /// Create an exclusion of updates, to assign it.
+    ExclusionCreate,
+    /// Assign an exclusion there, and change or delete one that is.
+    ExclusionManage,
     /// See policies, and where in one's companies they are assigned.
     PolicyList,
     /// Create, edit or delete a policy, or choose the instance's default:
@@ -246,6 +255,16 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         }
         (DeviceGroupManage, Resource::Company(company)) => {
             actor.can(P::DeviceGroupsManage) && actor.in_company(company)
+        }
+        // One for all companies is everybody's to see.
+        (ExclusionList | ExclusionRead, Resource::Instance) => true,
+        (ExclusionRead, Resource::Company(company)) => actor.in_company(company),
+        (ExclusionCreate, Resource::Instance) => actor.can(P::PatchingManage),
+        (ExclusionManage, Resource::Instance) => {
+            actor.can(P::PatchingManage) && actor.access.companies.is_all()
+        }
+        (ExclusionManage, Resource::Company(company)) => {
+            actor.can(P::PatchingManage) && actor.in_company(company)
         }
         (PolicyList | AlertList, Resource::Instance) => true,
         // A policy may be in use in any company, the actor's or not.
@@ -399,6 +418,30 @@ mod tests {
             Action::CompanyLabelManage,
             Resource::Instance
         ));
+    }
+
+    #[test]
+    fn exclusions_need_the_permission_and_access_to_where_they_apply() {
+        let (acme, other) = (CompanyId::new(), CompanyId::new());
+        let limited = access(Role::Technician, CompanyAccess::Only([acme].into()));
+        let limited = actor(Role::Technician, &limited);
+        let everywhere = all(Role::Technician);
+        let everywhere = actor(Role::Technician, &everywhere);
+        let reader = all(Role::ReadOnly);
+        let reader = actor(Role::ReadOnly, &reader);
+        let create = |a| ok(a, Action::ExclusionCreate, Resource::Instance);
+        assert!(create(&limited) && !create(&reader));
+        for (actor, place, reads, manages) in [
+            (&limited, Resource::Company(acme), true, true),
+            (&limited, Resource::Company(other), false, false),
+            (&limited, Resource::Instance, true, false),
+            (&everywhere, Resource::Instance, true, true),
+            (&reader, Resource::Company(acme), true, false),
+            (&reader, Resource::Instance, true, false),
+        ] {
+            assert_eq!(ok(actor, Action::ExclusionRead, place), reads);
+            assert_eq!(ok(actor, Action::ExclusionManage, place), manages);
+        }
     }
 
     #[test]

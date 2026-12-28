@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use common::bed::{Bed, Watch, company};
@@ -47,6 +47,15 @@ async fn told(c: &mut Connection, device: &Device) -> (u64, UpdatePolicyContent)
         if let Body::UpdatePolicy(p) = c.next_within(SOON).await.unwrap() {
             return (p.version, device.verify_updates(&p).unwrap());
         }
+    }
+}
+
+/// Waits until the device is told to leave out exactly these. One that has
+/// just connected may be told what it knows, and a change may take two steps.
+async fn told_without(c: &mut Connection, device: &Device, kbs: &[i32]) {
+    let until = Instant::now() + SOON;
+    while told(c, device).await.1.excluded != kbs {
+        assert!(Instant::now() < until, "not told to leave out {kbs:?}");
     }
 }
 
@@ -354,4 +363,174 @@ async fn updates_are_seen_in_ones_own_companies_only(pool: PgPool) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("an archived device still counts");
+}
+
+fn exclusion(kbs: Value, everywhere: bool, assignments: Value) -> Value {
+    json!({ "name": "Printers", "note": "They stop printing.", "kbs": kbs,
+            "everywhere": everywhere, "assignments": assignments })
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_exclusion_reaches_its_devices_at_once(pool: PgPool) {
+    let bed = working(pool).await;
+    let device = bed.device(1).await;
+    bed.deploy(policy(|_| {})).await;
+    let mut c = device.connect_ready().await.unwrap();
+    assert!(told(&mut c, &device).await.1.excluded.is_empty());
+    let updates = [2, 3].map(|n| update(details(n, UpdateClassification::Updates), State::Needed));
+    assert!(send_report(&mut c, &updates).await);
+    bed.stands(&device.id, "assessed", |p| p["pending"] == 2)
+        .await;
+
+    // Assigned to a group the device then joins.
+    let group = json!({ "name": "Printing", "description": "", "scope": { "kind": "all" },
+                        "rules": null });
+    let group = bed.ok(Method::POST, "/groups", Some(group)).await["id"].clone();
+    let body = exclusion(
+        json!(["KB5000002", " 5000002 "]),
+        false,
+        json!([{ "kind": "group", "id": group }]),
+    );
+    let made = bed
+        .ok(Method::POST, "/exclusions", Some(body.clone()))
+        .await;
+    assert_eq!(made["kbs"], json!([5_000_002]));
+    assert_eq!(made["assignments"][0]["name"], "Printing");
+    let uri = format!("/groups/{}/devices", group.as_str().unwrap());
+    let ids = json!({ "device_ids": [device.id] });
+    let uri_full = format!("/api/v1/rmm{uri}");
+    let res = bed
+        .app
+        .send(Method::POST, &uri_full, Some(ids), &bed.admin)
+        .await;
+    assert_eq!(res.status, 204);
+    told_without(&mut c, &device, &[5_000_002]).await;
+    bed.stands(&device.id, "excluded", |p| p["pending"] == 1)
+        .await;
+    let page = bed.updates("?status=excluded").await;
+    assert_eq!(titles(&page), [("2", "excluded")]);
+    assert_eq!(page["items"][0]["excluded_by"], json!(["Printers"]));
+    let used = bed
+        .ok(
+            Method::GET,
+            &format!("/groups/{}/used-by", group.as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(used["items"][0]["kind"], "exclusion");
+
+    // Another number, for all; then none.
+    let id = made["id"].as_str().unwrap();
+    let all = exclusion(json!(["5000003"]), true, json!([]));
+    bed.ok(Method::PUT, &format!("/exclusions/{id}"), Some(all))
+        .await;
+    told_without(&mut c, &device, &[5_000_003]).await;
+    let gone = json!({ "ids": [id] });
+    let res = bed
+        .app
+        .send(
+            Method::POST,
+            "/api/v1/rmm/exclusions/delete",
+            Some(gone),
+            &bed.admin,
+        )
+        .await;
+    assert_eq!(res.status, 204);
+    told_without(&mut c, &device, &[]).await;
+    let actions: Vec<String> = bed
+        .actions()
+        .await
+        .into_iter()
+        .filter(|a| a.starts_with("update_exclusion."))
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "update_exclusion.create",
+            "update_exclusion.update",
+            "update_exclusion.delete"
+        ]
+    );
+
+    // A group by how up to date devices are would go round for ever.
+    let rules = json!({ "format": 1, "match": "all", "groups": [],
+        "conditions": [{ "field": "update_compliance", "op": "below", "value": 90 }] });
+    let group = json!({ "name": "Behind", "description": "", "scope": { "kind": "all" },
+                        "rules": rules });
+    let group = bed.ok(Method::POST, "/groups", Some(group)).await["id"].clone();
+    let body = exclusion(
+        json!(["5000002"]),
+        false,
+        json!([{ "kind": "group", "id": group }]),
+    );
+    let res = bed
+        .app
+        .send(
+            Method::POST,
+            "/api/v1/rmm/exclusions",
+            Some(body),
+            &bed.admin,
+        )
+        .await;
+    assert_eq!(res.status, 422, "{}", res.json());
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_exclusion_is_changed_with_access_to_all_it_is_assigned_to(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let other = company(&bed.app, &bed.admin, "Other").await;
+    let user = bed
+        .limited(
+            "bo@example.com",
+            model::Role::Technician,
+            &[&bed.company.id],
+        )
+        .await;
+    let mine = json!({ "kind": "company", "id": bed.company.id });
+    let theirs = json!({ "kind": "site", "id": other.site });
+    let send = async |method: Method, uri: &str, body: Value| {
+        let uri = format!("/api/v1/rmm/exclusions{uri}");
+        let res = bed.app.send(method, &uri, Some(body), &user).await;
+        res.status.as_u16()
+    };
+    let kbs = json!(["5000002"]);
+    // To nothing, to one's own company; not to all, nor to what one cannot see.
+    for (everywhere, assignments, status) in [
+        (false, json!([]), 201),
+        (false, json!([mine]), 201),
+        (true, json!([]), 403),
+        (false, json!([mine, theirs]), 422),
+    ] {
+        let body = exclusion(kbs.clone(), everywhere, assignments);
+        assert_eq!(send(Method::POST, "", body.clone()).await, status, "{body}");
+    }
+    let nonsense = exclusion(json!(["KB12"]), false, json!([]));
+    assert_eq!(send(Method::POST, "", nonsense).await, 422);
+
+    let made = async |assignments: Value| {
+        let body = exclusion(kbs.clone(), false, assignments);
+        let made = bed.ok(Method::POST, "/exclusions", Some(body)).await;
+        made["id"].as_str().unwrap().to_owned()
+    };
+    let shared = made(json!([mine, theirs])).await;
+    let hidden = made(json!([theirs])).await;
+    let (_, list) = bed.app.get_as("/api/v1/rmm/exclusions", &user).await;
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    let seen = items.iter().find(|i| i["id"] == json!(shared)).unwrap();
+    assert_eq!(seen["hidden_assignments"], 1);
+    assert_eq!(seen["can_manage"], false);
+    assert_eq!(seen["assignments"].as_array().unwrap().len(), 1);
+    let body = exclusion(kbs, false, json!([mine]));
+    let put = |id: &str| format!("/{id}");
+    assert_eq!(send(Method::PUT, &put(&shared), body.clone()).await, 403);
+    assert_eq!(send(Method::PUT, &put(&hidden), body).await, 404);
+    // All of them, or none.
+    let own = items.iter().find(|i| i["can_manage"] == true).unwrap();
+    let ids = json!({ "ids": [own["id"], shared] });
+    assert_eq!(send(Method::POST, "/delete", ids).await, 403);
+    let ids = json!({ "ids": [own["id"]] });
+    assert_eq!(send(Method::POST, "/delete", ids).await, 204);
+    let (_, list) = bed.app.get_as("/api/v1/rmm/exclusions", &user).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 2);
 }

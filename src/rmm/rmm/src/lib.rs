@@ -22,6 +22,7 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod exclusions;
 mod groups;
 mod inventory;
 mod jobs;
@@ -262,6 +263,9 @@ where
         .routes(routes!(terminals::attach))
         .routes(routes!(terminals::connect))
         .routes(routes!(terminals::end))
+        .routes(routes!(exclusions::list, exclusions::create))
+        .routes(routes!(exclusions::delete))
+        .routes(routes!(exclusions::get, exclusions::update))
         .routes(routes!(updates::list))
         .routes(routes!(updates::grouped))
         .routes(routes!(updates::of_device))

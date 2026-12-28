@@ -1347,6 +1347,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/exclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the exclusions that are assigned to anything you can access, by name. */
+        get: operations["listExclusions"];
+        put?: never;
+        /** Create an exclusion. The devices it is assigned to heed it within seconds. */
+        post: operations["createExclusion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/exclusions/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete exclusions: all of these, or none. */
+        post: operations["deleteExclusions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/exclusions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one exclusion. */
+        get: operations["getExclusion"];
+        /** Replace an exclusion with its assignments. */
+        put: operations["updateExclusion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/groups": {
         parameters: {
             query?: never;
@@ -2543,6 +2596,26 @@ export interface components {
             /** @description 1 to 1000 sites. */
             site_ids: string[];
         };
+        AssignmentInput: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AssignmentKind"];
+        };
+        /** @enum {string} */
+        AssignmentKind: "company" | "site" | "group" | "device";
+        /** @description What an exclusion is assigned to. */
+        AssignmentView: {
+            /**
+             * Format: uuid
+             * @description The company it is, or is in; null for a group of all companies.
+             */
+            company_id: string | null;
+            company_name: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AssignmentKind"];
+            name: string;
+        };
         /** @description The branding settings, as an administrator edits them. */
         BrandingSettingsView: {
             accent: string | null;
@@ -2823,6 +2896,9 @@ export interface components {
         };
         /** @enum {string} */
         DayOfWeek: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+        DeleteExclusions: {
+            ids: string[];
+        };
         DeviceAgents: {
             /** @description `outpost-remote-agent`. */
             remote: components["schemas"]["AgentState"];
@@ -3327,6 +3403,39 @@ export interface components {
             site: components["schemas"]["DeviceSite"];
             /** Format: int32 */
             uses: number;
+        };
+        ExclusionList: {
+            items: components["schemas"]["ExclusionView"][];
+        };
+        /**
+         * @description Windows updates that no policy installs on the devices this is assigned
+         *     to.
+         */
+        ExclusionView: {
+            /** @description Those you can access. Without any, and any hidden, it applies nowhere. */
+            assignments: components["schemas"]["AssignmentView"][];
+            /**
+             * @description Whether you may change and delete it: that needs access to everything
+             *     it is assigned to.
+             */
+            can_manage: boolean;
+            /** Format: date-time */
+            created_at: string;
+            created_by: components["schemas"]["StartedBy"];
+            /** @description Assigned to all companies; then there are no others. */
+            everywhere: boolean;
+            /** @description How many there are that you cannot access. */
+            hidden_assignments: number;
+            /** Format: uuid */
+            id: string;
+            /** @description KB numbers. */
+            kbs: number[];
+            name: string;
+            note: string;
+            /** Format: int64 */
+            short_id: number;
+            /** Format: date-time */
+            updated_at: string;
         };
         FiringList: {
             items: components["schemas"]["FiringView"][];
@@ -4294,6 +4403,19 @@ export interface components {
             name: string;
             rules: components["schemas"]["GroupRules"] | null;
             scope: components["schemas"]["DeviceGroupScope"];
+        };
+        /** @description An exclusion as it should be. */
+        SaveExclusion: {
+            assignments: components["schemas"]["AssignmentInput"][];
+            /**
+             * @description Assign it to all companies, and to nothing else. Needs access to all
+             *     of them.
+             */
+            everywhere: boolean;
+            /** @description Such as "KB5034441"; the letters may be left out. */
+            kbs: string[];
+            name: string;
+            note: string;
         };
         /** @description A package as it should be. */
         SavePackage: {
@@ -8816,6 +8938,212 @@ export interface operations {
             };
             /** @description No valid session */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exclusions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExclusionList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createExclusion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveExclusion"];
+            };
+        };
+        responses: {
+            /** @description The new exclusion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExclusionView"];
+                };
+            };
+            /** @description Needs patching.manage, and access to everything it is assigned to */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteExclusions"];
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs patching.manage, and access to everything they are assigned to */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description One of them does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description None or too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getExclusion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Exclusion id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The exclusion */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExclusionView"];
+                };
+            };
+            /** @description No such exclusion */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateExclusion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Exclusion id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveExclusion"];
+            };
+        };
+        responses: {
+            /** @description The exclusion as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExclusionView"];
+                };
+            };
+            /** @description Needs patching.manage, and access to everything it is and was assigned to */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such exclusion */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
