@@ -3,9 +3,11 @@
 // root directory of this project.
 
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Schemas } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
+import { patchAlert } from "../alerts/queries";
+import { addSamples } from "./metrics";
 import { patchDevice } from "./queries";
 
 type DeviceStreamEvent = Schemas["DeviceStreamEvent"];
@@ -17,22 +19,32 @@ const RELOAD_EVERY = 2000;
 const RECONNECT_AFTER = 5000;
 
 /**
- * Keeps the devices shown up to date from the server's event stream while the
- * calling page is open and in view.
+ * Keeps the devices and alerts shown up to date from the server's event stream
+ * while the calling page is open and in view. Returns how often the stream has
+ * started, 0 while it has not: what is asked for live comes only over it.
  */
-export function useDeviceEvents(): void {
+export function useDeviceEvents(): number {
   const queryClient = useQueryClient();
-  useEffect(() => follow(queryClient), [queryClient]);
+  const [started, setStarted] = useState(0);
+  useEffect(
+    () =>
+      follow(queryClient, () => {
+        setStarted((n) => n + 1);
+      }),
+    [queryClient],
+  );
+  return started;
 }
 
 /** Follows the stream until the returned function is called. */
-function follow(queryClient: QueryClient): () => void {
+function follow(queryClient: QueryClient, onStart: () => void): () => void {
   let source: EventSource | null = null;
   let reconnect: number | undefined;
   let reload: number | undefined;
 
   const reloadLists = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.devices });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.alerts });
   };
   const reloadSoon = () => {
     reload ??= window.setTimeout(() => {
@@ -42,6 +54,10 @@ function follow(queryClient: QueryClient): () => void {
   };
 
   const apply = (event: DeviceStreamEvent) => {
+    if (event.type === "samples") {
+      addSamples(queryClient, event.device_id, event.samples);
+      return;
+    }
     // An answer already on its way may be from before this event.
     if (event.type !== "reset" && queryClient.isFetching({ queryKey: queryKeys.devices }) > 0) {
       reloadSoon();
@@ -50,6 +66,12 @@ function follow(queryClient: QueryClient): () => void {
       case "reset":
         // The stream has just started, or missed something.
         reloadLists();
+        onStart();
+        break;
+      case "alert":
+        // Which list it is in, and where, the server knows.
+        patchAlert(queryClient, event.alert);
+        reloadSoon();
         break;
       case "status":
         patchDevice(queryClient, event.device_id, (d) => ({

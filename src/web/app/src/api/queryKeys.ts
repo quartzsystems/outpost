@@ -13,6 +13,7 @@ export const queryKeys = {
   branding: ["branding"],
   brandingSettings: ["settings", "branding"],
   emailSettings: ["settings", "email"],
+  alertSettings: ["settings", "alerts"],
   /** The default company sidebar; companies' own are under companySidebars. */
   defaultSidebar: ["settings", "company-sidebar"],
   users: ["users"],
@@ -37,6 +38,18 @@ export const queryKeys = {
   devicePages: ["devices", "page"],
   deviceDetails: ["devices", "detail"],
   enrollmentTokens: ["enrollment-tokens"],
+  /** What a device measured, by device id: samples as they come, and history. */
+  samples: ["samples"],
+  metrics: ["metrics"],
+  hardware: ["hardware"],
+  software: ["software"],
+  /** Policies with their use: the prefix of the keys below. */
+  policies: ["policies"],
+  policyDetails: ["policies", "detail"],
+  policyAssignments: ["policies", "assignments"],
+  /** Which policy a company and its sites have, by company id. */
+  companyPolicies: ["policies", "company"],
+  alerts: ["alerts"],
   /** Settings' Activity Logs: a page of them by filter, and the kinds of action. */
   activityLog: ["activity-log"],
   activityLogCategories: ["activity-log", "categories"],

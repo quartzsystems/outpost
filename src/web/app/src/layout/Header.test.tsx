@@ -73,6 +73,7 @@ describe("header", () => {
       ["Clients", "/clients"],
       ["Devices", "/devices"],
       ["Groups", "/groups"],
+      ["Policies", "/policies"],
       ["Alerts", "/alerts"],
       ["Automations", "/automations"],
       ["Patching", "/patching"],
@@ -102,6 +103,7 @@ describe("header", () => {
       "Clients",
       "Devices",
       "Groups",
+      "Policies",
       "Alerts",
       "Automations",
       "Patching",
@@ -122,7 +124,9 @@ describe("header", () => {
     const { router } = renderApp("/clients");
     const nav = await mainNav();
     const current = () =>
-      nav.getAllByRole("link").flatMap((a) => (a.getAttribute("aria-current") ? [a.textContent] : []));
+      nav
+        .getAllByRole("link")
+        .flatMap((a) => (a.getAttribute("aria-current") ? [a.textContent] : []));
     expect(current()).toEqual(["Clients"]);
     await user.click(nav.getByRole("link", { name: "Settings" }));
     await waitFor(() => {
@@ -159,9 +163,9 @@ describe("sign out", () => {
     signIn(ADA);
     const { unmount } = renderApp("/settings");
     await screen.findByRole("heading", { level: 1, name: "Users" });
-    expect((await settingsNav()).getByRole("link", { name: "Users" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    expect(
+      (await settingsNav()).getByRole("link", { name: "Users" }).getAttribute("aria-current"),
+    ).toBe("page");
     unmount();
 
     signIn(GRACE);
@@ -185,13 +189,14 @@ describe("sign out", () => {
       ["Import Data", "/settings/import"],
       ["Export Data", "/settings/export"],
       ["General", "/settings/general"],
+      ["Alerts", "/settings/alerts"],
       ["Company Sidebar", "/settings/company-sidebar"],
       ["Company Types", "/settings/company-types"],
       ["Company Statuses", "/settings/company-statuses"],
     ];
-    expect(sidebar.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
-      pages,
-    );
+    expect(
+      sidebar.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual(pages);
     for (const [name, path] of pages) {
       await user.click(sidebar.getByRole("link", { name }));
       expect(await screen.findByRole("heading", { level: 1, name })).toBeTruthy();
@@ -209,7 +214,11 @@ describe("sign out", () => {
     const { router } = renderApp("/clients");
     const bar = () => within(screen.getByRole("navigation", { name: "Breadcrumb" }));
     await screen.findByRole("heading", { level: 1, name: "Companies" });
-    expect(bar().getAllByRole("link").map((a) => a.textContent)).toEqual(["Clients"]);
+    expect(
+      bar()
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["Clients"]);
 
     await router.navigate({ to: "/settings/general" });
     await screen.findByRole("heading", { level: 1, name: "General" });
@@ -249,7 +258,9 @@ describe("sign out", () => {
     const plain = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(plain.querySelector("img")).toBeNull();
     // The default picture: the filled silhouette.
-    expect(plain.querySelector(".mantine-Avatar-placeholder .tabler-icon-user-filled")).not.toBeNull();
+    expect(
+      plain.querySelector(".mantine-Avatar-placeholder .tabler-icon-user-filled"),
+    ).not.toBeNull();
   });
 
   it("ends the session, clears the cache and goes to the login page for good", async () => {
@@ -356,7 +367,12 @@ describe("sign out", () => {
       user_agent: "Firefox",
       current: true,
     };
-    const there = { ...here, id: "0192f0c4-0000-7000-8000-0000000000e2", ip: "198.51.100.7", current: false };
+    const there = {
+      ...here,
+      id: "0192f0c4-0000-7000-8000-0000000000e2",
+      ip: "198.51.100.7",
+      current: false,
+    };
     let sessions = [here, there];
     respondWith("GET", "/api/v1/me/sessions", () => result(200, sessions));
     let ended: string | undefined;

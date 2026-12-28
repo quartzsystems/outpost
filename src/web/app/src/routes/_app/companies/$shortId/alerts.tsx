@@ -3,9 +3,18 @@
 // root directory of this project.
 
 import { createFileRoute } from "@tanstack/react-router";
-import { CompanyPlaceholder } from "../../../../companies/CompanyPage";
+import { AlertList } from "../../../../alerts/AlertList";
+import { useCompanyPageTitle, useCurrentCompany } from "../../../../companies/CompanyPage";
+import { useDeviceEvents } from "../../../../devices/useDeviceEvents";
 
 export const Route = createFileRoute("/_app/companies/$shortId/alerts")({
   staticData: { crumb: "Alerts" },
-  component: () => <CompanyPlaceholder title="Alerts" />,
+  component: CompanyAlertsPage,
 });
+
+function CompanyAlertsPage() {
+  useCompanyPageTitle("Alerts");
+  useDeviceEvents();
+  const company = useCurrentCompany().data;
+  return company === undefined ? null : <AlertList companyId={company.id} />;
+}

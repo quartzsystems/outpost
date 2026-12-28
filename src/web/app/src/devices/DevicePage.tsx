@@ -14,43 +14,41 @@ import {
   Select,
   SimpleGrid,
   Stack,
-  Table,
+  Tabs,
   Text,
   Title,
 } from "@mantine/core";
 import { IconAlertCircle, IconArchive } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
+import { AlertList } from "../alerts/AlertList";
+import { alertPageQueryOptions } from "../alerts/queries";
+import { AlertCount, SeverityDot } from "../alerts/Severity";
 import { ApiProblem } from "../api/problem";
 import { useCan } from "../auth/guards";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { usePageTitle } from "../components/usePageTitle";
+import { PolicyPicker } from "../policies/PolicyPicker";
+import { SOURCE } from "../policies/words";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
+import { useCurrentDevice } from "./currentDevice";
+import { DeviceCharts } from "./DeviceCharts";
+import { Facts } from "./Facts";
 import { FriendlyName } from "./FriendlyName";
+import { InventoryTab, SoftwareTab } from "./Inventory";
 import { OsIcon } from "./OsIcon";
-import { deviceQueryOptions, useUpdateDevice, type DeviceView } from "./queries";
+import { useUpdateDevice, type DeviceView } from "./queries";
 import { StatusDot } from "./StatusDot";
 import { useDeviceEvents } from "./useDeviceEvents";
-import { dateTime, deviceType, osText, statusText } from "./words";
-
-/** The device of the page being shown, from the address. */
-function useCurrentDevice() {
-  const { shortId } = useParams({ strict: false });
-  return useQuery(deviceQueryOptions(shortId ?? ""));
-}
-
-/** The breadcrumb for a device: its name. */
-export function DeviceCrumb(): string {
-  return useCurrentDevice().data?.name ?? "Device";
-}
+import { clockText, dateTime, deviceType, osText, statusText } from "./words";
 
 /** Everything known about one device. */
 export function DevicePage() {
-  useDeviceEvents();
+  const started = useDeviceEvents();
   const { data: device, error } = useCurrentDevice();
   usePageTitle(device?.name ?? "Device");
-  if (device !== undefined) return <Device device={device} />;
+  if (device !== undefined) return <Device device={device} started={started} />;
   if (error === null) {
     return (
       <Center py="xl">
@@ -73,28 +71,6 @@ export function DevicePage() {
   );
 }
 
-function Facts({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
-  return (
-    <Paper withBorder p="md" component="section" aria-label={title}>
-      <Title order={2} size="h4" mb="xs">
-        {title}
-      </Title>
-      <Table layout="fixed" withRowBorders={false} verticalSpacing={6} horizontalSpacing={0}>
-        <Table.Tbody>
-          {rows.map(([name, value]) => (
-            <Table.Tr key={name}>
-              <Table.Th w="9rem" fw={400} c="dimmed">
-                {name}
-              </Table.Th>
-              <Table.Td style={{ overflowWrap: "anywhere" }}>{value ?? "—"}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Paper>
-  );
-}
-
 function agentRows(agent: DeviceView["agents"]["rmm"]): [string, ReactNode][] {
   return [
     [
@@ -110,7 +86,7 @@ function agentRows(agent: DeviceView["agents"]["rmm"]): [string, ReactNode][] {
   ];
 }
 
-function Device({ device }: { device: DeviceView }) {
+function Device({ device, started }: { device: DeviceView; started: number }) {
   const navigate = useNavigate();
   const mayManage = useCan("devices.manage");
   const canManage = mayManage && device.archived_at === null;
@@ -120,7 +96,7 @@ function Device({ device }: { device: DeviceView }) {
     <Stack gap="lg">
       <Group justify="space-between">
         <Group gap="sm" wrap="nowrap" miw={0}>
-          <StatusDot agent={device.agents.rmm} />
+          <StatusDot agent={device.agents.rmm} alerts={device.alerts.open} />
           <Title order={1} style={{ overflowWrap: "anywhere" }}>
             {device.name}
           </Title>
@@ -143,6 +119,60 @@ function Device({ device }: { device: DeviceView }) {
         )}
       </Group>
 
+      <Tabs defaultValue="overview" keepMounted={false}>
+        <Tabs.List>
+          <Tabs.Tab value="overview">Overview</Tabs.Tab>
+          <Tabs.Tab value="inventory">Inventory</Tabs.Tab>
+          <Tabs.Tab value="software">Software</Tabs.Tab>
+          <Tabs.Tab
+            value="alerts"
+            rightSection={device.alerts.open > 0 ? <AlertCount alerts={device.alerts} /> : null}
+          >
+            Alerts
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="overview" pt="md">
+          <Overview device={device} started={started} canManage={canManage} />
+        </Tabs.Panel>
+        <Tabs.Panel value="inventory" pt="md">
+          <InventoryTab device={device.id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="software" pt="md">
+          <SoftwareTab device={device.id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="alerts" pt="md">
+          <AlertList deviceId={device.id} />
+        </Tabs.Panel>
+      </Tabs>
+
+      <ArchiveDeviceModal
+        device={device}
+        opened={archiving}
+        onClose={() => {
+          setArchiving(false);
+        }}
+        onArchived={() => {
+          void navigate({ to: "/devices" });
+        }}
+      />
+    </Stack>
+  );
+}
+
+/** Open alerts, how it is doing, and every fact. */
+function Overview({
+  device,
+  started,
+  canManage,
+}: {
+  device: DeviceView;
+  started: number;
+  canManage: boolean;
+}) {
+  return (
+    <Stack gap="lg">
+      {device.alerts.open > 0 && <OpenAlerts device={device} />}
+      <DeviceCharts device={device} started={started} />
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
         <Facts
           title="Device"
@@ -161,6 +191,7 @@ function Device({ device }: { device: DeviceView }) {
             ["Last user", device.last_user],
             ["Last restart", dateTime(device.last_restart)],
             ["Last address", device.last_ip],
+            ["Clock", clockText(device.clock_offset)],
           ]}
         />
         <Facts
@@ -190,22 +221,88 @@ function Device({ device }: { device: DeviceView }) {
               : [["Archived", dateTime(device.archived_at)] as [string, ReactNode]]),
           ]}
         />
+        <Facts title="Policy" rows={policyRows(device)} />
         <Facts title="Outpost Agent" rows={agentRows(device.agents.rmm)} />
         <Facts title="Outpost Remote Agent" rows={agentRows(device.agents.remote)} />
       </SimpleGrid>
-
-      <ArchiveDeviceModal
-        device={device}
-        opened={archiving}
-        onClose={() => {
-          setArchiving(false);
-        }}
-        onArchived={() => {
-          void navigate({ to: "/devices" });
-        }}
-      />
     </Stack>
   );
+}
+
+/** The worst few of a device's open alerts; its Alerts tab has them all. */
+function OpenAlerts({ device }: { device: DeviceView }) {
+  const { data } = useQuery(
+    alertPageQueryOptions({
+      status: "open",
+      device_id: device.id,
+      q: "",
+      // "critical" comes before "warning".
+      sort: "severity",
+      order: "asc",
+      offset: 0,
+      limit: 5,
+    }),
+  );
+  if (data === undefined || data.items.length === 0) return null;
+  const more = data.total - data.items.length;
+  return (
+    <Paper withBorder p="md" component="section" aria-label="Open Alerts">
+      <Title order={2} size="h4" mb="xs">
+        Open Alerts
+      </Title>
+      <Stack gap="xs">
+        {data.items.map((a) => (
+          <Group key={a.id} gap="sm" wrap="nowrap">
+            <SeverityDot severity={a.severity} />
+            <Text size="sm" fw={500}>
+              {a.check}
+            </Text>
+            <Text size="sm" style={{ flex: 1, overflowWrap: "anywhere" }}>
+              {a.message}
+            </Text>
+            <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+              {dateTime(a.opened_at)}
+            </Text>
+          </Group>
+        ))}
+        {more > 0 && (
+          <Text size="sm" c="dimmed">
+            And {more} more, under Alerts.
+          </Text>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Which version of the policy an agent runs, against the current one. */
+function runs(version: number | null, current: number): string {
+  if (version === null) return "Not reported yet";
+  return version === current ? "Up to date" : "An older version; it updates when connected";
+}
+
+function policyRows(device: DeviceView): [string, ReactNode][] {
+  const { policy } = device;
+  return [
+    [
+      "Policy",
+      <PolicyPicker
+        key="policy"
+        target={{ kind: "device", id: device.id }}
+        policy={policy}
+        label="Policy"
+        disabled={device.archived_at !== null}
+      />,
+    ],
+    ["From", SOURCE[policy.source]],
+    ["Version", String(policy.version)],
+    ["Agent runs", runs(policy.rmm_version, policy.version)],
+    ["Remote agent runs", runs(policy.remote_version, policy.version)],
+    [
+      "Remote access",
+      policy.remote_access === null ? "Not reported yet" : policy.remote_access ? "On" : "Off",
+    ],
+  ];
 }
 
 /** The device's site; choosing another of the same company moves it there. */

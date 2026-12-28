@@ -3,6 +3,7 @@
 // root directory of this project.
 
 import {
+  IconBell,
   IconCategory,
   IconDatabaseExport,
   IconDatabaseImport,
@@ -25,6 +26,7 @@ export interface AdminPage {
   label: string;
   to:
     | "/settings/general"
+    | "/settings/alerts"
     | "/settings/users"
     | "/settings/roles"
     | "/settings/groups"
@@ -89,6 +91,13 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     label: "General",
     to: "/settings/general",
     icon: IconSettings,
+    requires: "settings.manage",
+    section: "Settings",
+  },
+  {
+    label: "Alerts",
+    to: "/settings/alerts",
+    icon: IconBell,
     requires: "settings.manage",
     section: "Settings",
   },

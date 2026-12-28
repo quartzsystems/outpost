@@ -28,14 +28,18 @@ import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDevicesRouteRouteImport } from './routes/_app/devices/route'
 import { Route as AppGroupsRouteImport } from './routes/_app/groups'
 import { Route as AppPatchingRouteImport } from './routes/_app/patching'
+import { Route as AppPoliciesRouteRouteImport } from './routes/_app/policies/route'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppCompaniesIndexRouteImport } from './routes/_app/companies/index'
 import { Route as AppCompaniesShortIdRouteRouteImport } from './routes/_app/companies/$shortId/route'
 import { Route as AppCompaniesNewRouteImport } from './routes/_app/companies/new'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
 import { Route as AppDevicesShortIdRouteImport } from './routes/_app/devices/$shortId'
+import { Route as AppPoliciesIndexRouteImport } from './routes/_app/policies/index'
+import { Route as AppPoliciesShortIdRouteImport } from './routes/_app/policies/$shortId'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsActivityLogsRouteImport } from './routes/_app/settings/activity-logs'
+import { Route as AppSettingsAlertsRouteImport } from './routes/_app/settings/alerts'
 import { Route as AppSettingsCompanySidebarRouteImport } from './routes/_app/settings/company-sidebar'
 import { Route as AppSettingsCompanyStatusesRouteImport } from './routes/_app/settings/company-statuses'
 import { Route as AppSettingsCompanyTypesRouteImport } from './routes/_app/settings/company-types'
@@ -137,6 +141,11 @@ const AppPatchingRoute = AppPatchingRouteImport.update({
   path: '/patching',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPoliciesRouteRoute = AppPoliciesRouteRouteImport.update({
+  id: '/policies',
+  path: '/policies',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -168,6 +177,16 @@ const AppDevicesShortIdRoute = AppDevicesShortIdRouteImport.update({
   path: '/$shortId',
   getParentRoute: () => AppDevicesRouteRoute,
 } as any)
+const AppPoliciesIndexRoute = AppPoliciesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppPoliciesRouteRoute,
+} as any)
+const AppPoliciesShortIdRoute = AppPoliciesShortIdRouteImport.update({
+  id: '/$shortId',
+  path: '/$shortId',
+  getParentRoute: () => AppPoliciesRouteRoute,
+} as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -176,6 +195,11 @@ const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
 const AppSettingsActivityLogsRoute = AppSettingsActivityLogsRouteImport.update({
   id: '/activity-logs',
   path: '/activity-logs',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsAlertsRoute = AppSettingsAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsCompanySidebarRoute =
@@ -328,6 +352,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/companies': typeof AppCompaniesRouteRouteWithChildren
   '/devices': typeof AppDevicesRouteRouteWithChildren
+  '/policies': typeof AppPoliciesRouteRouteWithChildren
   '/$': typeof AppSplatRoute
   '/account': typeof AppAccountRoute
   '/alerts': typeof AppAlertsRoute
@@ -343,7 +368,9 @@ export interface FileRoutesByFullPath {
   '/settings/users': typeof AppSettingsUsersRouteRouteWithChildren
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/settings/activity-logs': typeof AppSettingsActivityLogsRoute
+  '/settings/alerts': typeof AppSettingsAlertsRoute
   '/settings/company-sidebar': typeof AppSettingsCompanySidebarRoute
   '/settings/company-statuses': typeof AppSettingsCompanyStatusesRoute
   '/settings/company-types': typeof AppSettingsCompanyTypesRoute
@@ -352,6 +379,7 @@ export interface FileRoutesByFullPath {
   '/settings/import': typeof AppSettingsImportRoute
   '/companies/': typeof AppCompaniesIndexRoute
   '/devices/': typeof AppDevicesIndexRoute
+  '/policies/': typeof AppPoliciesIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
   '/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
@@ -386,7 +414,9 @@ export interface FileRoutesByTo {
   '/patching': typeof AppPatchingRoute
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/settings/activity-logs': typeof AppSettingsActivityLogsRoute
+  '/settings/alerts': typeof AppSettingsAlertsRoute
   '/settings/company-sidebar': typeof AppSettingsCompanySidebarRoute
   '/settings/company-statuses': typeof AppSettingsCompanyStatusesRoute
   '/settings/company-types': typeof AppSettingsCompanyTypesRoute
@@ -395,6 +425,7 @@ export interface FileRoutesByTo {
   '/settings/import': typeof AppSettingsImportRoute
   '/companies': typeof AppCompaniesIndexRoute
   '/devices': typeof AppDevicesIndexRoute
+  '/policies': typeof AppPoliciesIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
   '/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
@@ -423,6 +454,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/_app/companies': typeof AppCompaniesRouteRouteWithChildren
   '/_app/devices': typeof AppDevicesRouteRouteWithChildren
+  '/_app/policies': typeof AppPoliciesRouteRouteWithChildren
   '/_app/$': typeof AppSplatRoute
   '/_app/account': typeof AppAccountRoute
   '/_app/alerts': typeof AppAlertsRoute
@@ -438,7 +470,9 @@ export interface FileRoutesById {
   '/_app/settings/users': typeof AppSettingsUsersRouteRouteWithChildren
   '/_app/companies/new': typeof AppCompaniesNewRoute
   '/_app/devices/$shortId': typeof AppDevicesShortIdRoute
+  '/_app/policies/$shortId': typeof AppPoliciesShortIdRoute
   '/_app/settings/activity-logs': typeof AppSettingsActivityLogsRoute
+  '/_app/settings/alerts': typeof AppSettingsAlertsRoute
   '/_app/settings/company-sidebar': typeof AppSettingsCompanySidebarRoute
   '/_app/settings/company-statuses': typeof AppSettingsCompanyStatusesRoute
   '/_app/settings/company-types': typeof AppSettingsCompanyTypesRoute
@@ -447,6 +481,7 @@ export interface FileRoutesById {
   '/_app/settings/import': typeof AppSettingsImportRoute
   '/_app/companies/': typeof AppCompaniesIndexRoute
   '/_app/devices/': typeof AppDevicesIndexRoute
+  '/_app/policies/': typeof AppPoliciesIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/companies/$shortId/alerts': typeof AppCompaniesShortIdAlertsRoute
   '/_app/companies/$shortId/devices': typeof AppCompaniesShortIdDevicesRoute
@@ -475,6 +510,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/companies'
     | '/devices'
+    | '/policies'
     | '/$'
     | '/account'
     | '/alerts'
@@ -490,7 +526,9 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/companies/new'
     | '/devices/$shortId'
+    | '/policies/$shortId'
     | '/settings/activity-logs'
+    | '/settings/alerts'
     | '/settings/company-sidebar'
     | '/settings/company-statuses'
     | '/settings/company-types'
@@ -499,6 +537,7 @@ export interface FileRouteTypes {
     | '/settings/import'
     | '/companies/'
     | '/devices/'
+    | '/policies/'
     | '/settings/'
     | '/companies/$shortId/alerts'
     | '/companies/$shortId/devices'
@@ -533,7 +572,9 @@ export interface FileRouteTypes {
     | '/patching'
     | '/companies/new'
     | '/devices/$shortId'
+    | '/policies/$shortId'
     | '/settings/activity-logs'
+    | '/settings/alerts'
     | '/settings/company-sidebar'
     | '/settings/company-statuses'
     | '/settings/company-types'
@@ -542,6 +583,7 @@ export interface FileRouteTypes {
     | '/settings/import'
     | '/companies'
     | '/devices'
+    | '/policies'
     | '/settings'
     | '/companies/$shortId/alerts'
     | '/companies/$shortId/devices'
@@ -569,6 +611,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/_app/companies'
     | '/_app/devices'
+    | '/_app/policies'
     | '/_app/$'
     | '/_app/account'
     | '/_app/alerts'
@@ -584,7 +627,9 @@ export interface FileRouteTypes {
     | '/_app/settings/users'
     | '/_app/companies/new'
     | '/_app/devices/$shortId'
+    | '/_app/policies/$shortId'
     | '/_app/settings/activity-logs'
+    | '/_app/settings/alerts'
     | '/_app/settings/company-sidebar'
     | '/_app/settings/company-statuses'
     | '/_app/settings/company-types'
@@ -593,6 +638,7 @@ export interface FileRouteTypes {
     | '/_app/settings/import'
     | '/_app/companies/'
     | '/_app/devices/'
+    | '/_app/policies/'
     | '/_app/settings/'
     | '/_app/companies/$shortId/alerts'
     | '/_app/companies/$shortId/devices'
@@ -728,6 +774,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPatchingRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/policies': {
+      id: '/_app/policies'
+      path: '/policies'
+      fullPath: '/policies'
+      preLoaderRoute: typeof AppPoliciesRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
@@ -770,6 +823,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDevicesShortIdRouteImport
       parentRoute: typeof AppDevicesRouteRoute
     }
+    '/_app/policies/': {
+      id: '/_app/policies/'
+      path: '/'
+      fullPath: '/policies/'
+      preLoaderRoute: typeof AppPoliciesIndexRouteImport
+      parentRoute: typeof AppPoliciesRouteRoute
+    }
+    '/_app/policies/$shortId': {
+      id: '/_app/policies/$shortId'
+      path: '/$shortId'
+      fullPath: '/policies/$shortId'
+      preLoaderRoute: typeof AppPoliciesShortIdRouteImport
+      parentRoute: typeof AppPoliciesRouteRoute
+    }
     '/_app/settings/': {
       id: '/_app/settings/'
       path: '/'
@@ -782,6 +849,13 @@ declare module '@tanstack/react-router' {
       path: '/activity-logs'
       fullPath: '/settings/activity-logs'
       preLoaderRoute: typeof AppSettingsActivityLogsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/alerts': {
+      id: '/_app/settings/alerts'
+      path: '/alerts'
+      fullPath: '/settings/alerts'
+      preLoaderRoute: typeof AppSettingsAlertsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/company-sidebar': {
@@ -1026,6 +1100,19 @@ const AppDevicesRouteRouteWithChildren = AppDevicesRouteRoute._addFileChildren(
   AppDevicesRouteRouteChildren,
 )
 
+interface AppPoliciesRouteRouteChildren {
+  AppPoliciesShortIdRoute: typeof AppPoliciesShortIdRoute
+  AppPoliciesIndexRoute: typeof AppPoliciesIndexRoute
+}
+
+const AppPoliciesRouteRouteChildren: AppPoliciesRouteRouteChildren = {
+  AppPoliciesShortIdRoute: AppPoliciesShortIdRoute,
+  AppPoliciesIndexRoute: AppPoliciesIndexRoute,
+}
+
+const AppPoliciesRouteRouteWithChildren =
+  AppPoliciesRouteRoute._addFileChildren(AppPoliciesRouteRouteChildren)
+
 interface AppSettingsGroupsRouteRouteChildren {
   AppSettingsGroupsNewRoute: typeof AppSettingsGroupsNewRoute
   AppSettingsGroupsIndexRoute: typeof AppSettingsGroupsIndexRoute
@@ -1083,6 +1170,7 @@ interface AppSettingsRouteChildren {
   AppSettingsRolesRouteRoute: typeof AppSettingsRolesRouteRouteWithChildren
   AppSettingsUsersRouteRoute: typeof AppSettingsUsersRouteRouteWithChildren
   AppSettingsActivityLogsRoute: typeof AppSettingsActivityLogsRoute
+  AppSettingsAlertsRoute: typeof AppSettingsAlertsRoute
   AppSettingsCompanySidebarRoute: typeof AppSettingsCompanySidebarRoute
   AppSettingsCompanyStatusesRoute: typeof AppSettingsCompanyStatusesRoute
   AppSettingsCompanyTypesRoute: typeof AppSettingsCompanyTypesRoute
@@ -1097,6 +1185,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsRolesRouteRoute: AppSettingsRolesRouteRouteWithChildren,
   AppSettingsUsersRouteRoute: AppSettingsUsersRouteRouteWithChildren,
   AppSettingsActivityLogsRoute: AppSettingsActivityLogsRoute,
+  AppSettingsAlertsRoute: AppSettingsAlertsRoute,
   AppSettingsCompanySidebarRoute: AppSettingsCompanySidebarRoute,
   AppSettingsCompanyStatusesRoute: AppSettingsCompanyStatusesRoute,
   AppSettingsCompanyTypesRoute: AppSettingsCompanyTypesRoute,
@@ -1113,6 +1202,7 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 interface AppRouteChildren {
   AppCompaniesRouteRoute: typeof AppCompaniesRouteRouteWithChildren
   AppDevicesRouteRoute: typeof AppDevicesRouteRouteWithChildren
+  AppPoliciesRouteRoute: typeof AppPoliciesRouteRouteWithChildren
   AppSplatRoute: typeof AppSplatRoute
   AppAccountRoute: typeof AppAccountRoute
   AppAlertsRoute: typeof AppAlertsRoute
@@ -1127,6 +1217,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppCompaniesRouteRoute: AppCompaniesRouteRouteWithChildren,
   AppDevicesRouteRoute: AppDevicesRouteRouteWithChildren,
+  AppPoliciesRouteRoute: AppPoliciesRouteRouteWithChildren,
   AppSplatRoute: AppSplatRoute,
   AppAccountRoute: AppAccountRoute,
   AppAlertsRoute: AppAlertsRoute,

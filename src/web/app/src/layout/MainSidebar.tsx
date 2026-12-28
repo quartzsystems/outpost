@@ -12,6 +12,7 @@ import {
   IconRefresh,
   IconRobot,
   IconSettings,
+  IconShieldCheck,
   IconStack2,
   IconTool,
 } from "@tabler/icons-react";
@@ -46,6 +47,7 @@ export function MainSidebar() {
       <SidebarDropdown id="main.endpoints" label="Endpoints" icon={IconDevices}>
         {page("Devices", "/devices", IconDeviceDesktop)}
         {page("Groups", "/groups", IconStack2)}
+        {page("Policies", "/policies", IconShieldCheck)}
       </SidebarDropdown>
       {page("Alerts", "/alerts", IconBell)}
       {page("Automations", "/automations", IconRobot)}

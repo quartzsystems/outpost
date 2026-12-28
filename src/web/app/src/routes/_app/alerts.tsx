@@ -3,9 +3,9 @@
 // root directory of this project.
 
 import { createFileRoute } from "@tanstack/react-router";
-import { BlankPage } from "../../components/BlankPage";
+import { AlertsPage } from "../../alerts/AlertsPage";
 
 export const Route = createFileRoute("/_app/alerts")({
   staticData: { crumb: "Alerts" },
-  component: () => <BlankPage title="Alerts" />,
+  component: AlertsPage,
 });

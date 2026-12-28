@@ -30,3 +30,20 @@ export function statusText(agent: AgentStatus): string {
   const seen = dateTime(agent.last_seen_at);
   return seen === null ? "Offline, never seen" : `Offline, last seen ${seen}`;
 }
+
+/** "Right", "5 minutes ahead; its times are corrected", or null when unknown. */
+export function clockText(offset: number | null): string | null {
+  if (offset === null) return null;
+  const off = Math.abs(offset);
+  // As the server decides whether to correct.
+  if (off <= 30) return "Right";
+  const [n, unit] =
+    off < 120
+      ? [off, "seconds"]
+      : off < 7200
+        ? [Math.round(off / 60), "minutes"]
+        : off < 172_800
+          ? [Math.round(off / 3600), "hours"]
+          : [Math.round(off / 86_400), "days"];
+  return `${String(n)} ${unit} ${offset > 0 ? "ahead" : "behind"}; its times are corrected`;
+}

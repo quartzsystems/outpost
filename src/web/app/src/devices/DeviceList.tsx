@@ -24,29 +24,20 @@ import {
   IconDownload,
   IconFilter,
   IconSearch,
+  IconShieldCheck,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCan } from "../auth/guards";
+import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
+import { AssignPolicyModal } from "../policies/AssignPolicyModal";
 import { DevicesTable } from "./DevicesTable";
 import { DownloadAgentModal } from "./DownloadAgentModal";
 import { devicePageQueryOptions, type DeviceSort } from "./queries";
 import { useDeviceEvents } from "./useDeviceEvents";
 
 const PAGE_SIZE = 50;
-const COUNT = new Intl.NumberFormat();
-
-function Count({ label, value }: { label: string; value: number }) {
-  return (
-    <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-      {label}{" "}
-      <Text span inherit fw={600} c="var(--mantine-color-text)">
-        {COUNT.format(value)}
-      </Text>
-    </Text>
-  );
-}
 
 /**
  * The devices the user may see, or those of one company: counts, actions,
@@ -55,12 +46,14 @@ function Count({ label, value }: { label: string; value: number }) {
 export function DeviceList({ companyId }: { companyId?: string }) {
   useDeviceEvents();
   const canManage = useCan("devices.manage");
+  const canAssign = useCan("policies.manage");
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search.trim(), 250);
   const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
+  const [assigning, setAssigning] = useState(false);
 
   const list = useQuery(
     devicePageQueryOptions({
@@ -75,7 +68,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   const items = list.data?.items ?? [];
   const pages = Math.max(1, Math.ceil((list.data?.matching ?? 0) / PAGE_SIZE));
   // Devices can leave the page by themselves, so count those still on it.
-  const chosen = items.filter((d) => selected.has(d.id)).length;
+  const chosen = items.filter((d) => selected.has(d.id));
 
   /** A new search, sort or page starts with nothing selected. */
   const reset = () => {
@@ -85,14 +78,17 @@ export function DeviceList({ companyId }: { companyId?: string }) {
   return (
     <Stack gap="md">
       <Group gap="lg">
-        <Title order={companyId === undefined ? 1 : 2} size={companyId === undefined ? undefined : "h3"}>
+        <Title
+          order={companyId === undefined ? 1 : 2}
+          size={companyId === undefined ? undefined : "h3"}
+        >
           Devices
         </Title>
-        <Group gap="md" role="group" aria-label="Counts" aria-live="polite">
-          <Count label="Total" value={list.data?.total ?? 0} />
-          <Count label="Filtered" value={q === "" ? 0 : (list.data?.matching ?? 0)} />
-          <Count label="Selected" value={chosen} />
-        </Group>
+        <Counts
+          total={list.data?.total ?? 0}
+          filtered={q === "" ? 0 : (list.data?.matching ?? 0)}
+          selected={chosen.length}
+        />
       </Group>
 
       <Group gap="sm">
@@ -106,7 +102,7 @@ export function DeviceList({ companyId }: { companyId?: string }) {
             {null}
           </Menu.Dropdown>
         </Menu>
-        {canManage && (
+        {(canManage || canAssign) && (
           <Menu position="bottom-start">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
@@ -114,14 +110,27 @@ export function DeviceList({ companyId }: { companyId?: string }) {
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<IconDownload aria-hidden size="1rem" stroke={1.75} />}
-                onClick={() => {
-                  setDownloading(true);
-                }}
-              >
-                Download Agent
-              </Menu.Item>
+              {canManage && (
+                <Menu.Item
+                  leftSection={<IconDownload aria-hidden size="1rem" stroke={1.75} />}
+                  onClick={() => {
+                    setDownloading(true);
+                  }}
+                >
+                  Download Agent
+                </Menu.Item>
+              )}
+              {canAssign && (
+                <Menu.Item
+                  leftSection={<IconShieldCheck aria-hidden size="1rem" stroke={1.75} />}
+                  disabled={chosen.length === 0}
+                  onClick={() => {
+                    setAssigning(true);
+                  }}
+                >
+                  Assign Policy
+                </Menu.Item>
+              )}
             </Menu.Dropdown>
           </Menu>
         )}
@@ -199,6 +208,12 @@ export function DeviceList({ companyId }: { companyId?: string }) {
         </Group>
       )}
 
+      <AssignPolicyModal
+        devices={assigning ? chosen : []}
+        onClose={() => {
+          setAssigning(false);
+        }}
+      />
       <DownloadAgentModal
         opened={downloading}
         companyId={companyId}

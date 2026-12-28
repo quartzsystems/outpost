@@ -4,6 +4,7 @@
 
 import { Anchor, Checkbox, Group, Text } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
+import { AlertCount } from "../alerts/Severity";
 import { DataTable, type Column, type SortState } from "../components/DataTable";
 import { FriendlyName } from "./FriendlyName";
 import { OsIcon } from "./OsIcon";
@@ -102,7 +103,7 @@ export function DevicesTable({
       headerContent: "",
       width: "2.5rem",
       resizable: false,
-      render: (d) => <StatusDot agent={d.agents.rmm} />,
+      render: (d) => <StatusDot agent={d.agents.rmm} alerts={d.alerts.open} />,
     },
     {
       key: "name",
@@ -157,6 +158,12 @@ export function DevicesTable({
           </Text>
         </Group>
       ),
+    },
+    {
+      key: "alerts",
+      header: "Alerts",
+      width: "5.5rem",
+      render: (d) => <AlertCount alerts={d.alerts} />,
     },
   ];
 

@@ -5,70 +5,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Schemas } from "../api/client";
 import { respond, respondWith, resetApi, result } from "../test/apiMock";
+import { ACME, DEPOT, device, OFFICE, site, type Device } from "../test/devices";
 import { sendEvent } from "../test/events";
-import { ADA, GRACE, company, companyPage, renderApp, signIn } from "../test/render";
+import { ADA, GRACE, companyPage, renderApp, signIn } from "../test/render";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
-
-type Device = Schemas["DeviceView"];
-
-const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
-const OFFICE = { id: "0192f0c4-0000-7000-8000-0000000000b1", name: "Office" };
-const DEPOT = { id: "0192f0c4-0000-7000-8000-0000000000b2", name: "Depot" };
-
-const site = (s: typeof OFFICE) => ({
-  ...s,
-  address_1: "1 Main St",
-  is_primary: false,
-  device_count: 1,
-});
-
-function device(n: number, name: string, over: Partial<Device> = {}): Device {
-  return {
-    id: `0192f0c4-0000-7000-8000-0000000000d${String(n)}`,
-    short_id: 200000000 + n,
-    name,
-    friendly_name: name,
-    company: { id: ACME.id, short_id: ACME.short_id, name: ACME.name },
-    site: OFFICE,
-    os_family: "windows",
-    os_name: "Windows 11 Pro",
-    os_version: "10.0.26100",
-    arch: "x86_64",
-    device_type: "desktop",
-    is_virtual: false,
-    last_user: "grace",
-    last_restart: "2026-03-04T05:06:00Z",
-    agents: {
-      rmm: {
-        online: false,
-        version: "0.2.0",
-        first_seen_at: "2026-03-01T00:00:00Z",
-        last_seen_at: "2026-03-04T05:06:00Z",
-      },
-      remote: { online: false, version: null, first_seen_at: null, last_seen_at: null },
-    },
-    last_ip: "203.0.113.7",
-    clock_offset: 0,
-    policy: {
-      id: "019b6500-0000-7000-8000-000000000000",
-      short_id: 100000001,
-      name: "Default",
-      version: 1,
-      source: "default",
-      rmm_version: 1,
-      remote_version: 1,
-      remote_access: true,
-    },
-    alerts: { open: 0, worst: null },
-    created_at: "2026-03-01T00:00:00Z",
-    updated_at: "2026-03-01T00:00:00Z",
-    archived_at: null,
-    ...over,
-  };
-}
 
 const FRONT = device(1, "FRONT-DESK", { friendly_name: "Front desk" });
 const WEB = device(2, "web-1", {
@@ -132,6 +74,7 @@ describe("Devices", () => {
       "Last User",
       "Last Restart",
       "OS",
+      "Alerts",
     ]);
     const row = within(table.getByRole("link", { name: "web-1" }).closest("tr") as HTMLElement);
     expect(row.getByText("Server (Virtual)")).toBeTruthy();
@@ -391,9 +334,9 @@ describe("Download Agent", () => {
     const { user, dialog } = await openDialog();
     await user.click(dialog.getByRole("combobox", { name: "Company" }));
     await user.click(await screen.findByRole("option", { name: "Acme Corp" }));
-    expect((await dialog.findByRole("link", { name: "Add a site first" })).getAttribute("href")).toBe(
-      `/companies/${String(ACME.short_id)}/sites`,
-    );
+    expect(
+      (await dialog.findByRole("link", { name: "Add a site first" })).getAttribute("href"),
+    ).toBe(`/companies/${String(ACME.short_id)}/sites`);
   });
 
   it("links to the settings when the site URL is missing", async () => {

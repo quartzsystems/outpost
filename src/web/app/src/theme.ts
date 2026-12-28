@@ -183,5 +183,11 @@ const base = createTheme({
 
 export const theme = themeFor(null);
 
+/**
+ * The series of a chart, in this order. Told apart in every kind of color
+ * blindness, and never green, yellow or red, which say how something is.
+ */
+export const CHART_COLORS = ["blue.6", "orange.8"] as const;
+
 /** The only color scheme. There is no toggle. */
 export const COLOR_SCHEME = "dark";

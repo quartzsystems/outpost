@@ -6,9 +6,21 @@ import { Box, Tooltip } from "@mantine/core";
 import type { DeviceView } from "./queries";
 import { statusText } from "./words";
 
-/** Green while the agent is connected, gray while not; the tooltip says since when. */
-export function StatusDot({ agent }: { agent: DeviceView["agents"]["rmm"] }) {
-  const text = statusText(agent);
+/**
+ * Green while the agent is connected, gray while not; the tooltip says since
+ * when, and how many alerts are open.
+ */
+export function StatusDot({
+  agent,
+  alerts = 0,
+}: {
+  agent: DeviceView["agents"]["rmm"];
+  alerts?: number;
+}) {
+  const text =
+    alerts === 0
+      ? statusText(agent)
+      : `${statusText(agent)}, ${alerts === 1 ? "1 open alert" : `${String(alerts)} open alerts`}`;
   return (
     <Tooltip label={text} openDelay={200}>
       <Box

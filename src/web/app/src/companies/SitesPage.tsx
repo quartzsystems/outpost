@@ -2,12 +2,24 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { ActionIcon, Alert, Badge, Button, Center, Group, Loader, Text, Tooltip } from "@mantine/core";
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Text,
+  Tooltip,
+} from "@mantine/core";
 import { IconAlertCircle, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column } from "../components/DataTable";
+import { PolicyPicker } from "../policies/PolicyPicker";
+import { companyPoliciesQueryOptions } from "../policies/queries";
 import { CompanyPage, useCurrentCompany } from "./CompanyPage";
 import { DeleteSiteModal } from "./DeleteSiteModal";
 import type { CompanyDetail } from "./queries";
@@ -18,9 +30,7 @@ import { sitesQueryOptions, type SiteView } from "./sitesQueries";
 export function SitesPage() {
   const company = useCurrentCompany().data;
   return (
-    <CompanyPage title="Sites">
-      {company !== undefined && <Sites company={company} />}
-    </CompanyPage>
+    <CompanyPage title="Sites">{company !== undefined && <Sites company={company} />}</CompanyPage>
   );
 }
 
@@ -33,6 +43,7 @@ function Sites({ company }: { company: CompanyDetail }) {
   const mayEdit = useCan("companies.edit");
   const canEdit = mayEdit && company.archived_at === null;
   const sites = useQuery(sitesQueryOptions(company.id));
+  const policies = useQuery(companyPoliciesQueryOptions(company.id));
   const [editing, setEditing] = useState<SiteView | "new" | null>(null);
   const [deleting, setDeleting] = useState<SiteView | null>(null);
 
@@ -61,6 +72,21 @@ function Sites({ company }: { company: CompanyDetail }) {
       width: "8rem",
       sortValue: (s) => s.device_count,
       render: (s) => s.device_count,
+    },
+    {
+      key: "policy",
+      header: "Policy",
+      render: (s) => {
+        const policy = policies.data?.sites.find((p) => p.site_id === s.id)?.policy;
+        return policy === undefined ? null : (
+          <PolicyPicker
+            target={{ kind: "site", id: s.id }}
+            policy={policy}
+            label={`Policy of ${s.name}`}
+            disabled={company.archived_at !== null}
+          />
+        );
+      },
     },
     ...(canEdit
       ? [

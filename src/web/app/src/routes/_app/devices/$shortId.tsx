@@ -3,7 +3,8 @@
 // root directory of this project.
 
 import { createFileRoute } from "@tanstack/react-router";
-import { DeviceCrumb, DevicePage } from "../../../devices/DevicePage";
+import { DeviceCrumb } from "../../../devices/currentDevice";
+import { DevicePage } from "../../../devices/DevicePage";
 
 export const Route = createFileRoute("/_app/devices/$shortId")({
   staticData: { crumb: DeviceCrumb },
