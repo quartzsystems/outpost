@@ -151,6 +151,11 @@ impl Places {
     }
 }
 
+/// Whether this process may install services.
+pub fn is_administrator() -> bool {
+    platform::is_administrator()
+}
+
 /// A program's file name on this system.
 pub fn executable(program: &str) -> String {
     format!("{program}{}", std::env::consts::EXE_SUFFIX)

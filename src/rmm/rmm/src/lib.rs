@@ -11,11 +11,12 @@
 //!
 //! It never depends on `remote`, nor `remote` on it: what both need lives in
 //! `core/`, `security/`, `database/` or `server/http`. The `api` crate mounts
-//! [`router`] behind its session middleware and [`public_router`] in front of
-//! it.
+//! [`router`] behind its session middleware, [`public_router`] in front of it and
+//! [`downloads`] beside the API.
 
 mod agent;
 mod devices;
+mod downloads;
 mod enroll;
 mod events;
 mod status;
@@ -24,10 +25,11 @@ mod tokens;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
+pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-/// Refused enrollments and installer requests from one address in 15 minutes.
+/// Unknown tokens, in enrollments and requests for the installer, from one address in 15 minutes.
 const TOKEN_FAILURES: u32 = 30;
 
 /// What the component's handlers share.
@@ -35,15 +37,17 @@ const TOKEN_FAILURES: u32 = 30;
 pub struct Rmm {
     pool: db::PgPool,
     agents: Agents,
+    files: AgentFiles,
     /// Guesses at enrollment tokens.
     token_failures: Arc<FailureLimiter>,
 }
 
 impl Rmm {
-    pub fn new(pool: db::PgPool, agents: Agents) -> Self {
+    pub fn new(pool: db::PgPool, agents: Agents, files: AgentFiles) -> Self {
         Self {
             pool,
             agents,
+            files,
             token_failures: Arc::new(FailureLimiter::new(TOKEN_FAILURES)),
         }
     }

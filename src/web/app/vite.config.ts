@@ -35,7 +35,9 @@ export default defineConfig({
     strictPort: true,
     // The API runs on :8090 during development (`just dev`).
     proxy: {
-      "/api": { target: "http://127.0.0.1:8090" },
+      "/api": { target: "http://127.0.0.1:8090", ws: true },
+      "/install": { target: "http://127.0.0.1:8090" },
+      "/download": { target: "http://127.0.0.1:8090" },
     },
   },
   build: {

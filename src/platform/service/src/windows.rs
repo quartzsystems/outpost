@@ -46,6 +46,11 @@ pub fn places() -> Places {
     }
 }
 
+/// The service manager lets only administrators create services.
+pub fn is_administrator() -> bool {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CREATE_SERVICE).is_ok()
+}
+
 fn code(e: &windows_service::Error) -> Option<i32> {
     match e {
         windows_service::Error::Winapi(e) => e.raw_os_error(),

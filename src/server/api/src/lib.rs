@@ -15,7 +15,7 @@ mod routes;
 pub mod session;
 mod views;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{Json, Router, extract::FromRef, middleware, routing::get};
 use utoipa::{
@@ -50,14 +50,24 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(pool: db::PgPool, auth_key: vault::DataKey) -> Self {
-        Self::with_offer(pool, auth_key, Offer::default())
+        Self::with_agents(pool, auth_key, rmm::AgentFiles::default(), Duration::ZERO)
     }
 
-    /// A state whose agents are offered an update.
-    pub fn with_offer(pool: db::PgPool, auth_key: vault::DataKey, offer: Offer) -> Self {
+    /// A state with agents to install and to update to, which connected
+    /// agents do within `update_spread`.
+    pub fn with_agents(
+        pool: db::PgPool,
+        auth_key: vault::DataKey,
+        files: rmm::AgentFiles,
+        update_spread: Duration,
+    ) -> Self {
+        let offer = Offer {
+            version: files.version().map(str::to_owned),
+            update_spread,
+        };
         let agents = Agents::new(pool.clone(), offer);
         Self {
-            rmm: rmm::Rmm::new(pool.clone(), agents.clone()),
+            rmm: rmm::Rmm::new(pool.clone(), agents.clone(), files),
             remote: remote::Remote::new(pool.clone(), agents.clone()),
             agents,
             pool,
@@ -317,6 +327,7 @@ pub fn app(state: AppState) -> Router {
     #[cfg(debug_assertions)]
     let router = router.route("/api/docs", get(swagger_ui));
     router
+        .merge(rmm::downloads())
         .route("/api", axum::routing::any(error::api_not_found))
         .route("/api/{*rest}", axum::routing::any(error::api_not_found))
         .layer(middleware::from_fn_with_state(

@@ -20,7 +20,7 @@ mod session;
 pub use backoff::share_of;
 pub use identity::{Identity, write_private};
 pub use outbox::Outbox;
-pub use session::{Event, Link};
+pub use session::{Event, Link, probe};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

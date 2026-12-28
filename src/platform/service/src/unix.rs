@@ -11,6 +11,10 @@ use tokio::{
 
 use crate::{Error, Service};
 
+pub fn is_administrator() -> bool {
+    rustix::process::geteuid().is_root()
+}
+
 pub fn run<F>(_: Service, work: impl FnOnce(watch::Receiver<bool>) -> F) -> Result<u8, Error>
 where
     F: Future<Output = u8>,

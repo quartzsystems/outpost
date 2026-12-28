@@ -47,7 +47,7 @@ check-layers:
 
 shellcheck:
     shellcheck install.sh uninstall.sh ci/*.sh
-    shellcheck -s sh src/packaging/scripts/package-hooks.sh src/packaging/scripts/deb/* src/packaging/scripts/rpm/*.sh
+    shellcheck -s sh src/packaging/agents/unix.sh src/packaging/scripts/package-hooks.sh src/packaging/scripts/deb/* src/packaging/scripts/rpm/*.sh
 
 # Start the development PostgreSQL.
 db-up:

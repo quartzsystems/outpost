@@ -24,6 +24,7 @@ http = { path = "../http" }
 hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 model = { path = "../../core/model" }
 release = { path = "../../core/release" }
+rmm = { path = "../../rmm/rmm" }
 rpassword = "7.5.5"
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 serde = { version = "1.0.230", features = ["derive"] }

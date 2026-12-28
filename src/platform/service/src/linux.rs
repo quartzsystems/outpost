@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use crate::unix::run;
+pub use crate::unix::{is_administrator, run};
 use crate::{Error, Places, Service, State, tool};
 
 pub fn places() -> Places {

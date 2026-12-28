@@ -1,0 +1,42 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "outpost-setup"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "setup"
+
+# Windows starts this program only as an administrator (build.rs), so it
+# cannot be a test program too.
+[[bin]]
+name = "outpost-setup"
+path = "src/main.rs"
+test = false
+
+[lints]
+workspace = true
+
+[dependencies]
+facts = { path = "../../platform/facts" }
+link = { path = "../link" }
+release = { path = "../../core/release" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+service = { path = "../../platform/service" }
+signing = { path = "../../security/signing" }
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["rt", "time"] }
+update = { path = "../update" }
+wire = { path = "../../protocol/wire" }
+
+[target."cfg(windows)".dependencies]
+windows-registry = "0.101.0"
+
+[build-dependencies]
+embed-manifest = "1.5.1"

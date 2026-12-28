@@ -150,6 +150,7 @@ dependencies = [
  "signing",
  "sim",
  "sqlx",
+ "tempfile",
  "thiserror",
  "time",
  "tokio",
@@ -837,6 +838,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
 
 [[package]]
+name = "embed-manifest"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba92c8f4591bf29f89716b45e5f5f56577adbb81426e5620c6e994da7c88bb7a"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1515,9 +1522,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libredox"
@@ -1855,6 +1862,7 @@ dependencies = [
  "hyper-util",
  "model",
  "release",
+ "rmm",
  "rpassword",
  "rust-embed",
  "serde",
@@ -1889,6 +1897,25 @@ dependencies = [
  "agent",
  "service",
  "signing",
+]
+
+[[package]]
+name = "outpost-setup"
+version = "0.1.0"
+dependencies = [
+ "embed-manifest",
+ "facts",
+ "link",
+ "release",
+ "serde",
+ "serde_json",
+ "service",
+ "signing",
+ "thiserror",
+ "tokio",
+ "update",
+ "windows-registry",
+ "wire",
 ]
 
 [[package]]
@@ -2294,6 +2321,7 @@ dependencies = [
  "signing",
  "time",
  "tokio",
+ "tokio-util",
  "tracing",
  "utoipa",
  "utoipa-axum",
@@ -2378,15 +2406,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2604,6 +2632,7 @@ dependencies = [
 name = "service"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "thiserror",
  "tokio",
  "windows-service",
@@ -2696,6 +2725,7 @@ dependencies = [
  "serde_json",
  "signing",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "ureq",
  "wire",

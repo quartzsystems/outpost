@@ -67,7 +67,10 @@ async fn site(app: &TestApp, s: &Session, company: &str, name: &str) -> String {
 
 impl Bed {
     async fn new(pool: PgPool) -> Self {
-        let app = TestApp::new(pool);
+        Self::with(TestApp::new(pool)).await
+    }
+
+    async fn with(app: TestApp) -> Self {
         app.create_user("admin@example.com", PW, model::Role::Admin)
             .await;
         let admin = app.login("admin@example.com", PW).await;
@@ -765,4 +768,121 @@ async fn agents_hear_of_a_new_address_and_of_the_end(pool: PgPool) {
     let view = bed.view(&device.id).await;
     assert_eq!(view["agents"]["rmm"]["online"], false);
     assert!(view["agents"]["rmm"]["last_seen_at"].is_string());
+}
+
+/// A directory of agents, the installers among them, as a package has it.
+fn agents_dir(key: &Key) -> tempfile::TempDir {
+    use signing::manifest::{
+        Binary, MANIFEST_FILE, Manifest, PROGRAMS, SIGNATURE_FILE, System, file_name, sign,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut binaries = Vec::new();
+    for system in System::ALL {
+        for program in PROGRAMS {
+            let file = file_name(program, system);
+            let bytes = format!("{program} for {system}");
+            std::fs::write(dir.path().join(&file), &bytes).unwrap();
+            binaries.push(Binary {
+                program: program.into(),
+                system,
+                arch: system.arch().into(),
+                version: "9.9.9".into(),
+                file,
+                size: bytes.len() as u64,
+                sha256: signing::sha256_hex(bytes.as_bytes()),
+            });
+        }
+    }
+    let version = "9.9.9".into();
+    let json = Manifest { version, binaries }.to_json().unwrap();
+    std::fs::write(dir.path().join(SIGNATURE_FILE), sign(&json, key)).unwrap();
+    std::fs::write(dir.path().join(MANIFEST_FILE), json).unwrap();
+    dir
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_token_opens_the_installer_and_its_scripts(pool: PgPool) {
+    let key = Key::generate().unwrap();
+    let dir = agents_dir(&key);
+    let bed = Bed::with(TestApp::with_agents(pool, dir.path())).await;
+    let token = bed.token().await;
+    let get = |uri: String| {
+        let app = &bed.app;
+        async move { app.request(Method::GET, &uri, None, &[]).await }
+    };
+    let text = |r: &common::TestResponse| String::from_utf8(r.body.clone()).unwrap();
+
+    for (system, extension) in [("windows", ".exe"), ("macos", ""), ("linux", "")] {
+        let uri = format!("/download/outpost-setup/{system}");
+        let res = get(format!("{uri}?token={token}")).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(text(&res), format!("outpost-setup for {system}"));
+        assert_eq!(
+            res.headers["content-disposition"],
+            format!(
+                "attachment; filename=\"outpost-setup--outpost.example.com--{token}{extension}\""
+            )
+        );
+        for uri in [uri.clone(), format!("{uri}?token=wrong")] {
+            let res = get(uri).await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN);
+            assert_eq!(res.json()["code"], "token_invalid");
+        }
+    }
+    let res = get(format!("/download/outpost-setup/beos?token={token}")).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+
+    for (file, systems) in [
+        ("unix.sh", &["linux", "macos"][..]),
+        ("windows.ps1", &["windows"][..]),
+    ] {
+        let res = get(format!("/install/{file}?token={token}")).await;
+        let script = text(&res);
+        assert!(script.contains(&format!("'{SITE_URL}'")), "{script}");
+        assert!(script.contains(&format!("'{token}'")));
+        for system in systems {
+            let hash = signing::sha256_hex(format!("outpost-setup for {system}").as_bytes());
+            assert!(script.contains(&hash), "{system}");
+        }
+        for placeholder in ["@URL", "@TOKEN", "@SHA"] {
+            assert!(!script.contains(placeholder), "{placeholder}");
+        }
+        // A refusal has to run, and say why; it repeats nothing it was sent.
+        let res = get(format!("/install/{file}?token=%27%3Breboot")).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let script = text(&res);
+        assert!(script.contains("token is not valid"), "{script}");
+        assert!(!script.contains("reboot") && !script.contains(SITE_URL));
+    }
+
+    // The agents themselves are for everybody, but only they.
+    let res = get("/download/agent/manifest.json".into()).await;
+    let signature = get("/download/agent/manifest.sig".into()).await;
+    signing::manifest::Manifest::verify(&res.body, &text(&signature), &key.public()).unwrap();
+    let res = get("/download/agent/outpost-agent-linux-x86_64".into()).await;
+    assert_eq!(text(&res), "outpost-agent for linux");
+    for other in ["..%2FCargo.toml", "nothing"] {
+        let res = get(format!("/download/agent/{other}")).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{other}");
+    }
+
+    // Whoever connects is told of the version.
+    let device = bed.device(1).await;
+    let connection = device.connect(Role::Rmm).await.unwrap();
+    assert_eq!(connection.welcome.agent_version, "9.9.9");
+    assert_eq!(connection.welcome.update_spread_seconds, 60);
+}
+
+#[test]
+fn a_damaged_directory_of_agents_is_noticed() {
+    let key = Key::generate().unwrap();
+    let dir = agents_dir(&key);
+    assert!(rmm::AgentFiles::load(dir.path()).unwrap().is_some());
+    let file = dir.path().join("outpost-agent-linux-x86_64");
+    std::fs::write(&file, "short").unwrap();
+    assert!(rmm::AgentFiles::load(dir.path()).is_err());
+    std::fs::remove_file(&file).unwrap();
+    assert!(rmm::AgentFiles::load(dir.path()).is_err());
+    let empty = tempfile::tempdir().unwrap();
+    assert!(rmm::AgentFiles::load(empty.path()).unwrap().is_none());
 }

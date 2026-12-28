@@ -40,10 +40,12 @@ futures-util = "0.3.34"
 http-body-util = "0.1.5"
 model = { path = "../../core/model" }
 release = { path = "../../core/release" }
+rmm = { path = "../../rmm/rmm" }
 serde_json = "1.0.157"
 signing = { path = "../../security/signing" }
 sim = { path = "../../agent/sim" }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
+tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 uuid = "1.29.3"
 vault = { path = "../../security/vault" }

@@ -260,6 +260,20 @@ where
     }
 }
 
+/// Whether the server accepts this identity: connects once and leaves again.
+pub async fn probe(identity: &Identity, version: &str) -> Result<(), Error> {
+    let link = Link {
+        role: Role::Remote,
+        version: version.to_owned(),
+        identity_file: PathBuf::new(),
+        outbox: Outbox::default(),
+        events: mpsc::unbounded_channel().0,
+    };
+    let mut session = link.open(identity, &identity.server_url).await?;
+    goodbye(&mut session.socket).await;
+    Ok(())
+}
+
 /// The next thing the server says that this version knows.
 async fn receive(socket: &mut WebSocketStream<Stream>) -> Result<Body, Error> {
     let lost = |reason: String| Error::Protocol {
@@ -297,7 +311,7 @@ async fn send(socket: &mut WebSocketStream<Stream>, message: AgentMessage) -> Re
 async fn goodbye(socket: &mut WebSocketStream<Stream>) {
     let frame = CloseFrame {
         code: CloseCode::Normal,
-        reason: "moved".into(),
+        reason: "bye".into(),
     };
     let _ = timeout(Duration::from_secs(2), socket.close(Some(frame))).await;
 }

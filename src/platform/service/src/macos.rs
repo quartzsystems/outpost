@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-pub use crate::unix::run;
+pub use crate::unix::{is_administrator, run};
 use crate::{Error, Places, Service, State, tool};
 
 pub fn places() -> Places {

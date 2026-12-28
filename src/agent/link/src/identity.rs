@@ -34,10 +34,15 @@ impl Identity {
             reason,
         };
         let text = fs::read_to_string(path).map_err(|e| err(e.to_string()))?;
+        Self::parse(&text).map_err(err)
+    }
+
+    /// Reads the text of a file, or says what is wrong with it.
+    pub fn parse(text: &str) -> Result<Self, String> {
         // A parser's message would quote the file, and with it the key.
-        let file: File = toml::from_str(&text).map_err(|_| err("it cannot be read".into()))?;
+        let file: File = toml::from_str(text).map_err(|_| "it cannot be read".to_owned())?;
         Ok(Self {
-            key: Key::from_base64(&file.private_key).map_err(|e| err(e.to_string()))?,
+            key: Key::from_base64(&file.private_key).map_err(|e| e.to_string())?,
             server_url: file.server_url,
             device_id: file.device_id,
         })

@@ -4,7 +4,7 @@
 
 //! `outpost serve`.
 
-use std::{net::SocketAddr, time::Duration};
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result};
 use axum::{
@@ -14,7 +14,13 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use tower_http::{compression::CompressionLayer, trace::TraceLayer};
+use tower_http::{
+    compression::{
+        CompressionLayer,
+        predicate::{DefaultPredicate, NotForContentType, Predicate},
+    },
+    trace::TraceLayer,
+};
 
 use crate::config::Config;
 
@@ -48,7 +54,8 @@ pub async fn run(config: Config) -> Result<()> {
 
     tokio::spawn(purge_expired(pool.clone()));
 
-    let state = api::AppState::new(pool.clone(), auth_key)
+    let (files, update_spread) = agent_files()?;
+    let state = api::AppState::with_agents(pool.clone(), auth_key, files, update_spread)
         .with_trusted_proxies(config.trusted_proxies.clone());
     let agents = state.agents.clone();
     let app = router(state);
@@ -79,11 +86,51 @@ pub async fn run(config: Config) -> Result<()> {
     Ok(())
 }
 
+/// Where the packages put the agents.
+const AGENTS_DIR: &str = "/usr/share/outpost/agents";
+/// Agents update within this long of learning of a new version.
+const UPDATE_SPREAD: Duration = Duration::from_secs(600);
+
+/// The agents to offer, and how long updates to them are spread over. Debug
+/// builds take both from the environment, for development and tests.
+fn agent_files() -> Result<(rmm::AgentFiles, Duration)> {
+    let mut dir = PathBuf::from(AGENTS_DIR);
+    let mut spread = UPDATE_SPREAD;
+    if cfg!(debug_assertions) {
+        if let Some(d) = std::env::var_os("OUTPOST_AGENTS_DIR") {
+            dir = d.into();
+        }
+        if let Ok(s) = std::env::var("OUTPOST_AGENTS_UPDATE_SPREAD") {
+            let seconds = s.parse().context("OUTPOST_AGENTS_UPDATE_SPREAD")?;
+            spread = Duration::from_secs(seconds);
+        }
+    }
+    let files = rmm::AgentFiles::load(&dir)
+        .with_context(|| format!("reading the agents in {}", dir.display()))?;
+    let Some(files) = files else {
+        tracing::warn!(dir = %dir.display(), "there are no agents to install or update");
+        return Ok((rmm::AgentFiles::default(), spread));
+    };
+    // A package always brings its own; anything else was put together wrong.
+    if !cfg!(debug_assertions) && files.version() != Some(release::VERSION) {
+        anyhow::bail!(
+            "the agents in {} are of version {}, not {}",
+            dir.display(),
+            files.version().unwrap_or("none"),
+            release::VERSION
+        );
+    }
+    Ok((files, spread))
+}
+
 /// Everything `serve` answers: the API, the web UI, and the layers over both.
 pub fn router(state: api::AppState) -> Router {
     crate::ui::attach(api::app(state))
         .layer(middleware::from_fn(security_headers))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().compress_when(
+            // Programs hardly shrink, and their size is worth knowing.
+            DefaultPredicate::new().and(NotForContentType::const_new("application/octet-stream")),
+        ))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
             // Without the query: installer links carry their token there.
             tracing::debug_span!("request", method = %req.method(), path = req.uri().path())
