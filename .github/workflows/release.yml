@@ -1,0 +1,127 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# Tags and publishes v<VERSION> when VERSION on main names a version that has
+# a CHANGELOG section and no tag yet. Every other push ends at the gate.
+# A dry_run dispatch runs the full CI pipeline whatever the gate says, signs
+# SHA256SUMS to prove the signing secrets work, and publishes nothing. See
+# docs/releasing.md.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and test every asset, publish nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+      release: ${{ steps.gate.outputs.release }}
+      build: ${{ steps.gate.outputs.build }}
+      dry_run: ${{ steps.gate.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gate
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          version="$(ci/version.sh)"
+          release=true
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::notice::tag v$version already exists; nothing to release"
+            release=false
+          elif ! ci/version.sh notes > /dev/null 2>&1; then
+            echo "::notice::CHANGELOG.md has no section for $version; nothing to release"
+            release=false
+          else
+            ci/version.sh check "v$version"
+          fi
+          build="$release"
+          dry_run=false
+          if [ "$DRY_RUN" = true ]; then
+            dry_run=true
+            echo "::notice::dry run: building and testing everything, publishing nothing (would publish: $release)"
+            build=true
+            release=false
+          fi
+          {
+            echo "version=$version"
+            echo "release=$release"
+            echo "build=$build"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [gate, ci]
+    if: needs.gate.outputs.release == 'true' || needs.gate.outputs.dry_run == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Verify the assets
+        working-directory: dist
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          ls "outpost_${VERSION}_amd64.deb" "outpost-${VERSION}-1.x86_64.rpm" install.sh uninstall.sh
+      # The signing key is used in this step only. The signature is checked
+      # against the committed public key, the one install.sh carries.
+      - name: Sign SHA256SUMS
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_PASSPHRASE: ${{ secrets.RELEASE_SIGNING_PASSPHRASE }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] && [ -n "$RELEASE_SIGNING_PASSPHRASE" ] ||
+            { echo "::error::the RELEASE_SIGNING_KEY and RELEASE_SIGNING_PASSPHRASE secrets must be set"; exit 1; }
+          public=src/packaging/release-signing-key.asc
+          fingerprint="$(gpg --batch --show-keys --with-colons "$public" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          [ -n "$fingerprint" ] || { echo "::error::cannot read $public"; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$RELEASE_SIGNING_PASSPHRASE" > "$GNUPGHOME/passphrase"
+          printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --quiet --import
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" \
+            --local-user "$fingerprint!" --armor --detach-sign \
+            --output dist/SHA256SUMS.asc dist/SHA256SUMS
+          gpg --batch --dearmor < "$public" > "$RUNNER_TEMP/release-key.gpg"
+          gpgv --keyring "$RUNNER_TEMP/release-key.gpg" dist/SHA256SUMS.asc dist/SHA256SUMS
+      - name: Create the tag and the release
+        if: needs.gate.outputs.release == 'true'
+        run: |
+          ci/version.sh notes > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Outpost $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest \
+            dist/*.deb dist/*.rpm dist/SHA256SUMS dist/SHA256SUMS.asc dist/install.sh dist/uninstall.sh
