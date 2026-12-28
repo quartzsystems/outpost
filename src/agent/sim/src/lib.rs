@@ -54,6 +54,8 @@ pub struct Device {
     pub key: Key,
     /// The version its agents claim.
     pub version: String,
+    /// What its clock says instead of the right time.
+    pub clock_ms: Option<i64>,
 }
 
 /// What a device says about itself when it enrolls.
@@ -115,6 +117,7 @@ impl Device {
                 .to_owned(),
             key,
             version: "0.1.0".to_owned(),
+            clock_ms: None,
         })
     }
 
@@ -146,8 +149,16 @@ impl Device {
             version: self.version.clone(),
             host: self.host.clone(),
             signature: signature.to_vec(),
+            clock_ms: self.clock_ms.unwrap_or_else(now_ms),
         })
     }
+}
+
+/// The time, in milliseconds since 1970.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
 }
 
 fn post(url: &str, body: &str) -> Result<Value, Error> {

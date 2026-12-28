@@ -150,6 +150,7 @@ impl Link {
                 version: self.version.clone(),
                 host: address.authority.clone(),
                 signature: signature.to_vec(),
+                clock_ms: clock_ms(),
             }
             .into(),
         )
@@ -247,6 +248,15 @@ impl Link {
         tracing::info!(url = identity.server_url, "the server has a new address");
         Ok(Some(session))
     }
+}
+
+/// This device's clock, in milliseconds since 1970.
+fn clock_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
 }
 
 /// The outcome of a move that is under way; never, without one.

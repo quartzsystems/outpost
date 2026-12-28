@@ -17,6 +17,10 @@ message ServerMessage {
     Welcome welcome = 2;
     Heartbeat heartbeat = 3;
     ServerUrlChanged server_url_changed = 4;
+    Policy policy = 5;
+    Stream stream = 6;
+    Acknowledge acknowledge = 7;
+    InventoryWanted inventory_wanted = 8;
   }
 }
 
@@ -26,6 +30,11 @@ message AgentMessage {
     Heartbeat heartbeat = 2;
     Facts facts = 3;
     UpdateProblem update_problem = 4;
+    PolicyApplied policy_applied = 5;
+    Records records = 6;
+    LiveSamples live_samples = 7;
+    InventoryHash inventory_hash = 8;
+    InventoryPart inventory_part = 9;
   }
 }
 
@@ -45,6 +54,9 @@ message Hello {
   // Ed25519 over the context, nonce, device id, role and host; see
   // signing::Handshake.
   bytes signature = 4;
+  // The device's clock, in milliseconds since 1970; 0 from an agent that does
+  // not say. The server corrects what the device dates by the difference.
+  int64 clock_ms = 5;
 }
 
 // The handshake is complete.
@@ -107,4 +119,239 @@ message UpdateProblem {
   // The version offered.
   string version = 2;
   string reason = 3;
+}
+
+// What applies to the device: sent after the welcome, and again whenever it
+// changes. The agent keeps it on disk and answers with PolicyApplied.
+message Policy {
+  string id = 1;
+  // Different for every edit of every policy.
+  uint64 version = 2;
+  // Those the agent runs: neither switched-off ones nor the server's own.
+  repeated Check checks = 3;
+  bool remote_access = 4;
+  bool patching = 5;
+}
+
+message PolicyApplied {
+  uint64 version = 1;
+  // As the agent now has it.
+  bool remote_access = 2;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_WARNING = 1;
+  SEVERITY_CRITICAL = 2;
+}
+
+message Check {
+  string id = 1;
+  string name = 2;
+  Severity severity = 3;
+  oneof kind {
+    LoadCheck cpu = 4;
+    LoadCheck memory = 5;
+    DiskCheck disk = 6;
+    ServiceCheck service = 7;
+  }
+}
+
+// Fails when the load stays above `percent` for `minutes`.
+message LoadCheck {
+  uint32 percent = 1;
+  uint32 minutes = 2;
+}
+
+// Fails when a volume has less free than this.
+message DiskCheck {
+  oneof free {
+    uint32 percent = 1;
+    // In units of 2^30 bytes.
+    uint32 gigabytes = 2;
+  }
+  enum Volumes {
+    VOLUMES_UNSPECIFIED = 0;
+    VOLUMES_ALL = 1;
+    // The one the system starts from.
+    VOLUMES_SYSTEM = 2;
+    // Those in `names`.
+    VOLUMES_NAMED = 3;
+  }
+  Volumes volumes = 3;
+  // Mount points or drive letters, such as "/var" or "D:".
+  repeated string names = 4;
+}
+
+// Fails when the service is not running for 2 minutes. An empty name: not
+// checked on that system.
+message ServiceCheck {
+  string windows = 1;
+  string linux = 2;
+}
+
+// The server wants samples as they are taken, this often; 0: no longer. An
+// agent also stops when the connection ends.
+message Stream {
+  uint32 interval_seconds = 1;
+}
+
+// What was measured at one moment.
+message Sample {
+  // The device's clock, in milliseconds since 1970.
+  int64 at_ms = 1;
+  double cpu_percent = 2;
+  uint64 memory_used = 3;
+  uint64 memory_total = 4;
+  uint64 swap_used = 5;
+  uint64 swap_total = 6;
+  // Bytes per second over all physical adapters.
+  double sent = 7;
+  double received = 8;
+  // Empty when the volumes were not looked at this time.
+  repeated VolumeUse volumes = 9;
+}
+
+message VolumeUse {
+  string name = 1;
+  uint64 used = 2;
+  uint64 total = 3;
+}
+
+// Answers Stream: first the last two minutes, then each sample.
+message LiveSamples {
+  repeated Sample samples = 1;
+}
+
+// Records are kept on the device until the server has acknowledged them, in
+// two queues that are numbered separately. Within a queue they are sent in
+// order, so one number says all that the server has.
+enum Queue {
+  QUEUE_UNSPECIFIED = 0;
+  QUEUE_MINUTES = 1;
+  QUEUE_ALERTS = 2;
+}
+
+message Records {
+  Queue queue = 1;
+  // Random, made with the queue: numbers of an earlier one mean nothing.
+  fixed64 queue_id = 2;
+  repeated Record records = 3;
+}
+
+message Record {
+  uint64 sequence = 1;
+  oneof body {
+    Minute minute = 2;
+    AlertEvent alert = 3;
+  }
+}
+
+// The server has everything up to and including `sequence`.
+message Acknowledge {
+  Queue queue = 1;
+  fixed64 queue_id = 2;
+  uint64 sequence = 3;
+}
+
+// One minute's averages.
+message Minute {
+  // When it began, by the device's clock, in seconds since 1970.
+  int64 at = 1;
+  double cpu_percent = 2;
+  double cpu_percent_max = 3;
+  double memory_used = 4;
+  double memory_used_max = 5;
+  uint64 memory_total = 6;
+  double swap_used = 7;
+  uint64 swap_total = 8;
+  double sent = 9;
+  double received = 10;
+  repeated VolumeUse volumes = 11;
+}
+
+// A check began or ceased to fail on the device.
+message AlertEvent {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_OPENED = 1;
+    KIND_CLOSED = 2;
+  }
+  Kind kind = 1;
+  // By the device's clock, in seconds since 1970.
+  int64 at = 2;
+  string policy_id = 3;
+  string check_id = 4;
+  // The volume, for a check that covers several; otherwise empty.
+  string subject = 5;
+  // As the check had them when it ran.
+  string name = 6;
+  Severity severity = 7;
+  // With the measured value; empty when it closed.
+  string message = 8;
+}
+
+// The inventory's hash, sent on connecting and hourly. The server answers
+// with InventoryWanted if it has another one.
+message InventoryHash {
+  bytes sha256 = 1;
+}
+
+message InventoryWanted {}
+
+// The inventory, in parts small enough for one message each. The first has
+// the hardware; the software is spread over all of them.
+message InventoryPart {
+  bytes sha256 = 1;
+  uint32 index = 2;
+  bool last = 3;
+  Hardware hardware = 4;
+  repeated Software software = 5;
+}
+
+// Whatever the system does not tell is empty or 0.
+message Hardware {
+  string manufacturer = 1;
+  string model = 2;
+  string serial_number = 3;
+  string firmware_version = 4;
+  string cpu_model = 5;
+  // Physical ones.
+  uint32 cpu_cores = 6;
+  uint32 cpu_threads = 7;
+  uint64 memory_bytes = 8;
+  repeated Disk disks = 9;
+  repeated Volume volumes = 10;
+  repeated Adapter adapters = 11;
+}
+
+message Disk {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_SSD = 1;
+    KIND_HARD_DISK = 2;
+  }
+  string model = 1;
+  uint64 size_bytes = 2;
+  Kind kind = 3;
+}
+
+message Volume {
+  string name = 1;
+  string file_system = 2;
+  uint64 size_bytes = 3;
+}
+
+message Adapter {
+  string name = 1;
+  string hardware_address = 2;
+  repeated string ip_addresses = 3;
+}
+
+message Software {
+  string name = 1;
+  string version = 2;
+  string publisher = 3;
+  // YYYY-MM-DD, or empty.
+  string installed_on = 4;
 }

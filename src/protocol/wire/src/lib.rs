@@ -29,6 +29,16 @@ pub const HANDSHAKE_LIMIT: Duration = Duration::from_secs(15);
 /// The largest message either side accepts.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 
+/// How often an agent measures.
+pub const SAMPLE_EVERY: Duration = Duration::from_secs(5);
+
+/// How many bytes of records or inventory go into one message at most, well
+/// within [`MAX_MESSAGE_BYTES`].
+pub const MAX_PART_BYTES: usize = 32 * 1024;
+
+/// A check must pass for this long before its alert closes.
+pub const PASS_FOR: Duration = Duration::from_secs(120);
+
 /// WebSocket close codes with a meaning of their own (4000 to 4999 are free
 /// for applications).
 pub mod close {
@@ -64,8 +74,10 @@ macro_rules! bodies {
     };
 }
 
-bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged);
-bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem);
+bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
+    Policy, Stream, Acknowledge, InventoryWanted);
+bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
+    Records, LiveSamples, InventoryHash, InventoryPart);
 
 #[cfg(test)]
 mod tests {
@@ -87,6 +99,32 @@ mod tests {
             AgentMessage::from_frame(&frame).unwrap(),
             Some(agent_message::Body::Facts(facts))
         );
+    }
+
+    #[test]
+    fn a_minute_is_small() {
+        let minute = Minute {
+            at: 1_800_000_000,
+            cpu_percent: 12.5,
+            cpu_percent_max: 99.9,
+            memory_used: 8.1e9,
+            memory_used_max: 8.2e9,
+            memory_total: 16 << 30,
+            swap_used: 1e6,
+            swap_total: 4 << 30,
+            sent: 1234.5,
+            received: 54321.0,
+            volumes: vec![
+                VolumeUse {
+                    name: "C:".into(),
+                    used: 1 << 37,
+                    total: 1 << 38
+                };
+                4
+            ],
+        };
+        // Seven days of them fit the queue on the device many times over.
+        assert!(minute.encoded_len() < 200, "{}", minute.encoded_len());
     }
 
     #[test]

@@ -96,7 +96,13 @@ impl Rmm {
                 http::agents::record_update_problem(&self.pool, AgentKind::Rmm, device, company, &p)
                     .await
             }
-            Body::Hello(_) | Body::Heartbeat(_) => Ok(()),
+            Body::Hello(_)
+            | Body::Heartbeat(_)
+            | Body::PolicyApplied(_)
+            | Body::Records(_)
+            | Body::LiveSamples(_)
+            | Body::InventoryHash(_)
+            | Body::InventoryPart(_) => Ok(()),
         }
     }
 }
