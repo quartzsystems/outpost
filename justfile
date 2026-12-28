@@ -13,7 +13,7 @@ default:
     @just --list
 
 # Everything CI checks. Must pass before every commit.
-check: fmt-check clippy deny check-sqlx test check-headers check-version shellcheck
+check: fmt-check clippy deny check-sqlx test check-headers check-version check-layers shellcheck
 
 # Format all Rust code.
 fmt:
@@ -40,6 +40,10 @@ check-headers:
 
 check-version:
     ci/version.sh check
+
+# Fail if a crate depends on one its layer must not reach.
+check-layers:
+    ci/layers.sh
 
 shellcheck:
     shellcheck ci/*.sh

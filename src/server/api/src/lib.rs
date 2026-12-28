@@ -83,6 +83,8 @@ impl AppState {
         (name = "groups", description = "Groups of users and their organizations"),
         (name = "organizations", description = "Client organizations"),
         (name = "admin", description = "Instance administration"),
+        (name = "rmm", description = "The RMM component"),
+        (name = "remote", description = "The remote desktop component"),
     )
 )]
 struct ApiDoc;
@@ -214,6 +216,14 @@ fn protected() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(routes::organizations::rename_status))
         .routes(routes!(routes::organizations::archive_status))
+        .merge(components())
+}
+
+/// The routes of the RMM and remote desktop components.
+fn components() -> OpenApiRouter<AppState> {
+    rmm::router()
+        .merge(remote::router())
+        .layer(middleware::map_response(error::component_problem))
 }
 
 struct Parts {

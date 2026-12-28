@@ -132,6 +132,15 @@ impl ApiError {
     }
 }
 
+/// Gives a component's bare refusal the problem+json body every other route's
+/// has: the `rmm` and `remote` crates cannot name [`ApiError`].
+pub async fn component_problem(res: Response) -> Response {
+    if res.status() == StatusCode::FORBIDDEN && !res.headers().contains_key(header::CONTENT_TYPE) {
+        return ApiError::forbidden().into_response();
+    }
+    res
+}
+
 impl From<db::Error> for ApiError {
     fn from(e: db::Error) -> Self {
         match e {

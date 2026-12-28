@@ -11,6 +11,8 @@ members = [
     "src/security/authz",
     "src/security/vault",
     "src/database/db",
+    "src/rmm/rmm",
+    "src/remote/remote",
     "src/server/api",
     "src/server/outpost",
 ]

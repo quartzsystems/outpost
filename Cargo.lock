@@ -116,6 +116,8 @@ dependencies = [
  "lettre",
  "model",
  "release",
+ "remote",
+ "rmm",
  "serde",
  "serde_json",
  "sqlx",
@@ -1594,6 +1596,18 @@ name = "release"
 version = "0.1.0"
 
 [[package]]
+name = "remote"
+version = "0.1.0"
+dependencies = [
+ "authz",
+ "axum",
+ "db",
+ "serde",
+ "utoipa",
+ "utoipa-axum",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1605,6 +1619,18 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rmm"
+version = "0.1.0"
+dependencies = [
+ "authz",
+ "axum",
+ "db",
+ "serde",
+ "utoipa",
+ "utoipa-axum",
 ]
 
 [[package]]
