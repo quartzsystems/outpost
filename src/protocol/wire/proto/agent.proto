@@ -31,6 +31,8 @@ message ServerMessage {
     TerminalData terminal_data = 15;
     TerminalSize terminal_size = 16;
     TerminalEnd terminal_end = 17;
+    UpdatePolicy update_policy = 18;
+    UpdateReportWanted update_report_wanted = 19;
   }
 }
 
@@ -52,6 +54,9 @@ message AgentMessage {
     TerminalTicket terminal_ticket = 13;
     TerminalData terminal_data = 14;
     TerminalEnd terminal_end = 15;
+    PatchingState patching_state = 16;
+    UpdateReportHash update_report_hash = 17;
+    UpdateReportPart update_report_part = 18;
   }
 }
 
@@ -113,9 +118,11 @@ message CommandRefused {
     PURPOSE_JOB = 1;
     PURPOSE_TERMINAL = 2;
     PURPOSE_COMMAND_KEY = 3;
+    PURPOSE_UPDATE_POLICY = 4;
   }
   Purpose purpose = 1;
-  // Of the run or the session; empty for a key.
+  // Of the run or the session, or the update policy's version; empty for a
+  // key.
   string id = 2;
   string reason = 3;
 }
@@ -278,13 +285,14 @@ message LiveSamples {
 }
 
 // Records are kept on the device until the server has acknowledged them, in
-// three queues that are numbered separately. Within a queue they are sent in
+// four queues that are numbered separately. Within a queue they are sent in
 // order, so one number says all that the server has.
 enum Queue {
   QUEUE_UNSPECIFIED = 0;
   QUEUE_MINUTES = 1;
   QUEUE_ALERTS = 2;
   QUEUE_RUNS = 3;
+  QUEUE_INSTALLS = 4;
 }
 
 message Records {
@@ -301,6 +309,7 @@ message Record {
     AlertEvent alert = 3;
     RunState run_state = 4;
     RunOutput run_output = 5;
+    UpdateInstall update_install = 6;
   }
 }
 
@@ -445,6 +454,14 @@ message JobContent {
     KIND_POWERSHELL = 3;
     // Built in the Script Editor.
     KIND_EDITOR = 4;
+    // Not tasks: find out which updates the device needs.
+    KIND_ASSESS = 5;
+    // Install everything the update policy would, now.
+    KIND_INSTALL_ALL = 6;
+    // Install those in `updates`, whatever the policy says of them.
+    KIND_INSTALL = 7;
+    // Restart the device, after `delay_seconds`.
+    KIND_RESTART = 8;
   }
   Kind kind = 1;
   // The script or, for one built in the Script Editor, the task::Document as
@@ -453,6 +470,8 @@ message JobContent {
   uint32 timeout_seconds = 3;
   // Parameters, and the built-in ones about the device.
   repeated Variable variables = 4;
+  repeated UpdateRef updates = 5;
+  uint32 delay_seconds = 6;
 }
 
 message Variable {
@@ -573,4 +592,168 @@ message TerminalSize {
 message TerminalEnd {
   // From the device, why it could not open one; empty when the shell ended.
   string reason = 1;
+}
+
+// How the device deals with the operating system's updates; sent once the
+// device trusts the server's command key, and whenever any of it changes. The
+// device keeps it, and goes by it and its own clock from then on.
+message UpdatePolicy {
+  // Different for every change of what applies to this device.
+  uint64 version = 1;
+  // By the device's clock, in seconds since 1970: when it is too late to take
+  // this.
+  int64 expires_at = 2;
+  // By the command key, over the encoded UpdatePolicyContent; see
+  // signing::Command.
+  bytes signature = 3;
+  bytes content = 4;
+}
+
+message UpdatePolicyContent {
+  // patching::Settings as JSON. Empty: the device has no update policy, and
+  // the system does as it did before Outpost.
+  string settings = 1;
+  // KB numbers not to be installed by the policy.
+  repeated int32 excluded = 2;
+}
+
+// An update, by its maker's id and revision.
+message UpdateRef {
+  string id = 1;
+  int32 revision = 2;
+}
+
+// How the device stands with its updates; sent whole when it connects and
+// whenever any of it changes. Times are by its clock, in seconds since 1970; 0
+// for none.
+message PatchingState {
+  // Whether Outpost can work with this system's updates.
+  bool available = 1;
+  // Of the UpdatePolicy that applies; 0 before the first.
+  uint64 policy_version = 2;
+  // Whether Outpost has taken over the system's own updating.
+  bool automation = 3;
+  // When it gave that back.
+  int64 restored_at = 4;
+  // What Outpost would set but something else holds, such as a domain.
+  repeated string held = 5;
+  // Why the system's settings could not be changed, or put back.
+  string settings_problem = 6;
+  // The last assessment that worked, and the last that did not if that was
+  // later.
+  int64 assessed_at = 7;
+  int64 assessment_failed_at = 8;
+  sint32 error_code = 9;
+  string error = 10;
+  int64 restart_pending_since = 11;
+  int64 next_assessment_at = 12;
+  int64 next_download_at = 13;
+  int64 next_install_at = 14;
+  int64 next_feature_install_at = 15;
+  // Only while a restart is pending.
+  int64 next_restart_at = 16;
+  // Updates the policy should have installed by now.
+  repeated MissingUpdate missing = 17;
+  // What it is at; absent when nothing.
+  UpdateProgress progress = 18;
+}
+
+message MissingUpdate {
+  string id = 1;
+  int64 since = 2;
+}
+
+message UpdateProgress {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_ASSESSING = 1;
+    KIND_DOWNLOADING = 2;
+    KIND_INSTALLING = 3;
+    // It restarts soon.
+    KIND_RESTARTING = 4;
+  }
+  Kind kind = 1;
+  // Of the update.
+  string title = 2;
+  uint32 done = 3;
+  uint32 total = 4;
+}
+
+// The hash of the updates the device needs and has, sent on connecting and
+// after each assessment. The server answers with UpdateReportWanted if it has
+// another one.
+message UpdateReportHash {
+  bytes sha256 = 1;
+}
+
+message UpdateReportWanted {}
+
+// The updates, in parts small enough for one message each.
+message UpdateReportPart {
+  bytes sha256 = 1;
+  uint32 index = 2;
+  bool last = 3;
+  repeated DeviceUpdate updates = 4;
+}
+
+enum UpdateClassification {
+  UPDATE_CLASSIFICATION_UNSPECIFIED = 0;
+  UPDATE_CLASSIFICATION_SECURITY_UPDATES = 1;
+  UPDATE_CLASSIFICATION_CRITICAL_UPDATES = 2;
+  UPDATE_CLASSIFICATION_UPDATES = 3;
+  UPDATE_CLASSIFICATION_DRIVERS = 4;
+  UPDATE_CLASSIFICATION_FEATURE_PACKS = 5;
+  UPDATE_CLASSIFICATION_UPDATE_ROLLUPS = 6;
+  UPDATE_CLASSIFICATION_TOOLS = 7;
+  UPDATE_CLASSIFICATION_FEATURE_UPDATES = 8;
+}
+
+// What is known of an update, wherever it is installed.
+message UpdateDetails {
+  UpdateRef update = 1;
+  // 0 if it has none.
+  int32 kb = 2;
+  string title = 3;
+  UpdateClassification classification = 4;
+  // Such as "Critical"; empty if its maker gave none.
+  string severity = 5;
+  int64 released_at = 6;
+  uint64 size_bytes = 7;
+  bool needs_restart = 8;
+  string support_url = 9;
+}
+
+message DeviceUpdate {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_NEEDED = 1;
+    // Installed, but for a restart.
+    STATE_RESTART_NEEDED = 2;
+    STATE_INSTALLED = 3;
+  }
+  UpdateDetails details = 1;
+  State state = 2;
+}
+
+// An update was installed, or was not. The device writes `id` to its disk
+// before it begins; after an interruption it does not begin again, but says
+// what the system says of the update.
+message UpdateInstall {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    RESULT_SUCCEEDED = 1;
+    RESULT_FAILED = 2;
+  }
+  string id = 1;
+  // The run that asked for it; empty for the policy.
+  string run_id = 2;
+  UpdateDetails details = 3;
+  int64 started_at_ms = 4;
+  int64 finished_at_ms = 5;
+  Result result = 6;
+  // The system's own, and what it means.
+  sint32 error_code = 7;
+  string error = 8;
+  // It takes effect with the next restart.
+  bool restart_needed = 9;
 }

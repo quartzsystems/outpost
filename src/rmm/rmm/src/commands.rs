@@ -191,6 +191,7 @@ impl Rmm {
             command_refused::Purpose::Job => "task",
             command_refused::Purpose::Terminal => "terminal",
             command_refused::Purpose::CommandKey => "command key",
+            command_refused::Purpose::UpdatePolicy => "update policy",
             command_refused::Purpose::Unspecified => "unknown",
         };
         db::audit::record(

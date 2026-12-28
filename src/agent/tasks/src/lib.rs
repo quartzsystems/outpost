@@ -425,7 +425,11 @@ impl Work {
                     |_| End::failed("this agent does not know everything the task does"),
                 )?))
             }
-            job_content::Kind::Unspecified => {
+            job_content::Kind::Unspecified
+            | job_content::Kind::Assess
+            | job_content::Kind::InstallAll
+            | job_content::Kind::Install
+            | job_content::Kind::Restart => {
                 return Err(End::failed("this agent does not know this kind of task"));
             }
         };

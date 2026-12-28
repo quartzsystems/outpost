@@ -46,6 +46,10 @@ pub const LIVE_OUTPUT_EVERY: Duration = Duration::from_millis(50);
 /// A check must pass for this long before its alert closes.
 pub const PASS_FOR: Duration = Duration::from_secs(120);
 
+/// The most KB numbers an [`UpdatePolicyContent`] excludes, which keeps it
+/// within one message.
+pub const MAX_EXCLUDED: usize = 5000;
+
 /// How long a signed command is good for. It is signed when it is sent, so
 /// this only has to cover the way, and clocks that are a little off.
 pub const COMMAND_GOOD_FOR: Duration = Duration::from_secs(5 * 60);
@@ -153,10 +157,11 @@ macro_rules! bodies {
 
 bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
     Policy, Stream, Acknowledge, InventoryWanted, CommandKey, Job, JobPart, CancelRun,
-    WatchRuns, OpenTerminal, TerminalData, TerminalSize, TerminalEnd);
+    WatchRuns, OpenTerminal, TerminalData, TerminalSize, TerminalEnd, UpdatePolicy,
+    UpdateReportWanted);
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
-    TerminalTicket, TerminalData, TerminalEnd);
+    TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart);
 
 #[cfg(test)]
 mod tests {
@@ -204,6 +209,22 @@ mod tests {
         };
         // Seven days of them fit the queue on the device many times over.
         assert!(minute.encoded_len() < 200, "{}", minute.encoded_len());
+    }
+
+    #[test]
+    fn an_update_policy_fits_one_message() {
+        let content = UpdatePolicyContent {
+            settings: "x".repeat(8000),
+            excluded: vec![i32::MAX; MAX_EXCLUDED],
+        };
+        let frame = ServerMessage::from(UpdatePolicy {
+            version: u64::MAX,
+            expires_at: i64::MAX,
+            signature: vec![0; 64],
+            content: content.encode_to_vec(),
+        })
+        .to_frame();
+        assert!(frame.len() < MAX_MESSAGE_BYTES, "{}", frame.len());
     }
 
     #[test]

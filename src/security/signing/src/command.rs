@@ -16,6 +16,8 @@ pub enum Purpose {
     Terminal,
     /// Trust another command key from now on.
     CommandKey,
+    /// Install updates as this policy says, or no longer.
+    UpdatePolicy,
 }
 
 impl Purpose {
@@ -24,6 +26,7 @@ impl Purpose {
             Self::Job => "job",
             Self::Terminal => "terminal",
             Self::CommandKey => "command key",
+            Self::UpdatePolicy => "update policy",
         }
     }
 }
@@ -34,11 +37,11 @@ impl Purpose {
 pub struct Command<'a> {
     pub purpose: Purpose,
     pub device_id: &'a str,
-    /// Of the run or the session; empty for a new key.
+    /// Of the run or the session, or the policy's version; empty for a new key.
     pub id: &'a str,
     /// By the device's clock, in seconds since 1970.
     pub expires_at: i64,
-    /// Exactly what is to be run or opened, or the new key.
+    /// Exactly what is to be run or opened, the policy or the new key.
     pub content: &'a [u8],
 }
 

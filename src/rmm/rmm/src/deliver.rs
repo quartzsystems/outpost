@@ -274,6 +274,6 @@ fn content(input: &model::TaskInput) -> JobContent {
             TaskContent::Editor(document) => serde_json::to_string(document).unwrap_or_default(),
         },
         timeout_seconds: input.timeout,
-        variables: Vec::new(),
+        ..JobContent::default()
     }
 }

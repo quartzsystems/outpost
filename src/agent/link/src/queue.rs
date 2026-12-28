@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! What must reach the server even if that takes days: minute rows, alert
-//! events and what became of runs, kept in files until the server says it has
+//! events, what became of runs and of updates, kept in files until the server says it has
 //! them.
 //!
 //! A queue is one file that only grows: records are added at its end, and so
@@ -54,6 +54,12 @@ const ALERTS: Limits = Limits {
 const RUNS: Limits = Limits {
     records: 100_000,
     bytes: 48 << 20,
+};
+
+/// What installing updates came to: a year of them, many times over.
+const INSTALLS: Limits = Limits {
+    records: 20_000,
+    bytes: 8 << 20,
 };
 
 /// The file is written anew when this much of it, and a quarter of what is
@@ -444,8 +450,8 @@ fn random() -> u64 {
 pub struct Queues(Arc<Inner>);
 
 struct Inner {
-    /// In the order they go: alerts, runs, minutes.
-    queues: [Mutex<Queue>; 3],
+    /// Alerts, runs, minutes, installs.
+    queues: [Mutex<Queue>; 4],
     added: Notify,
 }
 
@@ -460,6 +466,7 @@ impl Queues {
                 open("alerts.queue", Name::Alerts, ALERTS),
                 open("runs.queue", Name::Runs, RUNS),
                 open("minutes.queue", Name::Minutes, MINUTES),
+                open("installs.queue", Name::Installs, INSTALLS),
             ],
             added: Notify::new(),
         }))
@@ -488,6 +495,7 @@ impl Queues {
                 Body::Alert(_) => 0,
                 Body::RunState(_) | Body::RunOutput(_) => 1,
                 Body::Minute(_) => 2,
+                Body::UpdateInstall(_) => 3,
             };
             left -= 1;
             self.queue(index).push(body, left == 0);
@@ -509,9 +517,10 @@ impl Queues {
         bodies
     }
 
-    /// How many alert events, records of runs and minutes are waiting.
-    pub fn waiting(&self) -> [usize; 3] {
-        [0, 1, 2].map(|i| self.queue(i).waiting.len())
+    /// How many alert events, records of runs, minutes and installs are
+    /// waiting.
+    pub fn waiting(&self) -> [usize; 4] {
+        [0, 1, 2, 3].map(|i| self.queue(i).waiting.len())
     }
 }
 
@@ -529,7 +538,7 @@ struct Pace {
     phase: Duration,
 }
 
-const PACES: [Pace; 3] = [
+const PACES: [Pace; 4] = [
     Pace {
         most: 200,
         start: Duration::ZERO,
@@ -549,6 +558,13 @@ const PACES: [Pace; 3] = [
         between: Duration::from_secs(2),
         phase: Duration::from_secs(10),
     },
+    // An update that is over may let someone go on.
+    Pace {
+        most: 100,
+        start: Duration::ZERO,
+        between: Duration::from_millis(100),
+        phase: Duration::ZERO,
+    },
 ];
 
 /// Without an answer for this long, records are sent again.
@@ -566,7 +582,7 @@ struct Turn {
 /// One connection's way through the queues.
 pub(crate) struct Sending {
     queues: Option<Queues>,
-    turns: [Turn; 3],
+    turns: [Turn; 4],
 }
 
 impl Sending {
@@ -622,6 +638,7 @@ impl Sending {
             Name::Alerts => 0,
             Name::Runs => 1,
             Name::Minutes => 2,
+            Name::Installs => 3,
             Name::Unspecified => return,
         };
         queues.queue(i).acknowledge(a.queue_id, a.sequence);
@@ -827,7 +844,7 @@ mod tests {
         assert!(began.elapsed() >= ANSWER_LIMIT - Duration::from_millis(5));
         sending.acknowledged(&acknowledge(&second));
         assert_eq!(sending.next().await.records.len(), 30);
-        assert_eq!(queues.waiting(), [0, 0, 30]);
+        assert_eq!(queues.waiting(), [0, 0, 30, 0]);
     }
 
     #[tokio::test(start_paused = true)]

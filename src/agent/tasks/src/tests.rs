@@ -189,7 +189,7 @@ fn content(kind: job_content::Kind, task: &str) -> JobContent {
         kind: kind.into(),
         task: task.into(),
         timeout_seconds: 60,
-        variables: Vec::new(),
+        ..JobContent::default()
     }
 }
 
