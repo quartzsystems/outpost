@@ -4,9 +4,9 @@
 # root directory of this project.
 
 # Runs simulated agents against a server it starts, and fails if the server
-# misses a target (docs/M1.md, section 10).
+# misses a target (docs/M1.md, section 10, and docs/M2.md, section 9).
 #
-#   ci/load-test.sh BIN [AGENTS] [SECONDS]
+#   ci/load-test.sh BIN [AGENTS] [SECONDS] [MINUTES]
 #
 # BIN holds outpost and load-test. DATABASE_URL names an empty database.
 
@@ -44,6 +44,7 @@ echo "$OUTPOST_PASSWORD" |
   "$bin/outpost" admin create --email admin@example.com --first-name Admin --last-name ""
 "$bin/outpost" serve > "$work/server.log" 2>&1 &
 server=$!
+export OUTPOST_PID="$server"
 for _ in $(seq 100); do
   if curl -fs "http://127.0.0.1:$port/api/v1/health" > /dev/null; then break; fi
   sleep 0.2

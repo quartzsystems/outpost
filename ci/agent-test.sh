@@ -4,7 +4,9 @@
 # root directory of this project.
 
 # End-to-end test of the agents on the system this runs on: installs them as
-# real services, updates them, breaks an update and removes them again.
+# real services, compares what they report with what the system says, fills a
+# volume with and without a connection, updates them, breaks an update and
+# removes them again.
 #
 #   sudo ci/agent-test.sh BIN AGENTS AGENTS_NEXT
 #
@@ -206,6 +208,255 @@ expect_nothing_left() {
   echo "ok: $1: nothing is left"
 }
 
+start_proxy() {
+  "$bin/tls-proxy$suffix" "127.0.0.1:$TLS_PORT" "127.0.0.1:$PORT" \
+    "$(native "$work/tls.crt")" "$(native "$work/tls.key")" &
+  proxy=$!
+}
+
+# What the system says is installed, as "name|version" lines.
+installed_software() {
+  case "$system" in
+    linux) dpkg-query -W -f '${db:Status-Status}|${Package}|${Version}\n' | sed -n 's/^installed|//p' ;;
+    macos)
+      local app version
+      for app in /Applications/*.app /Applications/*/*.app; do
+        [ -d "$app" ] || continue
+        version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' \
+          "$app/Contents/Info.plist" 2>/dev/null ||
+          /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null || true)"
+        echo "$(basename "$app" .app)|$version"
+      done
+      ;;
+    windows)
+      # shellcheck disable=SC2016
+      powershell.exe -NoProfile -Command '
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        "", "\WOW6432Node" | ForEach-Object {
+          Get-ItemProperty "HKLM:\Software$_\Microsoft\Windows\CurrentVersion\Uninstall\*" } |
+        Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 -and -not $_.ParentKeyName -and
+          $_.ReleaseType -notin "Update", "Hotfix", "Security Update", "ServicePack" } |
+        ForEach-Object { "$($_.DisplayName)|$($_.DisplayVersion)" }'
+      ;;
+  esac | tr -d '\r' | sed -E 's/[[:space:]]+/ /g; s/ *\| */|/; s/ $//' | LC_ALL=C sort -u
+}
+
+# Memory in bytes and the number of threads, as the system says.
+machine() {
+  case "$system" in
+    linux) echo "$(($(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo) * 1024)) $(nproc)" ;;
+    macos) echo "$(sysctl -n hw.memsize) $(sysctl -n hw.logicalcpu)" ;;
+    windows)
+      # shellcheck disable=SC2016
+      powershell.exe -NoProfile -Command '$c = Get-CimInstance Win32_ComputerSystem
+        "$($c.TotalPhysicalMemory) $($c.NumberOfLogicalProcessors)"' | tr -d '\r'
+      ;;
+  esac
+}
+
+# The CPU time outpost-agent has used, in milliseconds, and its memory in KB.
+usage() {
+  local pid ticks=0 kb=0
+  case "$system" in
+    linux)
+      for pid in $(pgrep -x outpost-agent); do
+        ticks=$((ticks + $(awk '{ print $14 + $15 }' "/proc/$pid/stat")))
+        # Shared pages count once.
+        kb=$((kb + $(awk '/^Pss:/ { print $2 }' "/proc/$pid/smaps_rollup")))
+      done
+      echo "$((ticks * 1000 / $(getconf CLK_TCK))) $kb"
+      ;;
+    macos)
+      ps -axo rss=,time=,comm= | awk '/\/outpost-agent$/ {
+        kb += $1; n = split($2, t, ":"); s = 0
+        for (i = 1; i <= n; i++) s = s * 60 + t[i]
+        ms += s * 1000 } END { printf "%d %d\n", ms, kb }'
+      ;;
+    windows)
+      # shellcheck disable=SC2016
+      powershell.exe -NoProfile -Command '$p = Get-Process outpost-agent
+        $ms = ($p | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+        $kb = ($p | Measure-Object WorkingSet64 -Sum).Sum / 1KB
+        "{0:F0} {1:F0}" -f $ms, $kb' | tr -d '\r'
+      ;;
+  esac
+}
+
+# Kills the process that measures; its supervisor starts another.
+kill_agent() {
+  case "$system" in
+    windows)
+      # shellcheck disable=SC2016
+      powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object {
+        $_.Name -eq "outpost-agent.exe" -and $_.CommandLine -match "worker" } |
+        ForEach-Object { Stop-Process -Force $_.ProcessId }'
+      ;;
+    *) pkill -9 -f 'outpost-agent worker$' ;;
+  esac
+}
+
+# Takes 4 GB of the system volume, or gives them back.
+fill() {
+  case "$system" in
+    linux) fallocate -l 4G /outpost-filler ;;
+    macos) mkfile 4g /Users/Shared/outpost-filler ;;
+    windows) MSYS_NO_PATHCONV=1 fsutil.exe file createnew 'C:\outpost-filler' 4294967296 > /dev/null ;;
+  esac
+}
+free() {
+  rm -f /outpost-filler /Users/Shared/outpost-filler /c/outpost-filler
+}
+
+# Creates a policy named $1 with the checks $2, for $3 such as devices/ID.
+assign() {
+  local policy
+  policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" '{ name: $name,
+    description: "", monitoring: { email: false, checks: $checks }, remote_access: true, patching: false }')" |
+    jq -r .id)"
+  call PUT "/rmm/$3/policy" "{\"policy_id\":\"$policy\"}" > /dev/null
+}
+
+# The device runs the current version of the policy named $1.
+runs_policy() {
+  wait_for 5 "/rmm/devices/$id" '.policy | .name == "'"$1"'" and .rmm_version == .version' \
+    "the device runs the policy $1"
+}
+
+# This device's alerts of the check $2 that are $1, as the jq filter $3 on
+# their list wants them.
+alerts() {
+  wait_for "$1" "/rmm/alerts?device_id=$id&status=$2&limit=50" \
+    "[.items[] | select(.check == \"$3\")] | $4" "$5"
+}
+
+compare_inventory() {
+  wait_for 90 "/rmm/devices/$id/hardware" '.hardware != null' "the inventory is there"
+  call GET "/rmm/devices/$id/hardware" | jq .hardware | tee "$work/hardware.json"
+  local memory threads
+  read -r memory threads <<< "$(machine)"
+  # What is installed is a little more than what the system has for itself.
+  jq -e --argjson memory "$memory" --argjson threads "$threads" '
+    .cpu_threads == $threads and .cpu_cores > 0 and (.cpu_model | length > 0)
+    and .memory_bytes >= $memory * 0.99 and .memory_bytes <= $memory * 1.1
+    and (.manufacturer | length > 0) and (.volumes | length > 0) and (.disks | length > 0)
+    and (.adapters | length > 0)' "$work/hardware.json" > /dev/null ||
+    fail "the system has $memory bytes of memory and $threads threads"
+  installed_software > "$work/installed"
+  call GET "/rmm/devices/$id/software" | jq -r '.items[] | "\(.name)|\(.version)"' | tr -d '\r' |
+    LC_ALL=C sort -u > "$work/reported"
+  echo "software: $(wc -l < "$work/installed") by the system, $(wc -l < "$work/reported") reported"
+  # On Windows those of signed-in users are reported, too.
+  LC_ALL=C comm -23 "$work/installed" "$work/reported" > "$work/missing"
+  if [ "$system" != windows ]; then
+    LC_ALL=C comm -13 "$work/installed" "$work/reported" >> "$work/missing"
+  fi
+  [ -s "$work/installed" ] && [ ! -s "$work/missing" ] || {
+    head -n 20 "$work/missing"
+    fail "the software differs"
+  }
+  echo "ok: the inventory is what the system says"
+}
+
+live_samples() {
+  curl -sN --max-time 20 -b "$cookie" "$API/rmm/events" |
+    jq -Rc --unbuffered 'select(startswith("data:")) | ltrimstr("data:") | fromjson |
+      select(.type == "samples") | { late: (now - .samples[-1].at / 1000), samples: (.samples | length) }' \
+      > "$work/live" &
+  local reading=$!
+  sleep 2
+  call POST "/rmm/devices/$id/watch" '{"fast":false,"replay":true}'
+  wait "$reading" || true
+  cat "$work/live"
+  # The first brings the last two minutes, the newest up to 5 seconds old.
+  jq -se 'length >= 3 and (.[1:] | all(.late <= 2))' "$work/live" > /dev/null || fail "no live samples within 2 s"
+  echo "ok: live samples arrive within 2 s"
+}
+
+monitoring() {
+  say "what the device has"
+  wait_for 30 "/rmm/devices/$id" '.policy | .source == "default" and .rmm_version == .version
+    and .remote_version == .version and .remote_access' "both agents run the default policy"
+  compare_inventory
+
+  say "how it is doing, live"
+  live_samples
+
+  say "the nearest policy applies"
+  assign "For the company" "[]" "companies/$company"
+  runs_policy "For the company"
+  assign "For the site" "[]" "sites/$site"
+  runs_policy "For the site"
+  local volume=/ space
+  if [ "$system" = windows ]; then volume=C:; fi
+  wait_for 90 "/rmm/devices/$id/metrics?metric=disk&range=1h" ".series | length > 0" "a minute is stored"
+  space="$(call GET "/rmm/devices/$id/metrics?metric=disk&range=1h" | jq --arg volume "$volume" '
+    [.series[] | select(.label == $volume)] | (.[] | select(.kind == "total").points[-1].value) as $total |
+    (.[] | select(.kind == "used").points[-1].value) as $used | ($total - $used) / 1073741824 | floor')"
+  echo "$volume has $space GB free"
+  [ "$space" -ge 8 ] || fail "too little is free for this test"
+  assign "For the device" '[
+    { "id": "0192f0c4-0000-7000-8000-000000000001", "name": "Filled", "severity": "critical", "enabled": true,
+      "kind": "disk", "free": '$((space - 2))', "unit": "gigabytes", "volumes": "system", "names": [] },
+    { "id": "0192f0c4-0000-7000-8000-000000000002", "name": "Away", "severity": "warning", "enabled": true,
+      "kind": "offline", "minutes": 1, "devices": "all" }]' "devices/$id"
+  runs_policy "For the device"
+
+  say "a volume that fills up, and what the agent needs meanwhile"
+  local cpu_before cpu kb began=$SECONDS
+  read -r cpu_before kb <<< "$(usage)"
+  fill
+  alerts 15 open Filled 'length == 1 and (.[0].message | contains("GB free of"))' "an alert opens"
+  call GET "/rmm/alerts?device_id=$id&status=open" | jq -r '.items[].message'
+  free
+  sleep 100
+  alerts 1 open Filled 'length == 1' "it is still open after 100 s"
+  alerts 45 closed Filled 'length == 1 and .[0].close_reason == "passed"' "it closes after two minutes"
+  read -r cpu kb <<< "$(usage)"
+  local took=$((SECONDS - began))
+  echo "outpost-agent: $((cpu - cpu_before)) ms of CPU in $took s, $((kb / 1024)) MB"
+  # A hundredth of one core: 10 ms a second.
+  [ $((cpu - cpu_before)) -lt $((took * 10)) ] || fail "it uses 1% of a core or more"
+  [ "$kb" -lt $((40 * 1024)) ] || fail "it uses 40 MB or more"
+
+  say "without a connection for ${OUTAGE:=210} seconds, and killed meanwhile"
+  local left=$SECONDS left_at
+  left_at="$(date +%s)"
+  kill "$proxy"
+  wait "$proxy" 2>/dev/null || true
+  fill
+  sleep 20
+  free
+  # Not as a minute turns: what is left of it is still measured.
+  while [ "$(($(date +%s) % 60))" -gt 35 ]; do sleep 1; done
+  kill_agent
+  alerts 90 open Away 'length == 1' "the server notices that it is away"
+  call GET "/rmm/alerts?device_id=$id&status=closed" | jq -e '.items | length == 1' > /dev/null ||
+    fail "an alert came through without a connection"
+  while [ $((SECONDS - left)) -lt "$OUTAGE" ]; do sleep 1; done
+  local back_at
+  back_at="$(date +%s)"
+  start_proxy
+  online 330 "$current"
+  alerts 30 closed Filled 'length == 2 and (.[0] | [.opened_at, .closed_at] |
+    map(sub("\\.[0-9]+"; "") | fromdate) | all(. > '"$((left_at - 5))"' and . < '"$back_at"'))' \
+    "the alert of the outage opened and closed, by its own time"
+  # shellcheck disable=SC2016
+  wait_for 60 "/rmm/devices/$id/metrics?metric=cpu&range=1h" '
+    [.series[] | select(.kind == "average").points[].at | select(. >= '"$((left_at - 60))"')] |
+    length > 3 and (now - .[-1] < 150) and . as $at | [range(1; $at | length) | $at[.] - $at[. - 1]] |
+    all(. == 60)' "every minute of the outage is there, once"
+  alerts 170 closed Away 'length == 1' "the alert for being away closes"
+
+  say "without assignments the default applies again"
+  local none='{"policy_id":null}'
+  call PUT "/rmm/devices/$id/policy" "$none" > /dev/null
+  runs_policy "For the site"
+  call PUT "/rmm/sites/$site/policy" "$none" > /dev/null
+  runs_policy "For the company"
+  call PUT "/rmm/companies/$company/policy" "$none" > /dev/null
+  runs_policy "Default"
+}
+
 # A new token for the site.
 new_token() {
   call POST /rmm/enrollment-tokens \
@@ -215,11 +466,11 @@ new_token() {
 
 main() {
   bin="$(cd "$1" && pwd)"
-  local current next broken file
+  local next broken file
   [ -n "${AGENT_SIGNING_KEY:-}" ] && [ -n "${OUTPOST_AGENT_PUBLIC_KEY:-}" ] ||
     { echo "AGENT_SIGNING_KEY and OUTPOST_AGENT_PUBLIC_KEY must be set" >&2; exit 1; }
   work="$(mktemp -d)"
-  trap 'stop_server; kill ${proxy:-} 2>/dev/null || true' EXIT
+  trap 'stop_server; kill ${proxy:-} 2>/dev/null || true; free' EXIT
 
   current="$(ci/version.sh)"
   next="$(awk -F. '{ print $1 "." $2 "." $3 + 1 }' <<< "$current")"
@@ -247,9 +498,7 @@ main() {
   "$bin/outpost$suffix" migrate
   echo "$PASSWORD" | "$bin/outpost$suffix" admin create --email admin@example.com --first-name Admin --last-name ""
   start_server "$work/current"
-  "$bin/tls-proxy$suffix" "127.0.0.1:$TLS_PORT" "127.0.0.1:$PORT" \
-    "$(native "$work/tls.crt")" "$(native "$work/tls.key")" &
-  proxy=$!
+  start_proxy
 
   curl -sS --fail-with-body -D "$work/headers" -H "content-type: application/json" \
     --data "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$API/auth/login" > "$work/login.json"
@@ -296,11 +545,12 @@ main() {
   fi
 
   say "installing again keeps the device"
-  local id
   id="$(call GET /rmm/devices | jq -r '.items[0].id')"
   "$named" install --silent
   online 5 "$current"
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "it is another device now"
+
+  monitoring
 
   say "a service that is stopped shows as offline"
   case "$system" in

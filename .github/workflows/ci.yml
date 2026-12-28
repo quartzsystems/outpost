@@ -265,7 +265,7 @@ jobs:
     name: load test
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
     steps:

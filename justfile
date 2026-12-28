@@ -110,8 +110,8 @@ package-next:
 install-test image:
     ci/install-test.sh {{image}} dist dist-next
 
-# 2,000 simulated agents against a release build of the server for five
-# minutes, in a database of its own (needs `just db-up`).
+# 2,000 simulated agents against a release build of the server: ten minutes of
+# work, five and a half away, and their return, in a database of its own.
 load-test: db-up
     sqlx database drop -y --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     sqlx database create --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
