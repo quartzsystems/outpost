@@ -16,11 +16,11 @@ use authz::{Action, Resource};
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     extract::{Json, Path},
+    mailer::{self, Mail},
 };
 
 use crate::{
     AppState, hashing,
-    mailer::{self, Mail},
     routes::users::{authorize_role, check_new_password},
 };
 

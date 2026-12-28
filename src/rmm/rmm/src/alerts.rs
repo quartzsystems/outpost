@@ -105,6 +105,7 @@ impl Rmm {
         if ids.is_empty() {
             return Ok(());
         }
+        self.mail_due.notify_one();
         let alerts = db::alerts::get_many(&self.pool, ids).await?;
         let devices: BTreeSet<DeviceId> = alerts.iter().map(|a| a.device_id).collect();
         for alert in alerts {

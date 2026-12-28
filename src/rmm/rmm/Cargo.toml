@@ -32,6 +32,7 @@ time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macr
 uuid = { version = "1.30.0", features = ["serde"] }
 tokio = { version = "1.55.1", features = ["sync", "time", "macros", "fs"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
+vault = { version = "0.1.0", path = "../../security/vault" }
 
 [dev-dependencies]
 tokio = { version = "1.55.1", features = ["test-util", "rt"] }

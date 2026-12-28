@@ -570,15 +570,19 @@ pub async fn close_passed<'e>(
 
 // E-mail.
 
-/// The alerts an e-mail is still to be sent about, oldest first.
-pub async fn email_due<'e>(ex: impl PgExecutor<'e>) -> Result<Vec<AlertId>, Error> {
-    Ok(sqlx::query_scalar!(
-        "select id from rmm_alerts where email_due_at is not null order by email_due_at, id"
+/// The alerts an e-mail is still to be sent about, oldest first, and since
+/// when.
+pub async fn email_due<'e>(
+    ex: impl PgExecutor<'e>,
+) -> Result<Vec<(AlertId, OffsetDateTime)>, Error> {
+    Ok(sqlx::query!(
+        r#"select id, email_due_at as "since!" from rmm_alerts
+           where email_due_at is not null order by email_due_at, id"#
     )
     .fetch_all(ex)
     .await?
     .into_iter()
-    .map(AlertId::from_uuid)
+    .map(|r| (AlertId::from_uuid(r.id), r.since))
     .collect())
 }
 
@@ -721,7 +725,13 @@ mod tests {
         ];
         let e = apply(conn, device, 5, &both, &mail).await.unwrap();
         assert_eq!(e.len(), 1);
-        assert!(!email_due(&mut *conn).await.unwrap().contains(&e[0]));
+        assert!(
+            email_due(&mut *conn)
+                .await
+                .unwrap()
+                .iter()
+                .all(|(id, _)| *id != e[0])
+        );
         let q = ListQuery {
             search: "97% a",
             severity: Some(Severity::Warning),
@@ -797,7 +807,7 @@ mod tests {
         assert_eq!(gone, [Away { device, check }]);
         let ids = open_away(conn, &gone, &[Severity::Critical]).await.unwrap();
         assert_eq!(open_offline(&mut *conn).await.unwrap(), [(ids[0], device)]);
-        assert_eq!(email_due(&mut *conn).await.unwrap(), ids);
+        assert_eq!(email_due(&mut *conn).await.unwrap()[0].0, ids[0]);
         assert!(away(&mut *conn, long_ago).await.unwrap().is_empty());
         // Closed while it is still away, it does not open again.
         close_passed(&mut *conn, &ids).await.unwrap();

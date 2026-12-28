@@ -22,6 +22,7 @@ mod enroll;
 mod events;
 mod inventory;
 mod live;
+mod mail;
 mod metrics;
 mod policies;
 mod status;
@@ -32,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use axum::extract::FromRef;
 pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
+pub use mail::Mailing;
 use tokio::sync::{Notify, broadcast, mpsc};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -57,10 +59,19 @@ pub struct Rmm {
     events: broadcast::Sender<events::Event>,
     /// The setting for how long metrics are kept.
     retention_changed: Arc<Notify>,
+    /// There may be e-mail to send.
+    mail_due: Arc<Notify>,
+    key: Arc<vault::DataKey>,
 }
 
 impl Rmm {
-    pub fn new(pool: db::PgPool, agents: Agents, files: AgentFiles) -> Self {
+    /// `key` is the one the SMTP password is sealed with.
+    pub fn new(
+        pool: db::PgPool,
+        agents: Agents,
+        files: AgentFiles,
+        key: Arc<vault::DataKey>,
+    ) -> Self {
         let (minutes, to_write) = metrics::channel();
         Self {
             pool,
@@ -73,6 +84,8 @@ impl Rmm {
             arriving: inventory::Arriving::default(),
             events: broadcast::Sender::new(EVENTS),
             retention_changed: Arc::new(Notify::new()),
+            mail_due: Arc::new(Notify::new()),
+            key,
         }
     }
 
@@ -89,6 +102,7 @@ impl Rmm {
                 self.clone().write_minutes(to_write),
                 self.clone().keep_streams(),
                 self.clone().watch_offline(),
+                mail::Mailing::new(self.clone()).run(),
             );
         }
     }
@@ -117,6 +131,7 @@ where
         .routes(routes!(alerts::close))
         .routes(routes!(alerts::acknowledge_one))
         .routes(routes!(alerts::close_one))
+        .routes(routes!(mail::settings, mail::update_settings))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
         .routes(routes!(policies::assign_devices))

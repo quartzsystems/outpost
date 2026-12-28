@@ -10,12 +10,13 @@ use utoipa::ToSchema;
 
 use authz::{Action, Resource};
 
-use http::{ApiError, ApiResult, ClientIp, CurrentSession, Problem, extract::Json};
-
-use crate::{
-    AppState,
+use http::{
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    extract::Json,
     mailer::{self, Mail},
 };
+
+use crate::AppState;
 
 /// How the connection to the mail server is protected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

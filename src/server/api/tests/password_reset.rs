@@ -9,78 +9,17 @@
 
 mod common;
 
-use std::time::Duration;
-
 use axum::http::{Method, StatusCode};
-use common::{Session, TestApp};
+use common::{
+    Session, TestApp,
+    bed::SITE_URL,
+    mail::{mail_server, next_mail, set_up},
+};
 use serde_json::json;
 use sqlx::PgPool;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::TcpListener,
-    sync::mpsc,
-};
 
 const PW: &str = "correct horse battery staple";
 const NEW_PW: &str = "a brand new passphrase";
-const SITE: &str = "https://outpost.example.com";
-
-/// Listens for SMTP on a free port and hands over each message's data.
-async fn mail_server() -> (u16, mpsc::UnboundedReceiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        loop {
-            let Ok((socket, _)) = listener.accept().await else {
-                return;
-            };
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let (read, mut write) = socket.into_split();
-                let mut lines = BufReader::new(read).lines();
-                write.write_all(b"220 test ESMTP\r\n").await.unwrap();
-                let mut data: Option<String> = None;
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Some(d) = data.as_mut() {
-                        if line == "." {
-                            tx.send(data.take().unwrap()).unwrap();
-                            write.write_all(b"250 queued\r\n").await.unwrap();
-                        } else {
-                            d.push_str(&line);
-                            d.push('\n');
-                        }
-                        continue;
-                    }
-                    let verb = line.get(..4).unwrap_or("").to_ascii_uppercase();
-                    let reply: &[u8] = match verb.as_str() {
-                        "EHLO" => b"250-test\r\n250 8BITMIME\r\n",
-                        "DATA" => {
-                            data = Some(String::new());
-                            b"354 go ahead\r\n"
-                        }
-                        "QUIT" => {
-                            write.write_all(b"221 bye\r\n").await.unwrap();
-                            return;
-                        }
-                        _ => b"250 ok\r\n",
-                    };
-                    write.write_all(reply).await.unwrap();
-                }
-            });
-        }
-    });
-    (port, rx)
-}
-
-/// The next message, with quoted-printable line breaks joined.
-async fn next_mail(rx: &mut mpsc::UnboundedReceiver<String>) -> String {
-    let raw = tokio::time::timeout(Duration::from_secs(10), rx.recv())
-        .await
-        .expect("no e-mail came")
-        .unwrap();
-    raw.replace("=\n", "").replace("=3D", "=")
-}
 
 /// The token of the reset link in a message.
 fn token_in(mail: &str) -> String {
@@ -89,35 +28,6 @@ fn token_in(mail: &str) -> String {
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect()
-}
-
-async fn set_up(app: &TestApp, admin: &Session, port: u16) {
-    let res = app
-        .send(
-            Method::PUT,
-            "/api/v1/settings/branding",
-            Some(json!({ "radius": "xs", "site_url": SITE })),
-            admin,
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::OK);
-    let res = app
-        .send(
-            Method::PUT,
-            "/api/v1/settings/email",
-            Some(json!({
-                "enabled": true,
-                "host": "127.0.0.1",
-                "port": port,
-                "security": "none",
-                "auth": "none",
-                "from_address": "outpost@example.com",
-                "from_name": "Outpost",
-            })),
-            admin,
-        )
-        .await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.json());
 }
 
 async fn post(app: &TestApp, uri: &str, body: serde_json::Value) -> common::TestResponse {
@@ -173,7 +83,7 @@ async fn a_forgotten_password_is_reset_from_an_emailed_link(pool: PgPool) {
     assert!(message.contains("To: ed@example.com"), "{message}");
     assert!(message.contains("Hello Ed,"));
     assert!(message.contains("within 60 minutes"));
-    assert!(message.contains(&format!("{SITE}/reset-password#")));
+    assert!(message.contains(&format!("{SITE_URL}/reset-password#")));
     let token = token_in(&message);
     assert_eq!(token.len(), 43);
     assert!(mail.try_recv().is_err(), "the unknown address got mail");

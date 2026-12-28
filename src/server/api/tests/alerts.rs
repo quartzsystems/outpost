@@ -15,6 +15,7 @@ use axum::http::{Method, StatusCode};
 use common::{
     Session,
     bed::{Bed, Watch, company},
+    mail::{mail_server, next_mail, set_up},
 };
 use serde_json::{Value, json};
 use signing::Role;
@@ -99,11 +100,18 @@ async fn a_device_opens_and_closes_alerts_once(pool: PgPool) {
     let opened = event(&policy, Kind::Opened, "C:");
     let a = report(&mut c, 1, vec![opened.clone()]).await;
     assert_eq!((a.queue(), a.queue_id, a.sequence), (Queue::Alerts, 3, 1));
-    let live = watch.next_of("alert").await;
-    assert_eq!(live["alert"]["message"], "C: has 3.1 GB free of 237 GB");
-    let shown = watch.next_of("updated").await;
-    assert_eq!(shown["device"]["alerts"]["open"], 1);
-    assert_eq!(shown["device"]["alerts"]["worst"], "critical");
+    // The alert and its device, in either order.
+    let (mut live, mut shown) = (Value::Null, Value::Null);
+    while live.is_null() || shown.is_null() {
+        let event = watch.next().await.unwrap();
+        match event["type"].as_str().unwrap() {
+            "alert" => live = event["alert"].clone(),
+            "updated" => shown = event["device"].clone(),
+            _ => {}
+        }
+    }
+    assert_eq!(live["message"], "C: has 3.1 GB free of 237 GB");
+    assert_eq!(shown["alerts"], json!({ "open": 1, "worst": "critical" }));
 
     // Sent again after a lost acknowledgement, with another volume.
     let other = event(&policy, Kind::Opened, "D:");
@@ -332,4 +340,139 @@ async fn what_opened_and_closed_while_away_is_kept(pool: PgPool) {
     let alerts = bed.alerts("status=closed").await;
     let at = |field: &str| alerts[0][field].as_str().unwrap().to_owned();
     assert!(at("opened_at") < at("closed_at"));
+}
+
+async fn alert_settings(bed: &Bed, recipients: &[&str]) -> Value {
+    let body = json!({
+        "recipients": recipients, "severities": ["critical"], "history_days": 30,
+    });
+    bed.ok(Method::PUT, "/alert-settings", Some(body)).await
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn critical_alerts_are_mailed_and_too_many_become_one(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let policy = c.policy.clone();
+    let mut mailing = rmm::Mailing::new(bed.app.state.rmm.clone());
+    let (port, mut inbox) = mail_server().await;
+
+    // Nobody is to hear of it, and nobody hears of it later.
+    report(&mut c, 1, vec![event(&policy, Kind::Opened, "A:")]).await;
+    set_up(&bed.app, &bed.admin, port).await;
+    alert_settings(&bed, &["Ops@Example.com", "boss@example.com"]).await;
+    mailing.round().await.unwrap();
+
+    let mut warning = event(&policy, Kind::Opened, "W:");
+    warning.severity = wire::Severity::Warning.into();
+    let critical = event(&policy, Kind::Opened, "C:");
+    report(&mut c, 2, vec![warning, critical]).await;
+    mailing.round().await.unwrap();
+    let first = next_mail(&mut inbox).await;
+    assert!(first.contains("To: ops@example.com"), "{first}");
+    assert!(first.contains("Subject: Critical: "), "{first}");
+    assert!(first.contains("C: has 3.1 GB free of 237 GB"), "{first}");
+    let link = format!("{}/devices/", common::bed::SITE_URL);
+    assert!(first.contains(&link), "{first}");
+    let second = next_mail(&mut inbox).await;
+    assert!(second.contains("To: boss@example.com"), "{second}");
+    mailing.round().await.unwrap();
+    assert!(inbox.try_recv().is_err(), "sent once");
+
+    // 24 more: 19 of them fit, and the rest come as one once there is room.
+    alert_settings(&bed, &["ops@example.com"]).await;
+    let many = (0..24).map(|n| event(&policy, Kind::Opened, &format!("/mnt/{n}")));
+    report(&mut c, 4, many.collect()).await;
+    mailing.round().await.unwrap();
+    for _ in 0..19 {
+        next_mail(&mut inbox).await;
+    }
+    mailing.round().await.unwrap();
+    assert!(inbox.try_recv().is_err(), "no more than 20");
+    sqlx::query("update rmm_alert_emails set sent_at = sent_at - interval '11 minutes'")
+        .execute(&bed.app.pool)
+        .await
+        .unwrap();
+    mailing.round().await.unwrap();
+    let summary = next_mail(&mut inbox).await;
+    assert!(summary.contains("5 more alerts opened"), "{summary}");
+    let link = format!("{}/alerts", common::bed::SITE_URL);
+    assert!(summary.contains(&link), "{summary}");
+    mailing.round().await.unwrap();
+    assert!(inbox.try_recv().is_err(), "once");
+    // One that closes sends nothing.
+    report(&mut c, 30, vec![event(&policy, Kind::Closed, "C:")]).await;
+    mailing.round().await.unwrap();
+    assert!(inbox.try_recv().is_err());
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn mail_that_fails_is_tried_again_and_a_quiet_policy_sends_none(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let policy = c.policy.clone();
+    alert_settings(&bed, &["ops@example.com"]).await;
+    // Nothing listens there.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    set_up(&bed.app, &bed.admin, port).await;
+    report(&mut c, 1, vec![event(&policy, Kind::Opened, "C:")]).await;
+    let mut mailing = rmm::Mailing::new(bed.app.state.rmm.clone());
+    mailing.round().await.unwrap();
+    assert_eq!(bed.alerts("").await.len(), 1);
+
+    let (port, mut inbox) = mail_server().await;
+    set_up(&bed.app, &bed.admin, port).await;
+    // The mail server is left alone for a while.
+    mailing.round().await.unwrap();
+    assert!(inbox.try_recv().is_err());
+    let mut later = rmm::Mailing::new(bed.app.state.rmm.clone());
+    later.round().await.unwrap();
+    assert!(next_mail(&mut inbox).await.contains("C: has"));
+
+    let uri = format!("/policies/{}", policy.id);
+    let mut quiet = bed.ok(Method::GET, &uri, None).await;
+    quiet["monitoring"]["email"] = json!(false);
+    let quiet = json!({
+        "name": quiet["name"], "description": quiet["description"],
+        "monitoring": quiet["monitoring"], "remote_access": true, "patching": false,
+    });
+    bed.ok(Method::PUT, &uri, Some(quiet)).await;
+    report(&mut c, 2, vec![event(&policy, Kind::Opened, "D:")]).await;
+    later.round().await.unwrap();
+    assert!(inbox.try_recv().is_err());
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn alert_settings_are_checked_and_audited(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let shown = bed.ok(Method::GET, "/alert-settings", None).await;
+    let default = json!({ "recipients": [], "severities": ["critical"], "history_days": 30 });
+    assert_eq!(shown, default);
+    let saved = alert_settings(&bed, &["Ops@Example.com ", "ops@example.com"]).await;
+    assert_eq!(saved["recipients"], json!(["ops@example.com"]));
+    alert_settings(&bed, &["ops@example.com"]).await;
+    let actions = bed.actions().await;
+    let saves = actions.iter().filter(|a| *a == "settings.update").count();
+    // The site URL of the test bed is the other.
+    assert_eq!(saves, 2, "{actions:?}");
+
+    let uri = "/api/v1/rmm/alert-settings";
+    for (recipients, days) in [(json!(["nobody"]), 30), (json!([]), 0)] {
+        let body = json!({ "recipients": recipients, "severities": [], "history_days": days });
+        let res = bed.app.send(Method::PUT, uri, Some(body), &bed.admin).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let manager = bed
+        .limited("m@example.com", model::Role::Manager, &[&bed.company.id])
+        .await;
+    assert_eq!(bed.app.get_as(uri, &manager).await.0, 403);
+    let res = bed
+        .app
+        .send(Method::PUT, uri, Some(default), &manager)
+        .await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
 }

@@ -26,6 +26,9 @@ pub enum SendError {
     Password,
     #[error("{0} is not an e-mail address.")]
     Address(String),
+    /// For good: trying again would not help.
+    #[error("The mail server refused: {0}")]
+    Refused(String),
     #[error("The mail server refused or could not be reached: {0}")]
     Smtp(String),
 }
@@ -66,7 +69,13 @@ pub async fn send(
         .body(mail.body)
         .map_err(|e| SendError::Smtp(e.to_string()))?;
 
-    let smtp = |e: lettre::transport::smtp::Error| SendError::Smtp(e.to_string());
+    let smtp = |e: lettre::transport::smtp::Error| {
+        if e.is_permanent() {
+            SendError::Refused(e.to_string())
+        } else {
+            SendError::Smtp(e.to_string())
+        }
+    };
     let builder = match settings.security {
         SmtpSecurity::Tls => {
             AsyncSmtpTransport::<Tokio1Executor>::relay(&settings.host).map_err(smtp)?

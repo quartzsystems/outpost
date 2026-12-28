@@ -10,7 +10,6 @@
 //! [`session::require_session`].
 
 mod hashing;
-mod mailer;
 mod routes;
 pub mod session;
 mod views;
@@ -66,8 +65,9 @@ impl AppState {
             update_spread,
         };
         let agents = Agents::new(pool.clone(), offer);
+        let auth_key = Arc::new(auth_key);
         Self {
-            rmm: rmm::Rmm::new(pool.clone(), agents.clone(), files),
+            rmm: rmm::Rmm::new(pool.clone(), agents.clone(), files, auth_key.clone()),
             remote: remote::Remote::new(pool.clone(), agents.clone()),
             agents,
             pool,
@@ -75,7 +75,7 @@ impl AppState {
             reset_limiter: Arc::new(rate_limit::LoginLimiter::new(rate_limit::Limits::RESETS)),
             hashing: hashing::semaphore(),
             trusted_proxies: Arc::new(client_ip::TrustedProxies::default()),
-            auth_key: Arc::new(auth_key),
+            auth_key,
         }
     }
 
