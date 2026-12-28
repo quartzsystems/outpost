@@ -140,14 +140,15 @@ async fn note_progress(
 }
 
 /// Stores what is new in these batches, in one statement. Rows older than
-/// `days` days, or dated after tomorrow, are taken but not kept: no partition
-/// is for them. Call it in a transaction, from one task only.
+/// `days` days or [`DELIVERED_LATE`], or of the future, are taken but not
+/// kept: there may be no partition for them. Call it in a transaction, from one task only.
 pub async fn store(conn: &mut PgConnection, batches: &[Batch], days: u16) -> Result<u64, Error> {
     let mut ids: Vec<Uuid> = batches.iter().map(|b| b.device.as_uuid()).collect();
     ids.sort_unstable();
     ids.dedup();
     let mut have = progress(conn, MINUTES, &ids).await?;
-    let kept = kept(days);
+    let now = OffsetDateTime::now_utc();
+    let oldest = now.date() - Duration::days(DELIVERED_LATE.min(days.into()));
     let (mut devices, mut at, mut metrics) = (Vec::new(), Vec::new(), Vec::new());
     let (mut labels, mut averages, mut maxima) = (Vec::new(), Vec::new(), Vec::new());
     for b in batches {
@@ -156,7 +157,8 @@ pub async fn store(conn: &mut PgConnection, batches: &[Batch], days: u16) -> Res
                 continue;
             }
             for r in rows {
-                if !kept.contains(&r.at.to_offset(time::UtcOffset::UTC).date()) {
+                let day = r.at.to_offset(time::UtcOffset::UTC).date();
+                if day < oldest || r.at > now + Duration::HOUR {
                     continue;
                 }
                 devices.push(b.device.as_uuid());

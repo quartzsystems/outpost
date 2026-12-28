@@ -19,15 +19,17 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod metrics;
 mod policies;
 mod status;
 mod tokens;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::FromRef;
 pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
+use tokio::sync::{Notify, mpsc};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// Unknown tokens, in enrollments and requests for the installer, from one address in 15 minutes.
@@ -41,15 +43,37 @@ pub struct Rmm {
     files: AgentFiles,
     /// Guesses at enrollment tokens.
     token_failures: Arc<FailureLimiter>,
+    minutes: metrics::Minutes,
+    /// What [`Rmm::run`] takes.
+    to_write: Arc<Mutex<Option<mpsc::Receiver<db::metrics::Batch>>>>,
+    /// The setting for how long metrics are kept.
+    retention_changed: Arc<Notify>,
 }
 
 impl Rmm {
     pub fn new(pool: db::PgPool, agents: Agents, files: AgentFiles) -> Self {
+        let (minutes, to_write) = metrics::channel();
         Self {
             pool,
             agents,
             files,
             token_failures: Arc::new(FailureLimiter::new(TOKEN_FAILURES)),
+            minutes,
+            to_write: Arc::new(Mutex::new(Some(to_write))),
+            retention_changed: Arc::new(Notify::new()),
+        }
+    }
+
+    /// The component's own work, beside answering requests. It never ends;
+    /// a second call has nothing to do.
+    pub async fn run(self) {
+        let to_write = self
+            .to_write
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(to_write) = to_write {
+            self.write_minutes(to_write).await;
         }
     }
 }
@@ -65,6 +89,7 @@ where
         .routes(routes!(devices::list))
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
+        .routes(routes!(metrics::history))
         .routes(routes!(policies::assign_devices))
         .routes(routes!(policies::assign_device))
         .routes(routes!(policies::assign_site))

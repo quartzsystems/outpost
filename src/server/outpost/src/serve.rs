@@ -58,6 +58,7 @@ pub async fn run(config: Config) -> Result<()> {
     let state = api::AppState::with_agents(pool.clone(), auth_key, files, update_spread)
         .with_trusted_proxies(config.trusted_proxies.clone());
     let agents = state.agents.clone();
+    tokio::spawn(state.rmm.clone().run());
     let app = router(state);
 
     let listener = tokio::net::TcpListener::bind(config.listen)

@@ -82,6 +82,18 @@ pub fn last_restart() -> Option<i64> {
     i64::try_from(started.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()
 }
 
+/// Bytes received and sent by each physical adapter since it was started.
+pub fn traffic() -> Vec<(String, u64, u64)> {
+    service::os::adapters()
+        .into_iter()
+        .map(|a| (a.name, a.received, a.sent))
+        .collect()
+}
+
+pub fn is_local(volume: &sysinfo::Disk) -> bool {
+    !volume.is_read_only()
+}
+
 pub fn machine_id() -> Option<String> {
     text(r"SOFTWARE\Microsoft\Cryptography", "MachineGuid")
 }

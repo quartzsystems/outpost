@@ -1,0 +1,185 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What devices measure and notice, from their connection to the API.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use common::bed::Bed;
+use serde_json::Value;
+use signing::Role;
+use sim::Connection;
+use sqlx::PgPool;
+use wire::{Acknowledge, Minute, Queue, Record, Records, record, server_message::Body};
+
+const SOON: Duration = Duration::from_secs(5);
+
+fn now() -> i64 {
+    sim::now_ms() / 1000
+}
+
+fn minute(at: i64, cpu: f64) -> Minute {
+    Minute {
+        at,
+        cpu_percent: cpu,
+        cpu_percent_max: cpu + 1.0,
+        memory_used: 4e9,
+        memory_used_max: 5e9,
+        memory_total: 16 << 30,
+        volumes: vec![wire::VolumeUse {
+            name: "C:".into(),
+            used: 60,
+            total: 100,
+        }],
+        ..Minute::default()
+    }
+}
+
+/// These minutes as records numbered from `first`.
+fn minutes(queue_id: u64, first: u64, minutes: Vec<Minute>) -> Records {
+    Records {
+        queue: Queue::Minutes.into(),
+        queue_id,
+        records: (first..)
+            .zip(minutes)
+            .map(|(sequence, m)| Record {
+                sequence,
+                body: Some(record::Body::Minute(m)),
+            })
+            .collect(),
+    }
+}
+
+async fn acknowledged(c: &mut Connection) -> Acknowledge {
+    loop {
+        if let Body::Acknowledge(a) = c.next_within(SOON).await.unwrap() {
+            return a;
+        }
+    }
+}
+
+impl Bed {
+    /// With the server's own jobs running.
+    async fn running(pool: PgPool) -> Self {
+        let bed = Self::new(pool).await;
+        tokio::spawn(bed.app.state.rmm.clone().run());
+        bed
+    }
+
+    async fn history(&self, device: &str, metric: &str, range: &str) -> Value {
+        let uri = format!("/devices/{device}/metrics?metric={metric}&range={range}");
+        self.ok(Method::GET, &uri, None).await
+    }
+}
+
+fn points(history: &Value, series: usize) -> Vec<(i64, f64)> {
+    history["series"][series]["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["at"].as_i64().unwrap(), p["value"].as_f64().unwrap()))
+        .collect()
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn minutes_are_stored_once_and_shown(pool: PgPool) {
+    let bed = Bed::running(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let start = now().div_euclid(60) * 60 - 600;
+    let batch = |from: i64, to: i64| {
+        minutes(
+            7,
+            u64::try_from(from).unwrap(),
+            (from..=to)
+                .map(|n| minute(start + n * 60, n as f64))
+                .collect(),
+        )
+    };
+    c.send(batch(1, 3)).await.unwrap();
+    let a = acknowledged(&mut c).await;
+    assert_eq!((a.queue(), a.queue_id, a.sequence), (Queue::Minutes, 7, 3));
+    // Its acknowledgement was lost: the same again, and one more.
+    c.send(batch(1, 4)).await.unwrap();
+    assert_eq!(acknowledged(&mut c).await.sequence, 4);
+
+    let cpu = bed.history(&device.id, "cpu", "1h").await;
+    assert_eq!(cpu["step"], 60);
+    assert_eq!(cpu["series"][0]["kind"], "average");
+    assert_eq!(cpu["series"][1]["kind"], "maximum");
+    let expected: Vec<_> = (1..=4).map(|n| (start + n * 60, n as f64)).collect();
+    assert_eq!(points(&cpu, 0), expected);
+    assert_eq!(points(&cpu, 1)[0].1, 2.0);
+    let disk = bed.history(&device.id, "disk", "24h").await;
+    assert_eq!(disk["series"][0]["label"], "C:");
+    assert_eq!(disk["series"][0]["kind"], "used");
+    assert_eq!(points(&disk, 1)[0].1, 100.0);
+
+    let week = bed.history(&device.id, "cpu", "7d").await;
+    assert_eq!(week["step"], 3600);
+    let hours = points(&week, 0);
+    assert!(hours.len() <= 2 && hours.iter().all(|(at, _)| at % 3600 == 0));
+
+    let uri = format!(
+        "/api/v1/rmm/devices/{}/metrics?metric=cpu&range=9y",
+        device.id
+    );
+    let (status, _) = bed.app.get_as(&uri, &bed.admin).await;
+    assert!(status.is_client_error());
+    let outsider = bed
+        .limited("reader@example.com", model::Role::ReadOnly, &[])
+        .await;
+    let uri = uri.replace("9y", "1h");
+    let (status, _) = bed.app.get_as(&uri, &outsider).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn nonsense_is_taken_and_not_kept(pool: PgPool) {
+    let bed = Bed::running(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let mut odd = minute(now() - 60, f64::NAN);
+    odd.volumes[0].name = "\0\u{7}".into();
+    let mut records = minutes(
+        9,
+        1,
+        vec![
+            odd,
+            minute(i64::MAX, 1.0),
+            minute(-1, 1.0),
+            minute(now() + 86_400, 1.0),
+            minute(now() - 20 * 86_400, 1.0),
+        ],
+    );
+    records.records.push(Record {
+        sequence: 6,
+        body: None,
+    });
+    c.send(records).await.unwrap();
+    assert_eq!(acknowledged(&mut c).await.sequence, 6);
+    let cpu = bed.history(&device.id, "cpu", "30d").await;
+    assert_eq!(cpu["series"], serde_json::json!([]));
+    let memory = bed.history(&device.id, "memory", "30d").await;
+    assert_eq!(points(&memory, 0).len(), 1);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_wrong_clock_is_corrected(pool: PgPool) {
+    let bed = Bed::running(pool).await;
+    let mut device = bed.device(1).await;
+    device.clock_ms = Some(sim::now_ms() - 5 * 86_400_000);
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let at = now() - 5 * 86_400 - 120;
+    c.send(minutes(1, 1, vec![minute(at, 5.0)])).await.unwrap();
+    acknowledged(&mut c).await;
+    let cpu = bed.history(&device.id, "cpu", "1h").await;
+    let (at, _) = points(&cpu, 0)[0];
+    assert!((now() - 200..=now() - 60).contains(&at));
+}

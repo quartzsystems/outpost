@@ -15,9 +15,8 @@ use wire::{AgentMessage, agent_message::Body};
 /// Messages kept while there is no connection. The oldest go first.
 const LIMIT: usize = 1000;
 
-/// What waits to be sent. In memory: messages worth surviving a restart will
-/// be kept on disk behind the same three steps, [`push`](Self::push),
-/// [`first`](Self::first) and [`sent`](Self::sent).
+/// What waits to be sent. In memory: what is worth surviving a restart goes
+/// into [`Queues`](crate::Queues).
 #[derive(Clone, Default)]
 pub struct Outbox(Arc<Inner>);
 
@@ -38,14 +37,17 @@ impl Outbox {
         self.0.queue.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Adds a message. Facts replace ones not sent yet: only the latest count.
+    /// Adds a message. What describes a state replaces an earlier one that was
+    /// not sent yet: only the latest counts.
     pub fn push(&self, message: impl Into<AgentMessage>) {
         let message = message.into();
         let mut queue = self.queue();
-        if matches!(message.body, Some(Body::Facts(_))) {
-            queue
-                .messages
-                .retain(|(_, m)| !matches!(m.body, Some(Body::Facts(_))));
+        let kind = |m: &AgentMessage| m.body.as_ref().map(std::mem::discriminant);
+        if matches!(
+            message.body,
+            Some(Body::Facts(_) | Body::PolicyApplied(_) | Body::InventoryHash(_))
+        ) {
+            queue.messages.retain(|(_, m)| kind(m) != kind(&message));
         }
         if queue.messages.len() >= LIMIT {
             queue.messages.pop_front();
@@ -55,6 +57,25 @@ impl Outbox {
         queue.messages.push_back((serial, message));
         drop(queue);
         self.0.added.notify_one();
+    }
+
+    /// How many messages wait.
+    pub fn len(&self) -> usize {
+        self.queue().messages.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Drops what is of use only while the connection lasts.
+    pub(crate) fn disconnected(&self) {
+        self.queue().messages.retain(|(_, m)| {
+            !matches!(
+                m.body,
+                Some(Body::LiveSamples(_) | Body::InventoryPart(_) | Body::InventoryHash(_))
+            )
+        });
     }
 
     /// The oldest message, once there is one. It stays until [`sent`](Self::sent).
@@ -101,6 +122,15 @@ mod tests {
         outbox.push(facts("c"));
         outbox.sent(serial);
         assert_eq!(outbox.first().await.1, facts("c").into());
+    }
+
+    #[tokio::test]
+    async fn live_samples_end_with_the_connection() {
+        let outbox = Outbox::default();
+        outbox.push(wire::LiveSamples::default());
+        outbox.push(facts("a"));
+        outbox.disconnected();
+        assert_eq!(outbox.first().await.1, facts("a").into());
     }
 
     #[tokio::test]

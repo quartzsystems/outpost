@@ -7,11 +7,11 @@
 
 use std::{
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
-use link::{Event, Identity, Link, Outbox, share_of};
+use link::{Event, Identity, Link, Outbox, Queues, share_of};
 use service::Places;
 use signing::manifest::{System, Version};
 use tokio::{
@@ -19,10 +19,13 @@ use tokio::{
     time::{MissedTickBehavior, interval, sleep},
 };
 use update::{Kind, Memory, Updater, staged};
-use wire::{Facts, UpdateProblem, Welcome, update_problem};
+use wire::{
+    Facts, Message, Policy, PolicyApplied, UpdateProblem, Welcome, server_message::Body,
+    update_problem,
+};
 
 use crate::{
-    Agent,
+    Agent, Monitoring, News,
     supervisor::{CONNECTED, UPDATE},
 };
 
@@ -51,6 +54,7 @@ pub fn run(agent: Agent, places: &Places) -> io::Result<()> {
         memory: memory(places, agent.service.program),
         outbox: Outbox::default(),
         reported: None,
+        policy: watch::Sender::new(load_policy(&policy_file(places, agent.service.program))),
         updating: false,
         agent,
         places,
@@ -72,7 +76,22 @@ struct Worker<'a> {
     outbox: Outbox,
     /// The facts the server has, or will have once it is reached.
     reported: Option<Facts>,
+    policy: watch::Sender<Option<Policy>>,
     updating: bool,
+}
+
+/// Each agent keeps its own: they are told separately.
+fn policy_file(places: &Places, program: &str) -> PathBuf {
+    places.state.join(format!("{program}.policy"))
+}
+
+/// The policy as it was last applied, to go on with while the server cannot
+/// be reached.
+fn load_policy(file: &Path) -> Option<Policy> {
+    let bytes = std::fs::read(file).ok()?;
+    Policy::decode(&*bytes)
+        .inspect_err(|e| tracing::warn!(error = %e, "cannot read the stored policy"))
+        .ok()
 }
 
 /// Tells the supervisor something.
@@ -96,15 +115,27 @@ fn end_of_input() -> oneshot::Receiver<()> {
 impl Worker<'_> {
     async fn work(mut self) {
         let (events, mut news) = mpsc::unbounded_channel();
+        let queues = self.agent.monitor.map(|_| Queues::open(&self.places.state));
         let link = Link {
             role: self.agent.role,
             version: self.updater.version.to_string(),
             identity_file: self.places.identity(),
             outbox: self.outbox.clone(),
+            queues: queues.clone(),
             events,
         };
         let (stop, stopped) = watch::channel(false);
         let connection = tokio::spawn(link.run(stopped));
+        let (tell, news_for_monitor) = mpsc::unbounded_channel();
+        let monitor = self.agent.monitor.zip(queues).map(|(monitor, queues)| {
+            tokio::spawn(monitor(Monitoring {
+                outbox: self.outbox.clone(),
+                queues,
+                state: self.places.state.clone(),
+                policy: self.policy.subscribe(),
+                news: news_for_monitor,
+            }))
+        });
         let (update, mut updated) = mpsc::unbounded_channel();
         let mut look = interval(LOOK_EVERY);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -114,8 +145,21 @@ impl Worker<'_> {
             tokio::select! {
                 _ = &mut end => break,
                 event = news.recv() => match event {
-                    Some(Event::Connected(welcome)) => self.connected(&welcome, &update).await,
-                    Some(Event::Disconnected) => {}
+                    Some(Event::Connected(welcome)) => {
+                        self.connected(&welcome, &update).await;
+                        let _ = tell.send(News::Connected);
+                    }
+                    Some(Event::Disconnected) => {
+                        let _ = tell.send(News::Disconnected);
+                    }
+                    Some(Event::Message(Body::Policy(policy))) => self.apply(policy),
+                    Some(Event::Message(Body::Stream(s))) => {
+                        let _ = tell.send(News::Stream(s.interval_seconds));
+                    }
+                    Some(Event::Message(Body::InventoryWanted(_))) => {
+                        let _ = tell.send(News::InventoryWanted);
+                    }
+                    Some(Event::Message(_)) => {}
                     None => break,
                 },
                 _ = look.tick() => self.report(false).await,
@@ -128,8 +172,28 @@ impl Worker<'_> {
                 }
             }
         }
+        if let Some(monitor) = monitor {
+            monitor.abort();
+        }
         stop.send_replace(true);
         let _ = connection.await;
+    }
+
+    /// Takes on a policy and says so.
+    fn apply(&self, policy: Policy) {
+        let file = policy_file(self.places, self.agent.service.program);
+        if self.policy.borrow().as_ref() != Some(&policy) {
+            // Unwritten it still applies, until the next start.
+            if let Err(e) = link::write_private(&file, &policy.encode_to_vec()) {
+                tracing::warn!(error = %e, "cannot store the policy");
+            }
+            tracing::info!(version = policy.version, "a new policy applies");
+        }
+        self.outbox.push(PolicyApplied {
+            version: policy.version,
+            remote_access: policy.remote_access,
+        });
+        self.policy.send_replace(Some(policy));
     }
 
     /// Sends the facts if they changed, or in any case.

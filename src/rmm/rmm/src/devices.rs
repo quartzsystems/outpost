@@ -384,6 +384,23 @@ async fn resolve(conn: &mut db::PgConnection, id: &str) -> ApiResult<DeviceId> {
         .map_err(missing)
 }
 
+/// A device the actor may see, by id or short id.
+pub(crate) async fn readable(
+    conn: &mut db::PgConnection,
+    current: &CurrentSession,
+    id: &str,
+) -> ApiResult<Device> {
+    let id = resolve(conn, id).await?;
+    let device = db::devices::get(&mut *conn, id).await.map_err(missing)?;
+    authorize_in(
+        current,
+        Action::DeviceRead,
+        device.company_id,
+        no_such_device,
+    )?;
+    Ok(device)
+}
+
 fn missing(e: db::Error) -> ApiError {
     match e {
         db::Error::NotFound => no_such_device(),
@@ -411,14 +428,7 @@ pub async fn get(
     Path(id): Path<String>,
 ) -> ApiResult<axum::Json<DeviceView>> {
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
-    let id = resolve(&mut conn, &id).await?;
-    let device = db::devices::get(&mut *conn, id).await.map_err(missing)?;
-    authorize_in(
-        &current,
-        Action::DeviceRead,
-        device.company_id,
-        no_such_device,
-    )?;
+    let device = readable(&mut conn, &current, &id).await?;
     Ok(axum::Json(DeviceView::new(device, &rmm.agents)))
 }
 

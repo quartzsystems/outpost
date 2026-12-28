@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use link::{Event, Identity, Link, Outbox};
+use link::{Event, Identity, Link, Outbox, Queues};
 use signing::{Handshake, Key, Role};
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -127,6 +127,7 @@ fn agent(server_url: &str) -> Agent {
         version: "0.1.0".into(),
         identity_file: file.clone(),
         outbox: outbox.clone(),
+        queues: Some(Queues::open(dir.path())),
         events,
     };
     tokio::spawn(link.run(stopped));

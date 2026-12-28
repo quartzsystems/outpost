@@ -91,9 +91,14 @@ impl Rmm {
                 http::agents::record_update_problem(&self.pool, peer, &p).await
             }
             Body::PolicyApplied(p) => self.agents.policy_applied(peer, &p).await,
+            Body::Records(r) => {
+                if r.queue() == wire::Queue::Minutes {
+                    self.take_minutes(peer, r);
+                }
+                Ok(())
+            }
             Body::Hello(_)
             | Body::Heartbeat(_)
-            | Body::Records(_)
             | Body::LiveSamples(_)
             | Body::InventoryHash(_)
             | Body::InventoryPart(_) => Ok(()),

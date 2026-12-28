@@ -20,6 +20,7 @@ members = [
     "src/agent/link",
     "src/agent/update",
     "src/agent/agent",
+    "src/agent/monitor",
     "src/agent/outpost-agent",
     "src/agent/outpost-remote-agent",
     "src/agent/outpost-setup",

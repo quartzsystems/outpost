@@ -1030,6 +1030,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a device measured over the last hour, 24 hours, 7 days or 30 days. */
+        get: operations["getDeviceMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/policy": {
         parameters: {
             query?: never;
@@ -2231,6 +2248,41 @@ export interface components {
             password: string;
         };
         /**
+         * @description A stretch of a device's history. Where nothing was measured there are no
+         *     points.
+         */
+        MetricHistory: {
+            /**
+             * Format: int64
+             * @description In seconds since 1970, as is `to`.
+             */
+            from: number;
+            series: components["schemas"]["MetricSeries"][];
+            /**
+             * Format: int32
+             * @description Seconds from one point to the next: a minute, or an hour for ranges
+             *     beyond 24 hours.
+             */
+            step: number;
+            /** Format: int64 */
+            to: number;
+        };
+        MetricPoint: {
+            /**
+             * Format: int64
+             * @description When the minute or hour began, in seconds since 1970.
+             */
+            at: number;
+            /** Format: double */
+            value: number;
+        };
+        MetricSeries: {
+            kind: components["schemas"]["SeriesKind"];
+            /** @description The volume, for disks; otherwise empty. */
+            label: string;
+            points: components["schemas"]["MetricPoint"][];
+        };
+        /**
          * @description The password was right; the second factor comes next, at
          *     `POST /auth/mfa/verify` with the `__Secure-outpost_mfa` cookie this response set.
          */
@@ -2469,6 +2521,11 @@ export interface components {
              */
             require_mfa: boolean;
         };
+        /**
+         * @description What a series shows of its metric.
+         * @enum {string}
+         */
+        SeriesKind: "average" | "maximum" | "used" | "total" | "sent" | "received";
         /**
          * @description The signed-in user and the CSRF token to send as `X-CSRF-Token` on every
          *     mutating request.
@@ -5549,6 +5606,41 @@ export interface operations {
             };
             /** @description Already archived */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceMetrics: {
+        parameters: {
+            query: {
+                metric: "cpu" | "memory" | "swap" | "network" | "disk";
+                range: "1h" | "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricHistory"];
+                };
+            };
+            /** @description No such device */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

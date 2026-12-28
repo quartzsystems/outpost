@@ -7,7 +7,8 @@
 //!
 //! [`Link::run`] never gives up: it connects, keeps the connection alive, and
 //! connects again. What an agent wants to say goes into its [`Outbox`] and
-//! waits there while there is no connection. [`http`] makes the few plain
+//! waits there while there is no connection; what must survive a restart goes
+//! into its [`Queues`]. [`http`] makes the few plain
 //! requests agents and the installer need, over the same [`net`]work path.
 
 mod backoff;
@@ -15,11 +16,13 @@ pub mod http;
 mod identity;
 pub mod net;
 mod outbox;
+mod queue;
 mod session;
 
 pub use backoff::share_of;
 pub use identity::{Identity, write_private};
 pub use outbox::Outbox;
+pub use queue::Queues;
 pub use session::{Event, Link, probe};
 
 #[derive(Debug, thiserror::Error)]

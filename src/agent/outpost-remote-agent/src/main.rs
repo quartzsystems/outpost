@@ -12,6 +12,7 @@ fn main() -> ExitCode {
         service: service::REMOTE_AGENT,
         role: signing::Role::Remote,
         facts: None,
+        monitor: None,
     }
     .main()
 }

@@ -15,10 +15,13 @@ mod log;
 mod supervisor;
 mod worker;
 
-use std::process::ExitCode;
+use std::{path::PathBuf, pin::Pin, process::ExitCode};
 
+use link::{Outbox, Queues};
 use service::{Places, Service};
 use signing::Role;
+use tokio::sync::{mpsc, watch};
+use wire::Policy;
 
 /// What makes an agent this one and not the other.
 #[derive(Clone, Copy)]
@@ -28,6 +31,33 @@ pub struct Agent {
     /// Looks up what it reports about the device, if it does: when it
     /// connects, and once a minute after that.
     pub facts: Option<fn() -> wire::Facts>,
+    /// Watches over the device, if it does, for as long as the worker runs.
+    pub monitor: Option<fn(Monitoring) -> Monitor>,
+}
+
+pub type Monitor = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// What monitoring works with.
+pub struct Monitoring {
+    /// For what counts only now.
+    pub outbox: Outbox,
+    /// For what must reach the server in any case.
+    pub queues: Queues,
+    /// The directory for what it wants to remember.
+    pub state: PathBuf,
+    /// The policy that applies, `None` until there was one.
+    pub policy: watch::Receiver<Option<Policy>>,
+    pub news: mpsc::UnboundedReceiver<News>,
+}
+
+/// What happens to the connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    Connected,
+    Disconnected,
+    /// The server wants live samples this many seconds apart; 0: no longer.
+    Stream(u32),
+    InventoryWanted,
 }
 
 /// Exits with this to be started again, as the new version.

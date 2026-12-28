@@ -28,7 +28,9 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
-ProtectHome=yes
+# Not yes: that would hide how full a volume at /home is. Without
+# capabilities the agent still cannot look into people's own directories.
+ProtectHome=read-only
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

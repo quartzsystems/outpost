@@ -124,6 +124,65 @@ pub fn last_restart() -> Option<i64> {
     line.trim().parse().ok()
 }
 
+/// Bytes received and sent by each physical adapter since it was started.
+pub fn traffic() -> Vec<(String, u64, u64)> {
+    let Ok(dir) = fs::read_dir("/sys/class/net") else {
+        return Vec::new();
+    };
+    let names: Vec<String> = dir
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n != "lo")
+        .collect();
+    let at = |name: &str, what: &str| Path::new("/sys/class/net").join(name).join(what);
+    let physical: Vec<&String> = names.iter().filter(|n| is_physical(n)).collect();
+    // A container has only virtual ones.
+    let counted = if physical.is_empty() {
+        names.iter().collect()
+    } else {
+        physical
+    };
+    counted
+        .into_iter()
+        .filter_map(|name| {
+            let bytes = |what: &str| -> Option<u64> {
+                fs::read_to_string(at(name, "statistics").join(what))
+                    .ok()?
+                    .trim()
+                    .parse()
+                    .ok()
+            };
+            Some((name.clone(), bytes("rx_bytes")?, bytes("tx_bytes")?))
+        })
+        .collect()
+}
+
+/// Whether there is hardware behind an adapter, and no other adapter that
+/// counts its traffic already, as in some clouds' virtual machines.
+pub fn is_physical(name: &str) -> bool {
+    let hardware = |name: &std::ffi::OsStr| {
+        Path::new("/sys/class/net")
+            .join(name)
+            .join("device")
+            .exists()
+    };
+    let master = fs::read_link(Path::new("/sys/class/net").join(name).join("master"));
+    hardware(name.as_ref()) && !master.is_ok_and(|m| m.file_name().is_some_and(hardware))
+}
+
+/// File systems on local disks. Not: those that are always full, such as a
+/// snap's, those in memory, and those of other machines.
+pub fn is_local(volume: &sysinfo::Disk) -> bool {
+    const LOCAL: [&str; 17] = [
+        "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs",
+        "nilfs2", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "ufs",
+    ];
+    let kind = volume.file_system().to_string_lossy();
+    let mount = volume.mount_point();
+    // A container's root is laid over the host's disk.
+    (LOCAL.contains(&&*kind) || (kind == "overlay" && mount == Path::new("/"))) && mount.is_dir()
+}
+
 pub fn machine_id() -> Option<String> {
     line("/etc/machine-id")
         .or_else(|| line("/var/lib/dbus/machine-id"))

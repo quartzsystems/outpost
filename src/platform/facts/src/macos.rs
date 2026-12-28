@@ -58,6 +58,35 @@ pub fn last_restart() -> Option<i64> {
     rest.split(',').next()?.trim().parse().ok()
 }
 
+/// Bytes received and sent by each physical adapter since it was started.
+pub fn traffic() -> Vec<(String, u64, u64)> {
+    let Ok(networks) = sysinfo::Networks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
+    networks
+        .iter()
+        .map(|(name, n)| (name.to_string_lossy().into_owned(), n))
+        .filter(|(name, _)| is_physical(name))
+        .map(|(name, n)| (name, n.total_received(), n.total_transmitted()))
+        .collect()
+}
+
+/// Ethernet and Wi-Fi are `en0`, `en1` and so on.
+pub fn is_physical(name: &str) -> bool {
+    name.strip_prefix("en")
+        .is_some_and(|n| n.parse::<u32>().is_ok())
+}
+
+/// The start volume is read-only, with the rest of its container behind it;
+/// other read-only ones are disk images.
+pub fn is_local(volume: &sysinfo::Disk) -> bool {
+    let mount = volume.mount_point();
+    mount == std::path::Path::new("/")
+        || !(volume.is_read_only()
+            || mount.starts_with("/System/Volumes")
+            || mount.starts_with("/private"))
+}
+
 /// The line `"IOPlatformUUID" = "…"`.
 pub fn machine_id() -> Option<String> {
     let out = std::process::Command::new("/usr/sbin/ioreg")

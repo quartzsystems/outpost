@@ -26,9 +26,10 @@ use wire::{
 };
 
 use crate::{
-    Error, Identity, Outbox,
+    Error, Identity, Outbox, Queues,
     backoff::Backoff,
     net::{Address, Stream, connect},
+    queue::Sending,
 };
 
 /// How long to leave a new address alone that did not work.
@@ -39,6 +40,8 @@ const MOVE_AGAIN: Duration = Duration::from_secs(10 * 60);
 pub enum Event {
     /// The handshake succeeded, with what the server had to say.
     Connected(Welcome),
+    /// Something for the agent itself: a policy, or a wish.
+    Message(Body),
     Disconnected,
 }
 
@@ -50,6 +53,8 @@ pub struct Link {
     /// Read before every attempt.
     pub identity_file: PathBuf,
     pub outbox: Outbox,
+    /// Emptied while connected, behind the outbox.
+    pub queues: Option<Queues>,
     pub events: mpsc::UnboundedSender<Event>,
 }
 
@@ -83,6 +88,7 @@ impl Link {
                 Ok(session) => {
                     let connected = Instant::now();
                     let error = self.stay(session).await;
+                    self.outbox.disconnected();
                     let _ = self.events.send(Event::Disconnected);
                     (error, connected.elapsed())
                 }
@@ -177,6 +183,7 @@ impl Link {
         let socket = &mut session.socket;
         let mut heard = Instant::now();
         let mut said = Instant::now();
+        let mut sending = Sending::new(self.queues.clone());
         // The server's address, tried beside this connection if it is new.
         let mut offered = session.welcome.server_url;
         let mut moving = Some(Box::pin(self.try_move(offered.clone(), Instant::now())));
@@ -191,6 +198,12 @@ impl Link {
                                 self.try_move(offered.clone(), Instant::now()),
                             ));
                         }
+                        Ok(Body::Acknowledge(a)) => sending.acknowledged(&a),
+                        Ok(
+                            body @ (Body::Policy(_) | Body::Stream(_) | Body::InventoryWanted(_)),
+                        ) => {
+                            let _ = self.events.send(Event::Message(body));
+                        }
                         Ok(_) => {}
                         Err(e) => break e,
                     }
@@ -200,6 +213,12 @@ impl Link {
                         break e;
                     }
                     self.outbox.sent(serial);
+                    said = Instant::now();
+                }
+                records = sending.next() => {
+                    if let Err(e) = send(socket, records.into()).await {
+                        break e;
+                    }
                     said = Instant::now();
                 }
                 () = sleep_until(said + HEARTBEAT_EVERY) => {
@@ -277,6 +296,7 @@ pub async fn probe(identity: &Identity, version: &str) -> Result<(), Error> {
         version: version.to_owned(),
         identity_file: PathBuf::new(),
         outbox: Outbox::default(),
+        queues: None,
         events: mpsc::unbounded_channel().0,
     };
     let mut session = link.open(identity, &identity.server_url).await?;

@@ -21,3 +21,11 @@ pub enum Error {
     #[error("stored data is invalid: {0}")]
     Corrupt(String),
 }
+
+impl Error {
+    /// Whether the database answered and said no: with other data it might
+    /// have worked.
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Self::Sqlx(sqlx::Error::Database(_)))
+    }
+}
