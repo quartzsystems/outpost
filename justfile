@@ -46,7 +46,7 @@ check-layers:
     ci/layers.sh
 
 shellcheck:
-    shellcheck ci/*.sh
+    shellcheck install.sh uninstall.sh ci/*.sh
     shellcheck -s sh src/packaging/scripts/package-hooks.sh src/packaging/scripts/deb/* src/packaging/scripts/rpm/*.sh
 
 # Start the development PostgreSQL.
@@ -103,6 +103,11 @@ package:
 # update test (Linux).
 package-next:
     ci/package.sh --out dist-next --version "$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
+
+# Install, re-run and update test in a container, e.g. `just install-test debian:12`.
+# Needs dist/ and dist-next/ (just package package-next).
+install-test image:
+    ci/install-test.sh {{image}} dist dist-next
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.
