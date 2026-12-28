@@ -11,6 +11,8 @@ members = [
     "src/security/authz",
     "src/security/vault",
     "src/database/db",
+    "src/server/api",
+    "src/server/outpost",
 ]
 
 [workspace.package]

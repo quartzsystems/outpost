@@ -52,6 +52,10 @@ db-up:
 db-down:
     docker compose -f compose.dev.yml down
 
+# Apply migrations to DATABASE_URL.
+migrate:
+    cargo run -q -p outpost -- migrate
+
 # Refresh the .sqlx/ offline query cache from the dev database.
 prepare:
     sqlx migrate run --source src/database/migrations

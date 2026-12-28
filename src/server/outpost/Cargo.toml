@@ -1,0 +1,93 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "outpost"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+description = "Self-hosted RMM platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+api = { path = "../api" }
+authn = { path = "../../security/authn" }
+axum = "0.8.9"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+db = { path = "../../database/db" }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
+model = { path = "../../core/model" }
+release = { path = "../../core/release" }
+rpassword = "7.5.5"
+rust-embed = { version = "8.14.0", features = ["mime-guess"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+toml = "1.2.3"
+tower-http = { version = "0.7.1", features = ["trace", "compression-gzip", "compression-br"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
+vault = { path = "../../security/vault" }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid"] }
+time = "0.3.55"
+tower = { version = "0.5.3", features = ["util"] }
+uuid = "1.29.3"
+
+# Packaging. The package version is not written here: ci/package.sh passes it
+# from ci/version.sh (VERSION) on the command line.
+
+[package.metadata.deb]
+name = "outpost"
+maintainer = "Quartz Systems <https://github.com/quartzsystems/outpost>"
+copyright = "2026 Quartz Systems"
+license-file = ["../../../LICENSE", "0"]
+extended-description = """\
+Self-hosted RMM (remote monitoring and management) platform: one instance, \
+many client organizations. \
+Needs PostgreSQL 15 or newer, local or remote."""
+section = "web"
+priority = "optional"
+depends = ""
+suggests = "postgresql (>= 15)"
+maintainer-scripts = "../../packaging/scripts/deb/"
+conf-files = ["/etc/outpost/config.toml"]
+assets = [
+    ["target/release/outpost", "usr/bin/outpost", "755"],
+    ["../../packaging/systemd/outpost.service", "usr/lib/systemd/system/outpost.service", "644"],
+    ["../../packaging/systemd/sysusers.conf", "usr/lib/sysusers.d/outpost.conf", "644"],
+    ["../../packaging/config/config.example.toml", "usr/share/outpost/config.example.toml", "644"],
+    ["../../packaging/config/config.example.toml", "etc/outpost/config.toml", "640"],
+    ["../../packaging/scripts/package-hooks.sh", "usr/lib/outpost/package-hooks.sh", "755"],
+]
+
+[package.metadata.generate-rpm]
+name = "outpost"
+summary = "Self-hosted RMM platform"
+url = "https://github.com/quartzsystems/outpost"
+release = "1"
+auto-req = "no"
+pre_install_script = "../../packaging/scripts/rpm/pre.sh"
+post_install_script = "../../packaging/scripts/rpm/post.sh"
+pre_uninstall_script = "../../packaging/scripts/rpm/preun.sh"
+post_uninstall_script = "../../packaging/scripts/rpm/postun.sh"
+assets = [
+    { source = "target/release/outpost", dest = "/usr/bin/outpost", mode = "755" },
+    { source = "../../packaging/systemd/outpost.service", dest = "/usr/lib/systemd/system/outpost.service", mode = "644" },
+    { source = "../../packaging/systemd/sysusers.conf", dest = "/usr/lib/sysusers.d/outpost.conf", mode = "644" },
+    { source = "../../packaging/config/config.example.toml", dest = "/usr/share/outpost/config.example.toml", mode = "644" },
+    { source = "../../packaging/config/config.example.toml", dest = "/etc/outpost/config.toml", mode = "640", group = "outpost", config = "noreplace" },
+    { source = "../../packaging/scripts/package-hooks.sh", dest = "/usr/lib/outpost/package-hooks.sh", mode = "755" },
+    { source = "../../../LICENSE", dest = "/usr/share/licenses/outpost/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.suggests]
+postgresql-server = ">= 15"
