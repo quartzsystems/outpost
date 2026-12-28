@@ -11,8 +11,8 @@ mod common;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use common::bed::Bed;
-use serde_json::Value;
+use common::bed::{Bed, Watch};
+use serde_json::{Value, json};
 use signing::Role;
 use sim::Connection;
 use sqlx::PgPool;
@@ -165,7 +165,7 @@ async fn nonsense_is_taken_and_not_kept(pool: PgPool) {
     c.send(records).await.unwrap();
     assert_eq!(acknowledged(&mut c).await.sequence, 6);
     let cpu = bed.history(&device.id, "cpu", "30d").await;
-    assert_eq!(cpu["series"], serde_json::json!([]));
+    assert_eq!(cpu["series"], json!([]));
     let memory = bed.history(&device.id, "memory", "30d").await;
     assert_eq!(points(&memory, 0).len(), 1);
 }
@@ -182,4 +182,80 @@ async fn a_wrong_clock_is_corrected(pool: PgPool) {
     let cpu = bed.history(&device.id, "cpu", "1h").await;
     let (at, _) = points(&cpu, 0)[0];
     assert!((now() - 200..=now() - 60).contains(&at));
+}
+
+fn sample(at_ms: i64, cpu: f64) -> wire::Sample {
+    wire::Sample {
+        at_ms,
+        cpu_percent: cpu,
+        ..wire::Sample::default()
+    }
+}
+
+async fn stream(c: &mut Connection) -> u32 {
+    loop {
+        if let Body::Stream(s) = c.next_within(SOON).await.unwrap() {
+            return s.interval_seconds;
+        }
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn samples_reach_those_who_watch(pool: PgPool) {
+    let bed = Bed::running(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    let other = bed
+        .limited("sam@example.com", model::Role::ReadOnly, &[&bed.company.id])
+        .await;
+    let mut mine = Watch::open(&bed.app, &bed.admin).await;
+    let mut theirs = Watch::open(&bed.app, &other).await;
+
+    let uri = format!("/devices/{}/watch", device.id);
+    bed.ok(Method::POST, &uri, Some(json!({ "replay": true })))
+        .await;
+    assert_eq!(stream(&mut c).await, 5);
+    let at = sim::now_ms();
+    let samples = vec![sample(at - 5000, 1.0), sample(at, f64::INFINITY)];
+    c.send(wire::LiveSamples { samples }).await.unwrap();
+    let event = mine.next_of("samples").await;
+    assert_eq!(event["device_id"], device.id.as_str());
+    assert_eq!(event["samples"][0]["at"], at - 5000);
+    assert_eq!(event["samples"][0]["cpu_percent"], 1.0);
+    assert_eq!(event["samples"][1]["cpu_percent"], 0.0);
+
+    // The other one sees the device, and did not ask: the next thing they
+    // hear is something else.
+    bed.ok(Method::POST, &uri, Some(json!({ "fast": true })))
+        .await;
+    assert_eq!(stream(&mut c).await, 1);
+
+    // The agent comes back while its page is open.
+    c.close().await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    assert_eq!(stream(&mut c).await, 1);
+    assert_eq!(theirs.next().await.unwrap()["type"], "status");
+
+    let outsider = bed
+        .limited("none@example.com", model::Role::ReadOnly, &[])
+        .await;
+    let res = bed
+        .app
+        .send(
+            Method::POST,
+            &format!("/api/v1/rmm{uri}"),
+            Some(json!({})),
+            &outsider,
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_agent_nobody_watches_is_told_to_stop(pool: PgPool) {
+    let bed = Bed::running(pool).await;
+    let device = bed.device(1).await;
+    let mut c = device.connect(Role::Rmm).await.unwrap();
+    c.send(wire::LiveSamples::default()).await.unwrap();
+    assert_eq!(stream(&mut c).await, 0);
 }

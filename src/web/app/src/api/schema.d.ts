@@ -1064,6 +1064,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watch a device: for 30 seconds from now, its samples arrive on this
+         *     session's event stream as they are taken. A page that stays open repeats
+         *     this before that.
+         */
+        post: operations["watchDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/enroll": {
         parameters: {
             query?: never;
@@ -1973,6 +1994,12 @@ export interface components {
             device_id: string;
             /** @enum {string} */
             type: "removed";
+        } | {
+            /** Format: uuid */
+            device_id: string;
+            samples: components["schemas"]["SampleView"][];
+            /** @enum {string} */
+            type: "samples";
         };
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
@@ -2496,6 +2523,33 @@ export interface components {
             /** @description By name. */
             custom: components["schemas"]["CustomRoleView"][];
         };
+        /**
+         * @description What a device measured at one moment. Sizes are in bytes, rates in bytes
+         *     per second.
+         */
+        SampleView: {
+            /**
+             * Format: int64
+             * @description Milliseconds since 1970.
+             */
+            at: number;
+            /** Format: double */
+            cpu_percent: number;
+            /** Format: int64 */
+            memory_total: number;
+            /** Format: int64 */
+            memory_used: number;
+            /** Format: double */
+            received: number;
+            /** Format: double */
+            sent: number;
+            /** Format: int64 */
+            swap_total: number;
+            /** Format: int64 */
+            swap_used: number;
+            /** @description Empty in samples taken every second. */
+            volumes: components["schemas"]["VolumeUseView"][];
+        };
         /** @description A policy as it should be. */
         SavePolicy: {
             description: string;
@@ -2786,6 +2840,20 @@ export interface components {
         };
         /** @enum {string} */
         VolumeScope: "all" | "system" | "named";
+        VolumeUseView: {
+            /** @description Mount point or drive letter. */
+            name: string;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            used: number;
+        };
+        WatchDevice: {
+            /** @description Samples every second instead of every five, without the volumes. */
+            fast?: boolean;
+            /** @description Also the samples of the last two minutes: for a page just opened. */
+            replay?: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -5702,6 +5770,40 @@ export interface operations {
             };
             /** @description No such policy */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    watchDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchDevice"];
+            };
+        };
+        responses: {
+            /** @description Watching */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such device */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

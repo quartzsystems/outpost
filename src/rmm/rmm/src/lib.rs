@@ -19,6 +19,7 @@ mod devices;
 mod downloads;
 mod enroll;
 mod events;
+mod live;
 mod metrics;
 mod policies;
 mod status;
@@ -29,11 +30,14 @@ use std::sync::{Arc, Mutex};
 use axum::extract::FromRef;
 pub use downloads::{AgentFiles, downloads};
 use http::{agents::Agents, rate_limit::FailureLimiter};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, broadcast, mpsc};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// Unknown tokens, in enrollments and requests for the installer, from one address in 15 minutes.
 const TOKEN_FAILURES: u32 = 30;
+
+/// Events a slow stream may be behind by before it has to start over.
+const EVENTS: usize = 4096;
 
 /// What the component's handlers share.
 #[derive(Clone)]
@@ -46,6 +50,8 @@ pub struct Rmm {
     minutes: metrics::Minutes,
     /// What [`Rmm::run`] takes.
     to_write: Arc<Mutex<Option<mpsc::Receiver<db::metrics::Batch>>>>,
+    live: live::Live,
+    events: broadcast::Sender<events::Event>,
     /// The setting for how long metrics are kept.
     retention_changed: Arc<Notify>,
 }
@@ -60,6 +66,8 @@ impl Rmm {
             token_failures: Arc::new(FailureLimiter::new(TOKEN_FAILURES)),
             minutes,
             to_write: Arc::new(Mutex::new(Some(to_write))),
+            live: live::Live::default(),
+            events: broadcast::Sender::new(EVENTS),
             retention_changed: Arc::new(Notify::new()),
         }
     }
@@ -73,8 +81,16 @@ impl Rmm {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(to_write) = to_write {
-            self.write_minutes(to_write).await;
+            tokio::join!(
+                self.clone().write_minutes(to_write),
+                self.clone().keep_streams(),
+            );
         }
+    }
+
+    /// Tells the event streams, if there are any.
+    fn publish(&self, event: events::Event) {
+        let _ = self.events.send(event);
     }
 }
 
@@ -90,6 +106,7 @@ where
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
         .routes(routes!(metrics::history))
+        .routes(routes!(live::watch))
         .routes(routes!(policies::assign_devices))
         .routes(routes!(policies::assign_device))
         .routes(routes!(policies::assign_site))

@@ -4,7 +4,7 @@
 
 //! The stream of device changes the web app keeps its tables current with.
 
-use std::{collections::HashSet, convert::Infallible, time::Duration};
+use std::{collections::HashSet, convert::Infallible, sync::Arc, time::Duration};
 
 use authz::{Action, Resource};
 use axum::{
@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderName, HeaderValue},
     response::{
         IntoResponse, Response,
-        sse::{Event, KeepAlive, Sse},
+        sse::{self, KeepAlive, Sse},
     },
 };
 use futures_util::stream;
@@ -20,7 +20,7 @@ use http::{
     ApiResult, CurrentSession, Problem,
     agents::{DeviceChange, DeviceEvent},
 };
-use model::{CompanyAccess, OffsetDateTime};
+use model::{CompanyAccess, CompanyId, DeviceId, OffsetDateTime};
 use serde::Serialize;
 use tokio::{
     sync::broadcast::{Receiver, error::RecvError},
@@ -32,7 +32,19 @@ use uuid::Uuid;
 use crate::{
     Rmm,
     devices::{AgentView, DeviceView},
+    live::SampleView,
 };
+
+/// What this component tells the streams, beside what the hub says of
+/// devices.
+#[derive(Debug, Clone)]
+pub enum Event {
+    Samples {
+        device: DeviceId,
+        company: CompanyId,
+        samples: Arc<[SampleView]>,
+    },
+}
 
 /// How often the session behind a stream is looked at again: it ends with the
 /// session, and follows what its user may see.
@@ -57,13 +69,20 @@ pub enum DeviceStreamEvent {
     Updated { device: Box<DeviceView> },
     /// A device was archived.
     Removed { device_id: Uuid },
+    /// What a device you watch measured, oldest first. The first after
+    /// watching are of the last two minutes, and may repeat some.
+    Samples {
+        device_id: Uuid,
+        samples: Vec<SampleView>,
+    },
 }
 
 struct Watcher {
     rmm: Rmm,
     current: CurrentSession,
     access: CompanyAccess,
-    events: Receiver<DeviceEvent>,
+    devices: Receiver<DeviceEvent>,
+    events: Receiver<Event>,
     recheck: Interval,
     started: bool,
 }
@@ -86,6 +105,20 @@ impl Watcher {
             },
             DeviceChange::Removed => DeviceStreamEvent::Removed { device_id },
         })
+    }
+
+    fn view_own(&self, event: Event) -> Option<DeviceStreamEvent> {
+        match event {
+            Event::Samples {
+                device,
+                company,
+                samples,
+            } => (self.access.allows(company) && self.rmm.live.watches(device, self.current.0.id))
+                .then(|| DeviceStreamEvent::Samples {
+                    device_id: device.as_uuid(),
+                    samples: samples.to_vec(),
+                }),
+        }
     }
 
     /// Whether the session is still good. Does not count as using it: an open
@@ -111,9 +144,18 @@ impl Watcher {
         let agents = self.rmm.agents.clone();
         loop {
             tokio::select! {
-                event = self.events.recv() => match event {
+                event = self.devices.recv() => match event {
                     Ok(event) => {
                         if let Some(view) = self.view(event) {
+                            return Some(view);
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => return Some(DeviceStreamEvent::Reset),
+                    Err(RecvError::Closed) => return None,
+                },
+                event = self.events.recv() => match event {
+                    Ok(event) => {
+                        if let Some(view) = self.view_own(event) {
                             return Some(view);
                         }
                     }
@@ -161,7 +203,8 @@ pub async fn stream(State(rmm): State<Rmm>, current: CurrentSession) -> ApiResul
     current.authorize(Action::DeviceList, Resource::Instance)?;
     let watcher = Watcher {
         // Subscribed before the client is told to load: nothing falls between.
-        events: rmm.agents.subscribe(),
+        devices: rmm.agents.subscribe(),
+        events: rmm.events.subscribe(),
         access: current.access().companies.clone(),
         recheck: interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY),
         started: false,
@@ -170,9 +213,9 @@ pub async fn stream(State(rmm): State<Rmm>, current: CurrentSession) -> ApiResul
     };
     let stream = stream::unfold(watcher, |mut watcher| async move {
         let event = watcher.next().await?;
-        let event = Event::default()
+        let event = sse::Event::default()
             .json_data(&event)
-            .unwrap_or_else(|_| Event::default().comment("unreadable"));
+            .unwrap_or_else(|_| sse::Event::default().comment("unreadable"));
         Some((Ok::<_, Infallible>(event), watcher))
     });
     // A buffering proxy would hold events back.

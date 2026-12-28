@@ -97,9 +97,12 @@ impl Rmm {
                 }
                 Ok(())
             }
+            Body::LiveSamples(l) => {
+                self.live_samples(peer, l.samples);
+                Ok(())
+            }
             Body::Hello(_)
             | Body::Heartbeat(_)
-            | Body::LiveSamples(_)
             | Body::InventoryHash(_)
             | Body::InventoryPart(_) => Ok(()),
         }

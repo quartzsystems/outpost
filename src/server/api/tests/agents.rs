@@ -13,11 +13,9 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use common::{
-    Session, TestApp,
-    bed::{Bed, Company, PW, SITE_URL, company, site},
+    TestApp,
+    bed::{Bed, Company, PW, SITE_URL, Watch, company, site},
 };
-use futures_util::StreamExt;
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use signing::{Key, Role};
 use sim::{Connection, Device, Error, Machine};
@@ -516,36 +514,6 @@ async fn access_follows_companies_and_devices_manage(pool: PgPool) {
     for (method, uri, body) in requests(&mine, &mine_token, &bed.company) {
         let res = bed.app.send(method, &uri, body, manager).await;
         assert!(res.status.is_success(), "{uri}: {}", res.json());
-    }
-}
-
-/// Reads the event stream as the web app does.
-struct Watch(axum::body::BodyDataStream);
-
-impl Watch {
-    async fn open(app: &TestApp, s: &Session) -> Self {
-        use tower::ServiceExt;
-        let req = axum::http::Request::get("/api/v1/rmm/events")
-            .header("cookie", &s.cookie)
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let res = app.router.clone().oneshot(req).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        assert_eq!(res.headers()["content-type"], "text/event-stream");
-        assert_eq!(res.headers()["x-accel-buffering"], "no");
-        let mut watch =
-            Self(axum::body::Body::new(res.into_body().boxed_unsync()).into_data_stream());
-        assert_eq!(watch.next().await.unwrap()["type"], "reset");
-        watch
-    }
-
-    async fn next(&mut self) -> Option<Value> {
-        let part = tokio::time::timeout(Duration::from_secs(5), self.0.next())
-            .await
-            .expect("an event within 5 seconds")?
-            .unwrap();
-        let text = String::from_utf8(part.to_vec()).unwrap();
-        Some(serde_json::from_str(text.trim().strip_prefix("data: ").unwrap()).unwrap())
     }
 }
 
