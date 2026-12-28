@@ -29,6 +29,8 @@ mod mail;
 mod metrics;
 mod policies;
 mod runs;
+mod schedule;
+mod scheduled;
 mod start;
 mod status;
 mod tasks;
@@ -78,6 +80,8 @@ pub struct Rmm {
     counting: runs::Counting,
     /// The setting for how long output is kept.
     output_days_changed: Arc<Notify>,
+    /// Something may be due sooner than it was.
+    schedules_changed: Arc<Notify>,
 }
 
 type ForRuns = (
@@ -117,6 +121,7 @@ impl Rmm {
             watching: runs::Watching::default(),
             counting: runs::Counting::default(),
             output_days_changed: Arc::new(Notify::new()),
+            schedules_changed: Arc::new(Notify::new()),
         }
     }
 
@@ -143,6 +148,7 @@ impl Rmm {
                 self.clone().write_runs(reports),
                 self.clone().count_jobs(),
                 self.clone().tidy_runs(),
+                self.clone().keep_schedules(),
             );
         }
     }
@@ -207,6 +213,15 @@ where
         .routes(routes!(jobs::output))
         .routes(routes!(jobs::cancel_run))
         .routes(routes!(jobs::settings, jobs::update_settings))
+        .routes(routes!(scheduled::list, scheduled::create))
+        .routes(routes!(
+            scheduled::get,
+            scheduled::update,
+            scheduled::delete
+        ))
+        .routes(routes!(scheduled::pause))
+        .routes(routes!(scheduled::resume))
+        .routes(routes!(scheduled::firings))
         .routes(routes!(events::stream))
 }
 

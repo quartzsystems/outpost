@@ -4,6 +4,8 @@
 
 //! Scheduled tasks, and each time one was due.
 
+use std::collections::HashMap;
+
 use model::{
     CompanyId, DeviceId, JobId, OffsetDateTime, ScheduledTaskId, SiteId, Target, TaskId,
     TaskVersionId, UserId,
@@ -246,20 +248,36 @@ pub async fn save(
     get(conn, id).await
 }
 
-/// Pauses one, or lets it go on with `next_at`.
-pub async fn set_paused<'e>(
+/// Pauses one; `reason` if it was not a person.
+pub async fn pause<'e>(
     ex: impl PgExecutor<'e>,
     id: ScheduledTaskId,
-    paused: bool,
     reason: Option<&str>,
-    next_at: Option<OffsetDateTime>,
 ) -> Result<(), Error> {
     sqlx::query!(
-        "update rmm_scheduled_tasks set paused = $2, pause_reason = $3, next_at = $4 where id = $1",
+        "update rmm_scheduled_tasks set paused = true, pause_reason = $2, next_at = null
+         where id = $1",
         id.as_uuid(),
-        paused,
         reason,
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// Lets one go on, with the permissions of whoever says so.
+pub async fn resume<'e>(
+    ex: impl PgExecutor<'e>,
+    id: ScheduledTaskId,
+    next_at: OffsetDateTime,
+    by: UserId,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "update rmm_scheduled_tasks
+         set paused = false, pause_reason = null, next_at = $2, saved_by = $3 where id = $1",
+        id.as_uuid(),
         next_at,
+        by.as_uuid(),
     )
     .execute(ex)
     .await?;
@@ -355,7 +373,7 @@ pub struct Firing {
     pub due_at: OffsetDateTime,
     pub fired_at: OffsetDateTime,
     /// `None` if it was skipped.
-    pub job: Option<JobId>,
+    pub job: Option<LastJob>,
     pub reason: String,
 }
 
@@ -365,8 +383,13 @@ pub async fn firings<'e>(
     id: ScheduledTaskId,
 ) -> Result<Vec<Firing>, Error> {
     Ok(sqlx::query!(
-        "select id, due_at, fired_at, job_id, reason from rmm_scheduled_firings
-         where scheduled_task_id = $1 order by fired_at desc limit 200",
+        r#"select f.id, f.due_at, f.fired_at, f.reason, j.id as "job_id?",
+                  j.short_id as "job_short_id?", j.finished_at is not null as "job_finished!",
+                  exists (select 1 from rmm_job_runs r
+                          where r.job_id = j.id and r.status in ('failed', 'timed_out'))
+                      as "job_failed!"
+           from rmm_scheduled_firings f left join rmm_jobs j on j.id = f.job_id
+           where f.scheduled_task_id = $1 order by f.fired_at desc limit 200"#,
         id.as_uuid()
     )
     .fetch_all(ex)
@@ -376,7 +399,12 @@ pub async fn firings<'e>(
         id: r.id,
         due_at: r.due_at,
         fired_at: r.fired_at,
-        job: r.job_id.map(JobId::from_uuid),
+        job: r.job_id.zip(r.job_short_id).map(|(id, short_id)| LastJob {
+            id: JobId::from_uuid(id),
+            short_id,
+            finished: r.job_finished,
+            any_failed: r.job_failed,
+        }),
         reason: r.reason,
     })
     .collect())
@@ -408,4 +436,30 @@ pub async fn companies_of<'e>(
     .into_iter()
     .map(CompanyId::from_uuid)
     .collect())
+}
+
+/// The same of every scheduled task, by its id.
+pub async fn companies<'e>(
+    ex: impl PgExecutor<'e>,
+) -> Result<HashMap<ScheduledTaskId, Vec<CompanyId>>, Error> {
+    let mut companies: HashMap<_, Vec<_>> = HashMap::new();
+    for r in sqlx::query!(
+        r#"select e.id, c.id as "company!" from rmm_scheduled_tasks e
+           cross join lateral (
+               select d.company_id as id from rmm_devices d where d.id = any(e.device_ids)
+               union select s.company_id from company_sites s
+                     where s.id = e.site_id and s.archived_at is null
+               union select c.id from companies c
+                     where c.id = e.company_id and c.archived_at is null) c
+           where e.archived_at is null"#
+    )
+    .fetch_all(ex)
+    .await?
+    {
+        companies
+            .entry(ScheduledTaskId::from_uuid(r.id))
+            .or_default()
+            .push(CompanyId::from_uuid(r.company));
+    }
+    Ok(companies)
 }

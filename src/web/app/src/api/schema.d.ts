@@ -1605,6 +1605,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/scheduled-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scheduled tasks for devices you may see, by name. */
+        get: operations["listScheduledTasks"];
+        put?: never;
+        /** Run a task at set times. */
+        post: operations["createScheduledTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/scheduled-tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a scheduled task by id or short id. */
+        get: operations["getScheduledTask"];
+        /**
+         * Change a scheduled task. It is then neither paused nor finished, and runs
+         *     with your permissions.
+         */
+        put: operations["updateScheduledTask"];
+        post?: never;
+        /** Delete a scheduled task. What it started stays, and goes on. */
+        delete: operations["deleteScheduledTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/scheduled-tasks/{id}/firings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the last 200 times a scheduled task was due, the newest first. */
+        get: operations["listScheduledTaskFirings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/scheduled-tasks/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause a scheduled task until it is resumed. */
+        post: operations["pauseScheduledTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/scheduled-tasks/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a paused scheduled task go on, with your permissions from now on. */
+        post: operations["resumeScheduledTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/sites/{id}/policy": {
         parameters: {
             query?: never;
@@ -2496,6 +2587,8 @@ export interface components {
              */
             user_count: number;
         };
+        /** @enum {string} */
+        DayOfWeek: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         DeviceAgents: {
             /** @description `outpost-remote-agent`. */
             remote: components["schemas"]["AgentState"];
@@ -2764,6 +2857,21 @@ export interface components {
             /** Format: int32 */
             uses: number;
         };
+        FiringList: {
+            items: components["schemas"]["FiringView"][];
+        };
+        /** @description One time a scheduled task was due. */
+        FiringView: {
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            fired_at: string;
+            /** Format: uuid */
+            id: string;
+            job: components["schemas"]["LastJobView"] | null;
+            /** @description Why it was skipped. */
+            reason: string;
+        };
         /** @enum {string} */
         FreeSpaceUnit: "percent" | "gigabytes";
         FromSchedule: {
@@ -2864,6 +2972,8 @@ export interface components {
             download_url: string;
             system: components["schemas"]["OsFamilyView"];
         };
+        /** @enum {string} */
+        IntervalUnit: "minutes" | "hours";
         JobPage: {
             items: components["schemas"]["JobView"][];
             /** Format: int64 */
@@ -2929,6 +3039,16 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        /** @description The latest job of a scheduled task. */
+        LastJobView: {
+            /** @description Whether any of its runs failed or timed out. */
+            any_failed: boolean;
+            finished: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            short_id: number;
         };
         /** @description A company an entry happened in. */
         LogCompany: {
@@ -3475,6 +3595,29 @@ export interface components {
             /** @description Whether terminals open on its devices. */
             terminal: boolean;
         };
+        SaveScheduledTask: {
+            /** @description The task's name if left out. */
+            name?: string | null;
+            /** @description A secret that is left out stays as it was. */
+            parameters?: components["schemas"]["ParameterInput"][];
+            schedule: components["schemas"]["Schedule"];
+            target: components["schemas"]["TaskTarget"];
+            /** Format: uuid */
+            task_id: string;
+            /** @description Such as `America/New_York`. */
+            time_zone: string;
+            /**
+             * Format: int32
+             * @description The version it always runs. The latest if left out.
+             */
+            version?: number | null;
+            /**
+             * Format: int32
+             * @description How long runs wait for offline devices, 1 minute to 30 days. Null:
+             *     only on devices that are online then.
+             */
+            wait_seconds: number | null;
+        };
         /** @description A task as it should be. */
         SaveTask: {
             content: components["schemas"]["TaskContentView"];
@@ -3487,6 +3630,99 @@ export interface components {
              * @description 1 second to 24 hours.
              */
             timeout_seconds: number;
+        };
+        /**
+         * @description When a task runs, in local time of the time zone beside it. A time that
+         *     is skipped when the clocks go forward counts as that much later; of one
+         *     that comes twice when they go back, the first counts.
+         */
+        Schedule: {
+            /** @description Such as `2026-03-01T02:00`. */
+            at: string;
+            /** @enum {string} */
+            kind: "once";
+        } | {
+            /**
+             * Format: int32
+             * @description At least 5 minutes, at most 365 days.
+             */
+            every: number;
+            /** @enum {string} */
+            kind: "every";
+            unit: components["schemas"]["IntervalUnit"];
+        } | {
+            /** @enum {string} */
+            kind: "daily";
+            /** @description Such as `02:00`. */
+            time: string;
+        } | {
+            days: components["schemas"]["DayOfWeek"][];
+            /** @enum {string} */
+            kind: "weekly";
+            time: string;
+        } | {
+            /**
+             * Format: int32
+             * @description 1 to 31. In a shorter month, its last day.
+             */
+            day: number;
+            /** @enum {string} */
+            kind: "monthly";
+            time: string;
+        };
+        ScheduledTaskList: {
+            items: components["schemas"]["ScheduledTaskView"][];
+        };
+        /** @description A task that runs at set times. */
+        ScheduledTaskView: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Set once it will not run any more.
+             */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_at: string | null;
+            last_job: components["schemas"]["LastJobView"] | null;
+            name: string;
+            /** Format: date-time */
+            next_at: string | null;
+            parameters: components["schemas"]["ParameterView"][];
+            /** @description Why it paused itself; null if a person paused it. */
+            pause_reason: string | null;
+            paused: boolean;
+            /** @description It runs with this person's permissions. */
+            saved_by: components["schemas"]["StartedBy"];
+            schedule: components["schemas"]["Schedule"];
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/scheduled-tasks/123456789`.
+             */
+            short_id: number;
+            target: components["schemas"]["TaskTarget"];
+            /** @description The name of the site or company it is for. */
+            target_name: string | null;
+            /** Format: uuid */
+            task_id: string;
+            task_name: string;
+            /** Format: int64 */
+            task_short_id: number;
+            time_zone: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int32
+             * @description The version it always runs; null for the latest.
+             */
+            version: number | null;
+            /**
+             * Format: int32
+             * @description How long runs wait for offline devices; null for not at all.
+             */
+            wait_seconds: number | null;
         };
         /** @description Sign-in and password rules for every user of the instance. */
         SecuritySettings: {
@@ -8435,6 +8671,343 @@ export interface operations {
             };
             /** @description No such run */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listScheduledTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every one, finished ones too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskList"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveScheduledTask"];
+            };
+        };
+        responses: {
+            /** @description The scheduled task */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task, version, device, site or company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskView"];
+                };
+            };
+            /** @description No such scheduled task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveScheduledTask"];
+            };
+        };
+        responses: {
+            /** @description The scheduled task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such scheduled task, task, version, device, site or company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such scheduled task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listScheduledTaskFirings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The times */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiringList"];
+                };
+            };
+            /** @description No such scheduled task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pauseScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such scheduled task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It has finished (`finished`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resumeScheduledTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scheduled task id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scheduled task */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTaskView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such scheduled task */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It has finished (`finished`), or its time has passed (`passed`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

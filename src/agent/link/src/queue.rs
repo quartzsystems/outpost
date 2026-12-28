@@ -251,7 +251,7 @@ impl Queue {
         }
     }
 
-    fn push(&mut self, body: Body) {
+    fn push(&mut self, body: Body, sync: bool) {
         let sequence = self.next;
         self.next += 1;
         // Its number is written beside it.
@@ -260,7 +260,7 @@ impl Queue {
             body: Some(body),
         }
         .encode_to_vec();
-        let place = match self.append(&entry(RECORD, &[&sequence.to_le_bytes(), &record]), true) {
+        let place = match self.append(&entry(RECORD, &[&sequence.to_le_bytes(), &record]), sync) {
             Ok(at) => Place::File {
                 at: at + (HEAD + 8) as u64,
                 length: record.len(),
@@ -474,12 +474,24 @@ impl Queues {
     /// Keeps a record until the server has it: it is on the disk when this
     /// returns.
     pub fn push(&self, body: Body) {
-        let index = match body {
-            Body::Alert(_) => 0,
-            Body::RunState(_) | Body::RunOutput(_) => 1,
-            Body::Minute(_) => 2,
-        };
-        self.queue(index).push(body);
+        self.push_all(vec![body]);
+    }
+
+    /// The same for several, which are written to the disk as one.
+    pub fn push_all(&self, bodies: Vec<Body>) {
+        let mut left = bodies.len();
+        if left == 0 {
+            return;
+        }
+        for body in bodies {
+            let index = match body {
+                Body::Alert(_) => 0,
+                Body::RunState(_) | Body::RunOutput(_) => 1,
+                Body::Minute(_) => 2,
+            };
+            left -= 1;
+            self.queue(index).push(body, left == 0);
+        }
         self.0.added.notify_one();
     }
 
@@ -664,7 +676,7 @@ mod tests {
         let path = dir.path().join("q");
         let mut q = new(&path, SMALL);
         for i in 1..=5 {
-            q.push(minute(i));
+            q.push(minute(i), true);
         }
         let first = q.batch(3).unwrap();
         assert_eq!(first.records.len(), 3);
@@ -678,7 +690,7 @@ mod tests {
         // The same after a restart, under numbers never used before.
         drop(q);
         let mut q = new(&path, SMALL);
-        q.push(minute(6));
+        q.push(minute(6), true);
         let batch = q.batch(10).unwrap();
         assert_eq!(batch.queue_id, id);
         assert_eq!(batch.records.iter().map(at).collect::<Vec<_>>(), [4, 5, 6]);
@@ -690,7 +702,7 @@ mod tests {
         q.acknowledge(id, numbers[2]);
         drop(q);
         let mut q = new(&path, SMALL);
-        q.push(minute(7));
+        q.push(minute(7), true);
         assert!(q.batch(1).unwrap().records[0].sequence > numbers[2]);
     }
 
@@ -700,14 +712,14 @@ mod tests {
         let path = dir.path().join("q");
         let mut q = new(&path, SMALL);
         for i in 1..=3 {
-            q.push(minute(i));
+            q.push(minute(i), true);
         }
         drop(q);
         let whole = fs::read(&path).unwrap();
         for cut in 1..(HEAD + 8) {
             fs::write(&path, &whole[..whole.len() - cut]).unwrap();
             let mut q = new(&path, SMALL);
-            q.push(minute(4));
+            q.push(minute(4), true);
             drop(q);
             assert_eq!(times(&mut new(&path, SMALL)), [1, 2, 4], "{cut}");
         }
@@ -730,14 +742,17 @@ mod tests {
         let path = dir.path().join("q");
         let mut q = new(&path, SMALL);
         for i in 1..=500 {
-            q.push(Body::Minute(Minute {
-                at: i,
-                volumes: vec![wire::VolumeUse {
-                    name: "v".repeat(500),
-                    ..Default::default()
-                }],
-                ..Minute::default()
-            }));
+            q.push(
+                Body::Minute(Minute {
+                    at: i,
+                    volumes: vec![wire::VolumeUse {
+                        name: "v".repeat(500),
+                        ..Default::default()
+                    }],
+                    ..Minute::default()
+                }),
+                true,
+            );
         }
         let batch = q.batch(usize::MAX).unwrap();
         assert!(batch.records.len() < 100 && batch.encoded_len() <= MAX_PART_BYTES);
@@ -754,7 +769,7 @@ mod tests {
                 bytes: 500,
             },
         );
-        q.push(minute(501));
+        q.push(minute(501), true);
         assert!(q.wanted <= 500);
         assert_eq!(times(&mut q), [501]);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
@@ -765,11 +780,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gone").join("q");
         let mut q = new(&path, SMALL);
-        q.push(minute(1));
-        q.push(minute(2));
+        q.push(minute(1), true);
+        q.push(minute(2), true);
         assert_eq!(times(&mut q), [1, 2]);
         fs::create_dir(dir.path().join("gone")).unwrap();
-        q.push(minute(3));
+        q.push(minute(3), true);
         drop(q);
         assert_eq!(times(&mut new(&path, SMALL)), [1, 2, 3]);
     }

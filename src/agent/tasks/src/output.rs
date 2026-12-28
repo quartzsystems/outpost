@@ -16,6 +16,9 @@ use wire::{LiveOutput, MAX_PART_BYTES, OUTPUT_KEPT_BYTES, RunOutput, record::Bod
 const PIECE: usize = 16 << 10;
 /// When the server does not keep up, watchers see the latest of this much.
 const LIVE: usize = 64 << 10;
+/// The beginning and the end have at most this many pieces each: rows that
+/// take turns at printing little make many.
+const PIECES: usize = 4000;
 /// Messages that wait for the connection. Beyond these, watchers wait.
 const BUSY: usize = 50;
 
@@ -116,7 +119,7 @@ impl Pieces {
         while self
             .pieces
             .front()
-            .is_some_and(|p| self.bytes - p.text.len() >= to)
+            .is_some_and(|p| self.bytes - p.text.len() >= to || self.pieces.len() > PIECES)
         {
             self.pop();
         }
@@ -134,8 +137,9 @@ struct Inner {
     queues: Queues,
     /// Bytes printed.
     position: u64,
-    /// The rest of the output is for the end.
+    /// How much more belongs to the beginning; the rest is for the end.
     head_room: usize,
+    head_pieces: usize,
     head: Pieces,
     tail: Pieces,
     watched: bool,
@@ -150,6 +154,7 @@ impl Printer {
             queues,
             position: 0,
             head_room: OUTPUT_KEPT_BYTES,
+            head_pieces: PIECES,
             head: Pieces::default(),
             tail: Pieces::default(),
             watched,
@@ -226,10 +231,8 @@ impl Printer {
         self.show();
         let mut inner = self.inner();
         inner.keep();
-        while let Some(p) = inner.tail.pop() {
-            let piece = inner.piece(p);
-            inner.queues.push(Body::RunOutput(piece));
-        }
+        let tail = std::mem::take(&mut inner.tail);
+        inner.store(tail);
     }
 }
 
@@ -261,16 +264,24 @@ impl Inner {
             self.tail.push(at + first.len() as u64, row, rest);
             self.tail.trim(OUTPUT_KEPT_BYTES);
         }
-        if self.head.bytes >= PIECE {
+        if self.head.bytes >= PIECE || self.head.pieces.len() >= self.head_pieces.min(500) {
             self.keep();
         }
     }
 
     fn keep(&mut self) {
-        while let Some(p) = self.head.pop() {
-            let piece = self.piece(p);
-            self.queues.push(Body::RunOutput(piece));
+        let head = std::mem::take(&mut self.head);
+        self.head_pieces = self.head_pieces.saturating_sub(head.pieces.len());
+        if self.head_pieces == 0 {
+            self.head_room = 0;
         }
+        self.store(head);
+    }
+
+    fn store(&self, pieces: Pieces) {
+        let pieces = pieces.pieces.into_iter();
+        self.queues
+            .push_all(pieces.map(|p| Body::RunOutput(self.piece(p))).collect());
     }
 }
 
@@ -307,8 +318,29 @@ mod tests {
         p.finish();
         assert_eq!(p.bytes(), (lines * line.len()) as u64);
         assert!(outbox.is_empty(), "nobody watches");
-        // Each line is of another row than the last.
-        let kept = queues.waiting()[1] * line.len();
+        // Each line is of another row than the last: there are too many.
+        assert_eq!(queues.waiting()[1], 2 * PIECES);
+
+        let queues = Queues::open(&dir.path().join("other"));
+        let p = Printer::new("r", outbox.clone(), queues.clone(), false);
+        for _ in 0..lines {
+            p.print("a", &line);
+        }
+        p.finish();
+        let texts: Vec<_> = queues
+            .bodies()
+            .into_iter()
+            .filter_map(|b| match b {
+                Body::RunOutput(o) => Some((o.position, o.text.len())),
+                _ => None,
+            })
+            .collect();
+        let gaps = texts
+            .windows(2)
+            .filter(|w| w[0].0 + w[0].1 as u64 != w[1].0)
+            .count();
+        assert_eq!(gaps, 1);
+        let kept: usize = texts.iter().map(|t| t.1).sum();
         assert!(kept.abs_diff(2 * OUTPUT_KEPT_BYTES) < 2 * PIECE, "{kept}");
     }
 

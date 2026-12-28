@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_scheduled_tasks\n         set paused = false, pause_reason = null, next_at = $2, saved_by = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7946f77d2252d53c5046d11faf884bff24f1cd25ff8102b3d02dd6a59a4dcc97"
+}
