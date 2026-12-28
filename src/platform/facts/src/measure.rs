@@ -97,7 +97,10 @@ impl Meter {
 
     fn volumes(&mut self) -> Vec<VolumeUse> {
         let kind = DiskRefreshKind::nothing().with_storage();
-        if self.listed.is_none_or(|at| at.elapsed() >= LIST_EVERY) {
+        // macOS remembers what is free with the object that was asked, for as
+        // long as that is used: only a new list has new ones.
+        let stale = cfg!(target_os = "macos");
+        if stale || self.listed.is_none_or(|at| at.elapsed() >= LIST_EVERY) {
             self.disks.refresh_specifics(true, kind);
             self.listed = Some(Instant::now());
         } else {

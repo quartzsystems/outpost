@@ -443,8 +443,8 @@ monitoring() {
   # shellcheck disable=SC2016
   wait_for 60 "/rmm/devices/$id/metrics?metric=cpu&range=1h" '
     [.series[] | select(.kind == "average").points[].at | select(. >= '"$((left_at - 60))"')] |
-    length > 3 and (now - .[-1] < 150) and . as $at | [range(1; $at | length) | $at[.] - $at[. - 1]] |
-    all(. == 60)' "every minute of the outage is there, once"
+    . as $at | (($at | length) > 3) and ((now - $at[-1]) < 150) and
+    ([range(1; $at | length) | $at[.] - $at[. - 1]] | all(. == 60))' "every minute of the outage is there, once"
   alerts 170 closed Away 'length == 1' "the alert for being away closes"
 
   say "without assignments the default applies again"
