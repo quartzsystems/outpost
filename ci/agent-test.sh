@@ -5,12 +5,12 @@
 
 # End-to-end test of the agents on the system this runs on: installs them as
 # real services, compares what they report with what the system says, fills a
-# volume with and without a connection, updates them, breaks an update and
-# removes them again.
+# volume with and without a connection, runs tasks and opens a terminal, updates
+# them, breaks an update and removes them again.
 #
 #   sudo ci/agent-test.sh BIN AGENTS AGENTS_NEXT
 #
-# BIN holds debug builds of outpost and tls-proxy. AGENTS and AGENTS_NEXT are
+# BIN holds debug builds of outpost, tls-proxy and terminal. AGENTS and AGENTS_NEXT are
 # directories from ci/agents.sh, unsigned, the second of a higher version; the
 # agents in them must trust the other half of AGENT_SIGNING_KEY, a throwaway
 # key. DATABASE_URL names an empty PostgreSQL database.
@@ -307,12 +307,13 @@ free() {
   rm -f /outpost-filler /Users/Shared/outpost-filler /c/outpost-filler
 }
 
-# Creates a policy named $1 with the checks $2, for $3 such as devices/ID.
+# Creates a policy named $1 with the checks $2, for $3 such as devices/ID, with
+# tasks and terminals unless $4 is false.
 assign() {
   local policy
-  policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" '{ name: $name,
+  policy="$(call POST /rmm/policies "$(jq -nc --arg name "$1" --argjson checks "$2" --argjson run "${4:-true}" '{ name: $name,
     description: "", monitoring: { email: false, checks: $checks }, remote_access: true, patching: false,
-    scripts: true, terminal: true }')" |
+    scripts: $run, terminal: $run }')" |
     jq -r .id)"
   call PUT "/rmm/$3/policy" "{\"policy_id\":\"$policy\"}" > /dev/null
 }
@@ -458,6 +459,214 @@ monitoring() {
   runs_policy "Default"
 }
 
+# Changes the database without the server's or the device's knowledge.
+sql() {
+  local psql
+  case "$system" in
+    linux) psql=psql ;;
+    macos) psql=/opt/homebrew/opt/postgresql@17/bin/psql ;;
+    windows) psql="$(cygpath "$PGBIN")/psql.exe" ;;
+  esac
+  "$psql" -X -q -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "$1"
+}
+
+# Saves a task named $1 with the content $2, JSON, for this system, that may
+# take $3 seconds, and prints its id.
+make_task() {
+  call POST /rmm/tasks "$(jq -nc --arg name "$1" --argjson content "$2" --argjson timeout "${3:-60}" \
+    --arg system "$system" '{ name: $name, description: "", systems: [$system],
+      timeout_seconds: $timeout, content: $content }')" | jq -r .id | tr -d '\r'
+}
+
+script() { jq -nc --arg kind "$1" --arg script "$2" '{ kind: $kind, script: $script }'; }
+
+# Runs task $1 on the device with the parameters $2, JSON; sets `job` and `run`.
+start_task() {
+  job="$(call POST /rmm/jobs "$(jq -nc --arg task "$1" --arg id "$id" --argjson parameters "${2:-[]}" \
+    '{ task_id: $task, target: { kind: "devices", device_ids: [$id] }, parameters: $parameters }')" |
+    jq -r .id | tr -d '\r')"
+  run="$(call GET "/rmm/jobs/$job/runs" | jq -r '.items[0].id' | tr -d '\r')"
+}
+
+# Waits up to $1 seconds until the run is as the jq filter $2 wants it.
+until_run() { wait_for "$1" "/rmm/runs/$run" "$2" "$3"; }
+
+printed() { call GET "/rmm/runs/$run/output" | jq -r '[.pieces[].text] | join("")' | tr -d '\r'; }
+
+# Whether a program with the number $1 among its arguments runs.
+runs_with() {
+  if [ "$system" = windows ]; then
+    [ -n "$(powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process |
+      Where-Object { \$_.Name -eq 'ping.exe' -and \$_.CommandLine -match '$1' }" | tr -d '\r')" ]
+  else
+    pgrep -f "sleep $1" > /dev/null
+  fi
+}
+
+gone() {
+  local began=$SECONDS
+  while runs_with "$1"; do
+    [ $((SECONDS - began)) -lt 5 ] || fail "$2: what it started still runs"
+    sleep 0.5
+  done
+  echo "ok: $2: nothing it started is left"
+}
+
+# A task built in the Script Editor.
+editor_task() {
+  jq -nc --arg shell "$shell" --arg script "$1" '
+    def row($id; $step): { id: $id, name: "", enabled: true, on_failure: "fail", step: $step };
+    def log($id; $text): row($id; { kind: "log", text: $text });
+    def first($id; $value): row($id; { kind: "if",
+      condition: { join: "all", tests: [{ variable: "who", comparison: "equals", value: $value }] },
+      then: [log($id + "-then"; "\($value): then")], otherwise: [log($id + "-else"; "\($value): else")] });
+    { kind: "editor", document: { format: 1,
+      parameters: [
+        { name: "who", label: "", kind: "text", default: null, required: true, secret: false },
+        { name: "token", label: "", kind: "text", default: null, required: true, secret: true }],
+      rows: [
+        row("run"; { kind: "run", shell: $shell, script: $script, timeout: null, retries: 0,
+          save_output_to: null }),
+        first("yes"; "World"), first("no"; "Nobody"),
+        row("loop"; { kind: "loop", repeat: { kind: "times", times: 3 },
+          rows: [log("round"; "round of @length@")] }),
+        row("end"; { kind: "end_task", succeeded: false, message: "as planned for @who@" })] } }'
+}
+
+service() {
+  case "$system" in
+    linux) systemctl "$1" "outpost-$2" ;;
+    macos)
+      if [ "$1" = stop ]; then
+        launchctl bootout "system/systems.quartz.outpost.$2"
+      else
+        launchctl bootstrap system "/Library/LaunchDaemons/systems.quartz.outpost.$2.plist"
+      fi
+      ;;
+    windows)
+      local name=OutpostAgent
+      [ "$2" = agent ] || name=OutpostRemoteAgent
+      powershell.exe -NoProfile -Command "$1-Service $name"
+      ;;
+  esac
+}
+
+# Opens a terminal and prints its address.
+open_terminal() {
+  call POST "/rmm/devices/$id/terminal" '{"columns":80,"rows":24}' | jq -r .address | tr -d '\r'
+}
+
+tasks() {
+  local kind shell secret="s3cret-$RANDOM$RANDOM" task text again endless
+  local -a kinds=(bash)
+  shell=bash
+  # What is started and does not end by itself, with a number to know it by.
+  # shellcheck disable=SC2016
+  endless='sleep NUMBER & sleep 600'
+  if [ "$system" = windows ]; then
+    kinds=(batch powershell)
+    shell=powershell
+    endless="Start-Process -NoNewWindow ping '-n NUMBER 127.0.0.1'; Start-Sleep 600"
+  fi
+
+  say "a script of each kind"
+  for kind in "${kinds[@]}"; do
+    # shellcheck disable=SC2016
+    case "$kind" in
+      bash) text='echo "hello from $OUTPOST_DEVICE_NAME"; exit 7' ;;
+      batch) text=$'@echo off\r\necho hello from %OUTPOST_DEVICE_NAME%\r\nexit /b 7' ;;
+      powershell) text='"hello from $env:OUTPOST_DEVICE_NAME"; exit 7' ;;
+    esac
+    start_task "$(make_task "Hello $kind" "$(script "$kind" "$text")")"
+    until_run 20 '.status == "failed" and .exit_code == 7' "the $kind script exits with 7"
+    [ "$(printed)" = "hello from $(jq -r .name "$work/facts.json" | tr -d '\r')" ] ||
+      fail "it printed: $(printed)"
+  done
+
+  say "a task from the Script Editor, with a secret"
+  # Variables are not put into a script, so @token@ stays.
+  # shellcheck disable=SC2016
+  text='echo "the token is $OUTPOST_TOKEN or @token@"; echo "::outpost set length=${#OUTPOST_TOKEN}"'
+  # shellcheck disable=SC2016
+  [ "$system" != windows ] ||
+    text='"the token is $env:OUTPOST_TOKEN or @token@"; "::outpost set length=$($env:OUTPOST_TOKEN.Length)"'
+  task="$(make_task "Edited" "$(editor_task "$text")")"
+  start_task "$task" "$(jq -nc --arg token "$secret" \
+    '[{ name: "who", value: "World" }, { name: "token", value: $token }]')"
+  until_run 30 '.status == "failed" and (.reason | contains("as planned for World"))' "it ends as failed, with its message"
+  printed | tee "$work/printed"
+  text="round of ${#secret}"
+  printf '%s\n' "the token is *** or @token@" "World: then" "Nobody: else" "$text" "$text" "$text" > "$work/expected"
+  grep -Fxf "$work/expected" "$work/printed" | cmp - "$work/expected" || fail "it printed something else"
+  call GET "/rmm/runs/$run" | jq -e '[.rows[] | select(.row_id == "round") | .rounds] == [3]' > /dev/null ||
+    fail "the rows' results are not right"
+  for text in "/rmm/runs/$run" "/rmm/runs/$run/output" "/rmm/jobs/$job" "/rmm/jobs?limit=50" \
+    "/admin/activity-log?per_page=50"; do
+    ! grep -qF "$secret" <<< "$(call GET "$text")" || fail "the secret is in $text"
+  done
+  ! grep -qF "$secret" "$work/server.log" || fail "the secret is in the server's log"
+  echo "ok: the secret appears nowhere"
+
+  say "one that takes too long, and one that is cancelled"
+  start_task "$(make_task "Too long" "$(script "$shell" "${endless/NUMBER/4242}")" 5)"
+  until_run 10 '.status == "running"' "it runs"
+  until_run 20 '.status == "timed_out"' "it runs out of time"
+  gone 4242 "after its timeout"
+  start_task "$(make_task "Endless" "$(script "$shell" "${endless/NUMBER/4343}")")"
+  until_run 10 '.status == "running"' "it runs"
+  sleep 2
+  runs_with 4343 || fail "it did not start what it should"
+  call POST "/rmm/jobs/$job/cancel" > /dev/null
+  until_run 10 '.status == "cancelled"' "it is cancelled"
+  gone 4343 "after cancelling"
+
+  say "one that waits for the device"
+  text='echo ran once'
+  [ "$system" != windows ] || text='"ran once"'
+  task="$(make_task "Later" "$(script "$shell" "$text")")"
+  service stop agent
+  wait_for 30 /rmm/devices '.items[0].agents.rmm.online | not' "the agent is offline"
+  start_task "$task"
+  sleep 2
+  until_run 1 '.status == "queued"' "it waits"
+  service start agent
+  until_run 30 '.status == "succeeded"' "it runs once the agent is back"
+  [ "$(printed)" = "ran once" ] || fail "it printed: $(printed)"
+
+  say "a scheduled task"
+  again="$(call POST /rmm/scheduled-tasks "$(jq -nc --arg task "$task" --arg id "$id" \
+    '{ task_id: $task, target: { kind: "devices", device_ids: [$id] }, time_zone: "UTC", wait_seconds: 600,
+      schedule: { kind: "daily", time: (now + 75 | strftime("%H:%M")) } }')" | jq -r .id | tr -d '\r')"
+  wait_for 90 "/rmm/scheduled-tasks/$again" '.last_job != null and .last_job.finished and
+    (.last_job.any_failed | not) and (.next_at | sub("\\.[0-9]+"; "") | fromdate) > now + 80000' \
+    "it ran, and will again tomorrow"
+
+  say "a terminal"
+  local terminal_system=unix
+  [ "$system" != windows ] || terminal_system=windows
+  OUTPOST_COOKIE="$cookie" "$bin/terminal$suffix" "http://127.0.0.1:$PORT" "$(open_terminal)" "$terminal_system" 4444 ||
+    fail "the terminal does not work"
+  gone 4444 "after the terminal's end"
+  wait_for 5 "/rmm/devices/$id/terminal-sessions" '.items | length == 1 and .[0].ended_at != null' "the session is recorded"
+
+  say "with the switches off, the agent itself says no"
+  assign "Nothing runs" "[]" "devices/$id" false
+  runs_policy "Nothing runs"
+  # As if the server had been taken over: it would send them now.
+  sql "update rmm_policies set settings = settings || '{\"scripts\": true, \"terminal\": true}' where name = 'Nothing runs'"
+  start_task "$task"
+  until_run 20 '.status == "skipped" and (.reason | contains("Scripts off"))' "it does not run the task"
+  OUTPOST_COOKIE="$cookie" "$bin/terminal$suffix" "http://127.0.0.1:$PORT" "$(open_terminal)" refused "Terminal off" ||
+    fail "the terminal was not refused"
+  call PUT "/rmm/devices/$id/policy" '{"policy_id":null}' > /dev/null
+  runs_policy "Default"
+
+  local kb
+  read -r _ kb <<< "$(usage)"
+  echo "outpost-agent: $((kb / 1024)) MB after all this"
+  [ "$kb" -lt $((60 * 1024)) ] || fail "it uses 60 MB or more"
+}
+
 # A new token for the site.
 new_token() {
   call POST /rmm/enrollment-tokens \
@@ -552,20 +761,13 @@ main() {
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "it is another device now"
 
   monitoring
+  tasks
 
   say "a service that is stopped shows as offline"
-  case "$system" in
-    linux) systemctl stop outpost-remote-agent ;;
-    macos) launchctl bootout system/systems.quartz.outpost.remote-agent ;;
-    windows) powershell.exe -NoProfile -Command 'Stop-Service OutpostRemoteAgent' ;;
-  esac
+  service stop remote-agent
   wait_for 5 /rmm/devices '.items[0].agents | .rmm.online and (.remote.online | not)' \
     "the remote agent is offline"
-  case "$system" in
-    linux) systemctl start outpost-remote-agent ;;
-    macos) launchctl bootstrap system /Library/LaunchDaemons/systems.quartz.outpost.remote-agent.plist ;;
-    windows) powershell.exe -NoProfile -Command 'Start-Service OutpostRemoteAgent' ;;
-  esac
+  service start remote-agent
   online 15 "$current"
 
   say "update to $next"

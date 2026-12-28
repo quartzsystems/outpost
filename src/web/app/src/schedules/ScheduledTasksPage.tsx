@@ -131,6 +131,7 @@ export function ScheduledTasksPage() {
       ? [
           {
             key: "active",
+            sticky: true,
             header: "Active",
             width: "5rem",
             render: (e: ScheduledTask) => (
@@ -216,7 +217,7 @@ export function ScheduledTasksPage() {
               ? { key: "next", direction: "asc" }
               : { key: "last", direction: "desc" }
           }
-          minWidth="76rem"
+          minWidth="70rem"
         />
       )}
       <RunModal

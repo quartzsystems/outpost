@@ -81,6 +81,9 @@ const TYPED_AHEAD: u64 = 1 << 20;
 /// The largest message of a browser.
 const MAX_FRAME: usize = 128 << 10;
 const GOODBYE: Duration = Duration::from_secs(2);
+/// A terminal that ended before its browser was there, as when the device
+/// refuses it, waits this long to tell it why.
+const LATE_BROWSER: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -747,6 +750,18 @@ async fn close(sink: &mut SplitSink<WebSocket, Message>) {
     let _ = sink.close().await;
 }
 
+/// Tells the browser that comes too late why there is no terminal.
+async fn tell_late(inbox: &mut mpsc::UnboundedReceiver<Event>, reason: &str) {
+    while let Some(event) = inbox.recv().await {
+        if let Event::Browser(b) = event {
+            let (to, messages) = mpsc::unbounded_channel();
+            let _ = to.send(ToBrowser::Ended { reason }.message());
+            Side::new(b.socket, messages, to, watch::Sender::new(0)).finish();
+            return;
+        }
+    }
+}
+
 /// A terminal while it is open.
 struct Session {
     rmm: Rmm,
@@ -755,6 +770,8 @@ struct Session {
     company: CompanyId,
     current: CurrentSession,
     is_stored: bool,
+    /// Whether a browser was ever there.
+    was_seen: bool,
     /// What was shown and is kept, the first of it at `start`.
     shown: VecDeque<u8>,
     start: u64,
@@ -790,6 +807,7 @@ impl Session {
             company,
             current,
             is_stored: true,
+            was_seen: false,
             shown: VecDeque::new(),
             start: 0,
             sent: 0,
@@ -802,8 +820,8 @@ impl Session {
         self.start + self.shown.len() as u64
     }
 
-    async fn run(mut self, inbox: mpsc::UnboundedReceiver<Event>) {
-        let reason = self.converse(inbox).await;
+    async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Event>) {
+        let reason = self.converse(&mut inbox).await;
         tracing::info!(id = %self.id, device = %self.device, reason, "a terminal ended");
         let (typed, shown) = (self.typed.cast_signed(), self.end().cast_signed());
         if self.is_stored
@@ -812,10 +830,13 @@ impl Session {
         {
             tracing::error!(error = %e, "noting that a terminal ended failed");
         }
+        if !self.was_seen {
+            let _ = timeout(LATE_BROWSER, tell_late(&mut inbox, &reason)).await;
+        }
     }
 
     /// Carries bytes both ways until it is over; why it is.
-    async fn converse(&mut self, mut inbox: mpsc::UnboundedReceiver<Event>) -> String {
+    async fn converse(&mut self, inbox: &mut mpsc::UnboundedReceiver<Event>) -> String {
         let agents = self.rmm.agents.clone();
         let created = Instant::now();
         let mut device: Option<Side> = None;
@@ -978,6 +999,7 @@ impl Session {
 
     /// A browser is here: it gets what it does not have yet.
     fn attached(&mut self, to: &mpsc::UnboundedSender<Out>, position: Option<u64>) {
+        self.was_seen = true;
         let end = self.end();
         let from = position.map_or(self.start, |p| p.clamp(self.start, end));
         (self.sent, self.drawn) = (from, from);

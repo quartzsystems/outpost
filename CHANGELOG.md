@@ -27,5 +27,16 @@ All notable changes to Outpost are recorded here. Add entries under
 - Alerts open when a check fails (CPU, memory, disk space, a service, offline) and close
   when it passes again. They can be acknowledged or closed by hand, with the new
   permission `alerts.manage`, and send email to the addresses under Settings, Alerts.
+- Tasks (milestone M3), under Automations: Bash, Batch and PowerShell scripts, and tasks
+  built row by row in the Script Editor, with parameters, conditions and loops. They run
+  on the devices you select, exactly once, with their output shown as it appears. Devices
+  that are offline run them when they return.
+- Scheduled Tasks run a task once at a set time or repeatedly, on devices, a site, a
+  company or all of them. Task History shows everything that ran and how it ended.
+- A terminal on a device, in the browser, from its Remote button.
+- Policies can turn Scripts and Terminal off. The new permissions are `scripts.manage` and
+  `terminal.connect`. Devices do only what the server has signed.
 - Device Groups is now called Groups, at `/groups`.
 - The server may hold up to 65,536 open files, for the agents' connections.
+- A server short of memory no longer calls a right password wrong when signing in; it
+  answers with an error.

@@ -6,8 +6,8 @@ by PostgreSQL. It is installed from a `.deb` or `.rpm` and runs under systemd.
 It has two components in one service: the RMM (`rmm`) and remote desktop (`remote`).
 Each is a crate with its own routes, mounted by `api`, and each has an agent on every
 device. So far devices enroll, connect, report what they are and how they are doing,
-run the checks of their policy and update themselves; patching and remote sessions
-come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
+run the checks of their policy, run tasks, open terminals and update themselves;
+patching and remote sessions come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
 from; the two share no code or database.
 
 ## Processes and runtime
@@ -21,6 +21,7 @@ browser ──HTTPS──> reverse proxy ──HTTP──> outpost serve ──>
                                              └─ everything else: embedded SPA
 
 outpost-agent ─────────WSS──> reverse proxy ──> /api/v1/rmm/agent
+        └ for each terminal ─> reverse proxy ──> /api/v1/rmm/agent/terminal
 outpost-remote-agent ──WSS──> reverse proxy ──> /api/v1/remote/agent
 ```
 
@@ -38,25 +39,29 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | Crate | Role | May depend on |
 |---|---|---|
 | `core/release` | `VERSION` and build id, read from the root `VERSION` file at build time | nothing |
-| `core/model` | Domain types, typed ids (UUIDv7), validation | `release` |
+| `core/model` | Domain types, typed ids (UUIDv7), validation | `release`, `task` |
+| `core/task` | What the Script Editor builds: the document, its checks, variables, and the interpreter that runs it. Shared by the server, the agents and the tests | nothing |
 | `security/authn` | argon2id password hashing, session tokens, CSRF tokens, TOTP, recovery codes | `model` |
 | `security/authz` | `authorize(actor, action, resource)` | `model` |
 | `security/vault` | Envelope encryption: master key, data keys, seal/open | nothing |
-| `security/signing` | Ed25519: device keys, the handshake agents sign, signed manifests; bins `agent-keygen` and `agent-manifest` | nothing |
+| `security/signing` | Ed25519: device keys, the handshake agents sign, signed commands, signed manifests; bins `agent-keygen` and `agent-manifest` | nothing |
 | `protocol/wire` | The Protobuf messages between agents and server, close codes, heartbeat times | nothing |
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
 | `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
-| `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email; scripts and patching as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules and terminals; patching as it is built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at. Calls the systems' own interfaces; the only crate with `unsafe` | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; with `platform/pty` the only crate with `unsafe` | nothing |
+| `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
 | `agent/monitor` | What `outpost-agent` measures and checks: samples, minutes, live samples, inventory, the policy's checks | `agent`, `platform/*`, `wire` |
-| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor` |
+| `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
+| `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `terminals` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
 | `agent/sim` | Simulated devices for the tests and the load test | `signing`, `wire` |
 
@@ -140,7 +145,9 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
 `0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
 `0007_instance` (instance keys and settings), `0008_devices` (enrollment tokens and
-devices) and `0009_monitoring` (policies, metrics, inventory and alerts).
+devices), `0009_monitoring` (policies, metrics, inventory and alerts),
+`0010_command_keys` and `0011_tasks` (tasks, jobs and their runs, schedules and
+terminal sessions).
 
 ## Devices and their agents
 
@@ -222,6 +229,74 @@ and volume, which a unique index makes sure of.
 **Email.** Opening an alert marks it as due in the same transaction. One task sends what
 is due, keeps to 20 in 10 minutes over restarts too (`rmm_alert_emails`), and never holds
 up an alert.
+
+## Tasks
+
+**Signed commands.** TLS may end at a proxy, so a device does nothing merely because it
+arrived over its connection. The server has an Ed25519 command key (`rmm_command_keys`,
+its private half sealed). A device gets the public half when it enrolls and keeps it in
+`device.toml`; one enrolled before there was a key takes the first it is sent. Every job
+and every terminal ticket is signed over its purpose, the device, the run or session, an
+expiry of five minutes and a hash of exactly what is to run (`signing::Command`). It is
+signed anew each time it is sent. The agent refuses and reports
+(`device.command_refused`) what is not signed, has expired or is meant for another
+device. A new command key is itself signed with the one before.
+
+**A task** is a script or, from the Script Editor, a document of rows. Every save is a new
+version. The document is typed all the way: `core/task` defines it, checks it when it is
+saved, and interprets it on the device. Its interpreter asks a `Host` to run scripts,
+print and wait, so its tests need no device. Values reach a script as environment
+variables `OUTPOST_NAME` and are never put into its text.
+
+**Jobs and runs.** A job is one request to run one version on some devices, a run is that
+on one device. Both are committed before anything is sent, and no transaction is open
+while devices are contacted. One task, the courier (`rmm/deliver.rs`), sends jobs, at
+most 100 every 50 ms. It sends a run again after 30 seconds, or when the device
+connects, until the device says that it holds it, and ends what has expired.
+
+**Once.** The device appends the run's id to its record (`tasks/`, in its state
+directory), and flushes it to the disk, before it starts anything. An id on record is
+never started again; the agent answers with what became of it. A run that was going on
+when the agent or the machine stopped is reported as failed, "interrupted". What becomes
+of a run, and what it prints, goes through a third queue on disk (see Monitoring), so it
+arrives once, too.
+
+**Ending.** A script and everything it started end together (`service::contained`): in a
+job object on Windows, a process group on macOS, and on Linux in a transient systemd
+unit of its own, which also puts it outside of the agent's sandbox.
+
+**Output.** The device keeps the first and the last 512 KB of a run. While a page shows a
+run, the browser says so every few seconds, and the agent also sends what is printed
+within 50 ms; each piece says at which byte it begins, so what comes twice or late does
+no harm. The agent replaces the values of secret parameters with `***` before anything
+leaves the device or is written to its queue.
+
+**Secrets.** The values of secret parameters are sealed with the `commands` instance key
+and deleted when the job or the scheduled task that holds them ends.
+
+**Schedules.** `rmm_scheduled_tasks.next_at` says when an entry is due. One task sleeps
+until the earliest, claims it with `for update skip locked`, starts its job and sets the
+next time in one transaction. After the server was down each fires once. Local times are
+kept across daylight saving changes with the time zones compiled in.
+
+## Terminals
+
+`POST /devices/{id}/terminal` creates a session, sends the device a signed ticket and
+answers with an address that is good once, for 30 seconds. The agent opens a connection of
+its own for the session, proves who it is and presents the ticket; the browser connects to
+the address. One task for each session (`rmm/terminals.rs`) joins the two and passes on
+bytes as they come.
+
+Every hop is bounded. The browser says how much it has drawn; more than 256 KB beyond that
+is not read from the device, whose agent then does not read from the shell. What is typed
+goes the other way on its own and is held back in the browser until the device has taken
+it, so Ctrl+C gets through while output waits. The last 64 KB shown are kept: a browser
+that lost its connection comes back within 30 seconds and goes on at the byte it has.
+
+A session ends on Disconnect, when the shell exits, 30 seconds after the browser is gone,
+after 30 minutes without input, when the user is signed out or loses the right, when the
+policy turns Terminal off, or with the device's connection. The shell and all it started
+end with it. `rmm_terminal_sessions` says who had one, not what was typed.
 
 ## Signing in
 
@@ -320,4 +395,7 @@ data key, with the owning row id as associated data.
 a runner of each system, compares their inventory with what the system says, and fills a
 volume with and without a connection. `ci/load-test.sh` has 2,000 simulated agents work
 for ten minutes against the packaged server, stay away for five and return, and then
-compares every stored row with what was measured.
+compares every stored row with what was measured. `ci/load-test.sh BIN tasks` runs a task
+on 2,000 while they stay, while 500 of them leave at different moments and while the
+server is killed, compares every run with what its device did, and has 50 terminals show
+1 MB each. The agents' test also runs a task of each kind, a schedule and a terminal.

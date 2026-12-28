@@ -170,8 +170,9 @@ again right away. It needs the database but not the master key.
 ### Rotating keys
 
 Users' authenticator secrets and the SMTP password are encrypted with a key kept in
-the database, the `auth` instance key, wrapped in turn by the master key in
-`/etc/outpost/master.key`. `outpost keys` replaces either. Each command
+the database, the `auth` instance key. Another, `commands`, encrypts the key that signs
+what devices are to do, and the values of secret parameters. The master key in
+`/etc/outpost/master.key` wraps both. `outpost keys` replaces any of them. Each command
 stops if Outpost is running, does everything in one transaction, checks that what it
 wrote opens with the new key before committing, and writes an audit entry (counts
 only). Take a database backup first.
@@ -187,6 +188,10 @@ sudo -u outpost outpost keys rotate-master --new-key-file /etc/outpost/master.ke
 # The auth key may be known (a database dump together with the master key leaked):
 # make a new one and seal everything it protected with it.
 sudo -u outpost outpost keys rotate-instance --purpose auth
+
+# The same for what signs commands. Devices get the new key when they connect, signed
+# with the one before.
+sudo -u outpost outpost keys rotate-instance --purpose commands
 
 sudo systemctl start outpost
 ```
@@ -254,6 +259,30 @@ has been offline for 5 minutes. Policies are under Endpoints.
   every 100 devices in 30 days. Lowering it frees the space within an hour.
 - While a device cannot reach the server it goes on measuring and checking, and delivers
   up to seven days of it afterwards.
+
+### Tasks and terminals
+
+Tasks, under Automations, are Bash, Batch or PowerShell scripts, or built row by row in
+the Script Editor. They and terminals run as the system account: SYSTEM on Windows, root
+on macOS and Linux. Whoever may change or run them has full control over the devices, so
+look at who has these permissions under Settings, Roles:
+
+| Permission | Lets them | Built-in roles that have it |
+|---|---|---|
+| `scripts.manage` | write and change tasks; needs access to all companies | Administrator, Manager |
+| `scripts.run` | run and schedule tasks on devices of their companies | Administrator, Manager, Technician |
+| `terminal.connect` | open a terminal on devices of their companies | Administrator, Manager, Technician |
+
+- The policy of a device has switches for **Scripts** and **Terminal**. The device itself
+  keeps to them, whatever the server sends.
+- A task runs once. A device that is offline runs it when it returns, within 24 hours
+  unless you choose otherwise.
+- Secret parameters are encrypted, never shown again and replaced with `***` in the
+  output. A script can still pass them on, or print them in another form.
+- Output is kept for 90 days; Settings, Tasks changes that. Task History itself is kept.
+- Devices added before this version get the server's command key once their agent has
+  updated itself; tasks wait until then.
+- Terminals are WebSocket connections, which the reverse proxy must pass (see above).
 
 ### Updates
 

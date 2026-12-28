@@ -6,6 +6,8 @@
 //! a machine behind them. For the server's tests and the load test, so they
 //! speak plain `http://` only and let their caller see, and break, each step.
 
+pub mod browser;
+
 use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};

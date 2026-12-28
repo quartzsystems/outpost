@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES]
+//! load-test SERVER EMAIL tasks [AGENTS]
 //! ```
 //!
 //! SERVER is a fresh instance on plain `http://`, EMAIL its administrator, whose
@@ -14,12 +15,19 @@
 //! each delivering what it measured every minute, while the pages of 50 are
 //! open. Then all are away for a little more than MINUTES (5), after which
 //! the servers among them have raised an alert, and come back with what they
-//! measured meanwhile. On Linux, `OUTPOST_PID` is the server's process, whose
-//! memory is looked at.
+//! measured meanwhile. On Linux, the file `OUTPOST_PID_FILE` has the server's
+//! process id, whose memory is looked at.
+//!
+//! The second form runs a task on all of them, while they stay, while a
+//! quarter of them lose their connection at different moments, and while the
+//! server is killed and started again; that is done by whoever started it when
+//! the file `OUTPOST_RESTART_FILE` appears, which is removed afterwards. Then
+//! 50 terminals show 1 MB each.
 
 mod admin;
 mod device;
 mod history;
+mod tasks;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -73,8 +81,8 @@ fn check(what: &str, met: bool, measured: &str) -> bool {
 
 /// The memory the server uses, where that can be told.
 fn memory() -> Option<u64> {
-    let pid = std::env::var("OUTPOST_PID").ok()?;
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let pid = std::fs::read_to_string(std::env::var("OUTPOST_PID_FILE").ok()?).ok()?;
+    let status = std::fs::read_to_string(format!("/proc/{}/status", pid.trim())).ok()?;
     let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
     let kb: u64 = line.trim().trim_end_matches("kB").trim().parse().ok()?;
     Some(kb * 1024)
@@ -334,12 +342,21 @@ async fn run() -> Outcome<bool> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (server, email) = match &arguments[..] {
         [server, email, ..] => (server.clone(), email.clone()),
-        _ => return Err("usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES]".into()),
+        _ => {
+            return Err(
+                "usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES] or tasks [AGENTS]"
+                    .into(),
+            );
+        }
     };
+    let password = std::env::var("OUTPOST_PASSWORD")?;
+    if arguments.get(2).is_some_and(|a| a == "tasks") {
+        let count: u32 = arguments.get(3).map_or(Ok(2000), |s| s.parse())?;
+        return tasks::run(&server, &email, &password, count).await;
+    }
     let count: u32 = arguments.get(2).map_or(Ok(2000), |s| s.parse())?;
     let stay = Duration::from_secs(arguments.get(3).map_or(Ok(600), |s| s.parse())?);
     let minutes: u64 = arguments.get(4).map_or(Ok(5), |s| s.parse())?;
-    let password = std::env::var("OUTPOST_PASSWORD")?;
 
     let (admin, token, seen) = {
         let server = server.clone();

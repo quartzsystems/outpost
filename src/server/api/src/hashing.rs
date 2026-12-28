@@ -51,7 +51,9 @@ async fn run<T: Send + 'static>(
 
 /// Checks `password` against a stored PHC string.
 pub async fn verify(state: &AppState, password: String, phc: String) -> ApiResult<bool> {
-    run(state, move || authn::verify_password(&password, &phc)).await
+    run(state, move || authn::verify_password(&password, &phc))
+        .await?
+        .map_err(ApiError::internal)
 }
 
 /// Spends as long as [`verify`] for an account that does not exist.

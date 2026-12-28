@@ -71,7 +71,7 @@
   position: absolute;
   top: calc(0.25rem * var(--mantine-scale));
   right: calc(-0.75rem * var(--mantine-scale));
-  z-index: 3;
+  z-index: 4;
 }
 
 /* No text selection while dragging the edge. */

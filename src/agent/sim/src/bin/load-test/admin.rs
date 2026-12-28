@@ -51,6 +51,10 @@ impl Admin {
         })
     }
 
+    pub fn cookie(&self) -> &str {
+        &self.cookie
+    }
+
     pub fn get(&self, path: &str) -> Outcome<Value> {
         let mut res = self
             .http
@@ -61,7 +65,7 @@ impl Admin {
         Ok(serde_json::from_str(&res.body_mut().read_to_string()?)?)
     }
 
-    fn send(&self, method: &str, path: &str, body: &Value) -> Outcome<Value> {
+    pub fn send(&self, method: &str, path: &str, body: &Value) -> Outcome<Value> {
         let url = format!("{}/api/v1{path}", self.server);
         let request = match method {
             "PUT" => self.http.put(url),
@@ -173,6 +177,21 @@ impl Admin {
                     times.entry(id.to_owned()).or_default().push(now);
                 }
                 _ => {}
+            }
+        })?;
+        Ok(seen)
+    }
+
+    /// Follows jobs: when the first run of each was shown to run.
+    pub fn watch_runs(&self) -> Outcome<Arc<Mutex<HashMap<String, Instant>>>> {
+        let seen = Arc::new(Mutex::new(HashMap::new()));
+        let into = seen.clone();
+        self.follow(move |event| {
+            for run in event["runs"].as_array().into_iter().flatten() {
+                if run["status"] == "running" {
+                    let job = run["job_id"].as_str().unwrap_or_default().to_owned();
+                    lock(&into).entry(job).or_insert_with(Instant::now);
+                }
             }
         })?;
         Ok(seen)

@@ -3,7 +3,7 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` and `docs/M2.md` the ones after it;
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M3.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
@@ -33,8 +33,9 @@ logos or their UI assets anywhere in code, docs or UI.
   Every mutation writes an `audit_log` row in the same transaction.
 - `src/web/app/src/api/schema.d.ts` is generated (`just gen-api`); never edit it.
 - **Agents.** What runs on devices is in `src/agent` and `src/platform` and never
-  depends on the server's crates. `unsafe` is allowed only in `platform/service`, each block
-  with a `SAFETY` comment. Never generate, read or ask for the agent signing key's
+  depends on the server's crates. `unsafe` is allowed only in `platform/service` and
+  `platform/pty`, each block with a `SAFETY` comment. A device does nothing the server
+  has not signed (`signing::Command`), and starts a run once at most. Never generate, read or ask for the agent signing key's
   private half; tests make throwaway keys.
 - **Components.** RMM code goes in `src/rmm`, remote desktop code in `src/remote`.
   The two never depend on each other; what both need lives in `core/`, `security/` or
@@ -42,14 +43,14 @@ logos or their UI assets anywhere in code, docs or UI.
   tables have no prefix. `ci/layers.sh` checks the dependencies.
 - Web UI: Mantine for components, forms and hooks, Tabler icons,
   TanStack Router (file routes) and TanStack Query over the generated
-  `openapi-fetch` client. No Tailwind, Sass, CSS-in-JS runtime, other component
+  `openapi-fetch` client; `@xterm/xterm` for the terminal. No Tailwind, Sass, CSS-in-JS runtime, other component
   library or global state library. Style with Mantine props and theme, CSS modules
   where needed; no hex colors or pixel font sizes in components. The theme lives
   only in `src/web/app/src/theme.ts`. Nothing is loaded from another origin.
 - Navigation is the left sidebar only. The main one (`layout/MainSidebar.tsx`) has
   exactly seven items, in this order: Dashboard, Clients, Endpoints, Alerts,
-  Automations, Patching, Settings. Clients, Endpoints and Settings are dropdowns
-  that hold pages; the others are single links until they have pages to hold. The
+  Automations, Patching, Settings. Clients, Endpoints, Automations and Settings are
+  dropdowns that hold pages; the others are single links until they have pages to hold. The
   pages under `/settings` are listed beside them (`layout/SettingsLayout.tsx`,
   `admin/pages.ts`), not in the sidebar. Inside a company, `CompanySidebar.tsx`
   shows headers with that company's pages. The header bar has no tabs; do not add
@@ -64,25 +65,31 @@ logos or their UI assets anywhere in code, docs or UI.
 
 ```
 src/core/model       domain types, ids, validation (no I/O)
+src/core/task        the Script Editor's document, its checks and its interpreter, for
+                     the server and the agents
 src/core/release     VERSION and build id, read at build time
 src/security/authn   argon2id, session and CSRF tokens, TOTP, recovery codes
 src/security/authz   authorize(actor, action, resource)
 src/security/vault   envelope encryption (master key, seal/open)
-src/security/signing Ed25519: device keys, the handshake, signed agent manifests;
+src/security/signing Ed25519: device keys, the handshake, signed commands and manifests;
                      bins agent-keygen and agent-manifest
 src/protocol/wire    Protobuf messages between agents and the server (proto/)
 src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
 src/platform/facts   what a device is, how it is doing and what it is made of: facts,
                      measuring, inventory
-src/platform/service services on Windows, macOS and Linux
+src/platform/service services on Windows, macOS and Linux; programs that end with all
+                     they started
+src/platform/pty     pseudo terminals
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log
 src/agent/monitor    what outpost-agent measures, reports and checks
+src/agent/tasks      running tasks, once each
+src/agent/terminals  terminals on a device
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
-src/agent/sim        simulated devices; bins tls-proxy and load-test
+src/agent/sim        simulated devices; bins tls-proxy, load-test and terminal
 src/server/http      what api, rmm and remote share: Problem errors, extractors,
                      the session a handler reads, client address, rate limits,
                      the mailer
@@ -123,7 +130,8 @@ just build          web build + static musl binary (Linux)
 just package        .deb, .rpm and SHA256SUMS into dist/ (Linux)
 just package-next   the same build as the next patch version, into dist-next/
 just install-test IMAGE   install/update test in a container
-just load-test      2,000 simulated agents against a release build, about 20 minutes
+just load-test      2,000 simulated agents against a release build, about 20 minutes;
+                    `just load-test tasks` for tasks and terminals, about 2
 ```
 
 `DATABASE_URL` defaults to the dev database,

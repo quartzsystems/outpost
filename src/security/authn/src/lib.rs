@@ -63,15 +63,23 @@ pub fn hash_password(password: &str) -> Result<String, Error> {
         .map_err(|e| Error::Hash(e.to_string()))
 }
 
-/// Verifies a password against a stored PHC string. Any error (including a
-/// malformed hash) is a failed verification.
-pub fn verify_password(password: &str, phc: &str) -> bool {
+/// Verifies a password against a stored PHC string. A malformed hash is a
+/// failed verification; too little memory to compute one is an error, since it
+/// says nothing about the password.
+pub fn verify_password(password: &str, phc: &str) -> Result<bool, Error> {
     if password.len() > MAX_PASSWORD_BYTES {
-        return false;
+        return Ok(false);
     }
-    Argon2::default()
-        .verify_password(password.as_bytes(), phc)
-        .is_ok()
+    verdict(Argon2::default().verify_password(password.as_bytes(), phc))
+}
+
+fn verdict(result: argon2::password_hash::Result<()>) -> Result<bool, Error> {
+    use argon2::password_hash::Error as E;
+    match result {
+        Ok(()) => Ok(true),
+        Err(e @ E::OutOfMemory) => Err(Error::Hash(e.to_string())),
+        Err(_) => Ok(false),
+    }
 }
 
 /// Spends the same time as a real verification, for unknown accounts, so login
@@ -135,11 +143,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn too_little_memory_is_not_a_wrong_password() {
+        use argon2::password_hash::Error as E;
+        assert!(verdict(Ok(())).unwrap());
+        assert!(!verdict(Err(E::PasswordInvalid)).unwrap());
+        assert!(verdict(Err(E::OutOfMemory)).is_err());
+    }
+
+    #[test]
     fn hashes_are_argon2id_and_verify() {
         let h = hash_password("correct horse battery").unwrap();
         assert!(h.starts_with("$argon2id$"));
-        assert!(verify_password("correct horse battery", &h));
-        assert!(!verify_password("wrong horse battery", &h));
+        assert!(verify_password("correct horse battery", &h).unwrap());
+        assert!(!verify_password("wrong horse battery", &h).unwrap());
     }
 
     #[test]
@@ -163,8 +179,8 @@ mod tests {
 
     #[test]
     fn malformed_hash_never_verifies() {
-        assert!(!verify_password("anything at all", "not-a-hash"));
-        assert!(!verify_password("anything at all", ""));
+        assert!(!verify_password("anything at all", "not-a-hash").unwrap());
+        assert!(!verify_password("anything at all", "").unwrap());
         dummy_verify("anything at all");
     }
 

@@ -262,10 +262,16 @@ jobs:
       - run: ci/install-test.sh "${{ matrix.image }}" dist dist-next
 
   load-test:
-    name: load test
+    name: load test (${{ matrix.part }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: monitoring, arguments: "" }
+          - { part: tasks, arguments: tasks }
     env:
       DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
     steps:
@@ -283,4 +289,4 @@ jobs:
           dpkg-deb -x dist/outpost_*_amd64.deb package
           cp package/usr/bin/outpost target/release/outpost
       - run: ci/test-postgres.sh
-      - run: ci/load-test.sh target/release
+      - run: ci/load-test.sh target/release ${{ matrix.arguments }}

@@ -111,13 +111,14 @@ install-test image:
     ci/install-test.sh {{image}} dist dist-next
 
 # 2,000 simulated agents against a release build of the server: ten minutes of
-# work, five and a half away, and their return, in a database of its own.
-load-test: db-up
+# work, five and a half away, and their return. Or `just load-test tasks`: tasks
+# and terminals, about two minutes. In a database of its own.
+load-test *arguments: db-up
     sqlx database drop -y --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     sqlx database create --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     mkdir -p src/web/app/dist
     cargo build --release --locked -p outpost -p sim
-    DATABASE_URL="$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")" ci/load-test.sh "${CARGO_TARGET_DIR:-target}/release"
+    DATABASE_URL="$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")" ci/load-test.sh "${CARGO_TARGET_DIR:-target}/release" {{arguments}}
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.

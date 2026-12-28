@@ -312,10 +312,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(authn::verify_password(
-            "a brand new password",
-            &creds.password_hash
-        ));
+        assert!(authn::verify_password("a brand new password", &creds.password_hash).unwrap());
         assert!(creds.password_change_required);
         let left = creds.password_expires_at.unwrap() - time::OffsetDateTime::now_utc();
         assert!(left > time::Duration::days(6) && left <= time::Duration::days(7));

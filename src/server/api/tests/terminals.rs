@@ -37,22 +37,24 @@ struct Browser {
 
 impl Browser {
     async fn open(bed: &Bed, s: &Session, address: &str) -> Result<Self, u16> {
+        let mut browser = Self::connect(bed, s, address).await?;
+        let first = browser.control().await;
+        assert_eq!(first["type"], "attached");
+        browser.position = first["position"].as_u64().unwrap();
+        Ok(browser)
+    }
+
+    async fn connect(bed: &Bed, s: &Session, address: &str) -> Result<Self, u16> {
         let url = bed.server.replacen("http://", "ws://", 1) + address;
         let mut request = url.into_client_request().unwrap();
         request
             .headers_mut()
             .insert("cookie", s.cookie.parse().unwrap());
         match connect_async(request).await {
-            Ok((socket, _)) => {
-                let mut browser = Self {
-                    socket,
-                    position: 0,
-                };
-                let first = browser.control().await;
-                assert_eq!(first["type"], "attached");
-                browser.position = first["position"].as_u64().unwrap();
-                Ok(browser)
-            }
+            Ok((socket, _)) => Ok(Self {
+                socket,
+                position: 0,
+            }),
             Err(tungstenite::Error::Http(res)) => Err(res.status().as_u16()),
             Err(e) => panic!("{e}"),
         }
@@ -421,6 +423,29 @@ async fn it_ends_when_the_policy_or_the_user_changes(pool: PgPool) {
     assert_eq!(
         (status, &problem["code"]),
         (StatusCode::CONFLICT, &json!("terminal_off"))
+    );
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_refusal_waits_for_the_browser(pool: PgPool) {
+    let bed = Bed::new(pool).await;
+    let (device, mut c) = bed.online(1).await;
+    let (_, opened) = bed.terminal(&bed.admin, &device.id).await;
+    let refused = ticket(&mut c).await;
+    c.send(wire::CommandRefused {
+        purpose: wire::command_refused::Purpose::Terminal.into(),
+        id: refused.session_id,
+        reason: "its policy has Terminal off".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(bed.sessions(&device.id).await.len(), 1);
+    let mut late = Browser::connect(&bed, &bed.admin, address(&opened))
+        .await
+        .unwrap();
+    assert_eq!(
+        late.ended(SOON).await,
+        "the device refused it: its policy has Terminal off"
     );
 }
 
