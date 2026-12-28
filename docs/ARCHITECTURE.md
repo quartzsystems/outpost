@@ -5,8 +5,9 @@ by PostgreSQL. It is installed from a `.deb` or `.rpm` and runs under systemd.
 
 It has two components in one service: the RMM (`rmm`) and remote desktop (`remote`).
 Each is a crate with its own routes, mounted by `api`, and each has an agent on every
-device. So far devices enroll, connect, report what they are and update themselves;
-monitoring and remote sessions come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
+device. So far devices enroll, connect, report what they are and how they are doing,
+run the checks of their policy and update themselves; patching and remote sessions
+come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
 from; the two share no code or database.
 
 ## Processes and runtime
@@ -44,17 +45,18 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `security/signing` | Ed25519: device keys, the handshake agents sign, signed manifests; bins `agent-keygen` and `agent-manifest` | nothing |
 | `protocol/wire` | The Protobuf messages between agents and server, close codes, heartbeat times | nothing |
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
-| `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, and the hub of connected agents | `signing`, `wire`, `db`, `model`, `authz` |
-| `rmm/rmm` | The RMM component: devices, monitoring, policies, scripts and patching, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
+| `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email; scripts and patching as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
-| `platform/facts` | What a device is: names, versions, type, virtual, last user, last restart | nothing |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove. With `facts` calls the systems' own interfaces; the only crate with `unsafe` | nothing |
-| `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting | `signing`, `wire` |
+| `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at. Calls the systems' own interfaces; the only crate with `unsafe` | nothing |
+| `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
-| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent` |
+| `agent/monitor` | What `outpost-agent` measures and checks: samples, minutes, live samples, inventory, the policy's checks | `agent`, `platform/*`, `wire` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
 | `agent/sim` | Simulated devices for the tests and the load test | `signing`, `wire` |
 
@@ -137,8 +139,8 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
 
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
 `0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
-`0007_instance` (instance keys and settings) and `0008_devices` (enrollment tokens and
-devices).
+`0007_instance` (instance keys and settings), `0008_devices` (enrollment tokens and
+devices) and `0009_monitoring` (policies, metrics, inventory and alerts).
 
 ## Devices and their agents
 
@@ -180,6 +182,46 @@ as `device.update_refused`. A version that failed is tried again after 6 hours.
 **Which agents a server has.** The packages carry the binaries and the signed
 manifest in `/usr/share/outpost/agents`, always of the server's own version: a release
 build does not start with others. See `docs/releasing.md` for the key.
+
+## Monitoring
+
+**Policies.** A device has exactly one: its own, else its site's, else its company's,
+else the instance's default (the view `rmm_device_policies`). Every edit of any policy
+takes the next number of one sequence, so a version alone names a policy in one state.
+The server sends each agent its policy after the welcome and whenever it changes; the
+agent keeps it on disk and answers with the version it runs.
+
+**Measuring.** `outpost-agent` samples every 5 seconds and keeps two minutes in memory.
+Each minute becomes one record in a queue on disk (`agent/link/queue.rs`), which leaves
+it only when the server has acknowledged it. The queue is an append-only file with a
+checksum on every entry; a torn end is cut off. It holds seven days. After reconnecting
+a backlog waits up to 15 seconds and goes out 60 minutes at a time with a pause between
+messages, oldest first.
+
+**Storing.** The server gathers minutes of all devices for up to a second and writes them
+in one statement, together with how far it now has each queue (`rmm_device_queues`), and
+acknowledges after the commit. A number it already has is acknowledged and not stored
+again. `rmm_metric_samples` has a partition for each day; a job makes tomorrow's and
+drops those past the retention. Up to 24 hours are shown by the minute, longer ranges as
+hourly averages. A device whose clock is more than 30 seconds off has its times corrected
+by the difference measured at the handshake.
+
+**Live.** `POST /devices/{id}/watch` holds for 30 seconds, and an open page repeats it.
+While anybody watches, the server has the agent send its samples, passes them to the
+event streams of the sessions that watch, and stores none.
+
+**Inventory.** The agent sends a hash of it when connecting and every hour, and the
+inventory itself only if the server asks for it because it has another one.
+
+**Checks** run in the agent on its own samples, so they need no connection; only Offline
+runs in the server, every 10 seconds, from "last seen" and the hub. An alert opens once a
+check has failed for its time and closes after it has passed for 2 minutes. Alert events
+have a queue of their own on the device. At most one alert is open for a device, check
+and volume, which a unique index makes sure of.
+
+**Email.** Opening an alert marks it as due in the same transaction. One task sends what
+is due, keeps to 20 in 10 minutes over restarts too (`rmm_alert_emails`), and never holds
+up an alert.
 
 ## Signing in
 
@@ -275,5 +317,7 @@ data key, with the owning row id as associated data.
    `apt-get`/`dnf`. Package scripts own all install and upgrade behaviour.
 
 `ci/agent-test.sh` installs, updates, breaks, rolls back and removes real services on
-a runner of each system. `ci/load-test.sh` holds 2,000 simulated agents for five minutes
-against the packaged server.
+a runner of each system, compares their inventory with what the system says, and fills a
+volume with and without a connection. `ci/load-test.sh` has 2,000 simulated agents work
+for ten minutes against the packaged server, stay away for five and return, and then
+compares every stored row with what was measured.

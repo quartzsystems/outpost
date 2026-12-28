@@ -3,8 +3,8 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff; `docs/ARCHITECTURE.md` describes how the pieces
-fit.
+`docs/M0.md` is the founding handoff, `docs/M1.md` and `docs/M2.md` the ones after it;
+`docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
 logos or their UI assets anywhere in code, docs or UI.
@@ -73,16 +73,19 @@ src/security/signing Ed25519: device keys, the handshake, signed agent manifests
 src/protocol/wire    Protobuf messages between agents and the server (proto/)
 src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
-src/platform/facts   what a device is (host name, OS, type, last user, last restart)
+src/platform/facts   what a device is, how it is doing and what it is made of: facts,
+                     measuring, inventory
 src/platform/service services on Windows, macOS and Linux
-src/agent/link       an agent's connection: enroll, handshake, reconnect
+src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log
+src/agent/monitor    what outpost-agent measures, reports and checks
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
 src/agent/sim        simulated devices; bins tls-proxy and load-test
 src/server/http      what api, rmm and remote share: Problem errors, extractors,
-                     the session a handler reads, client address, rate limits
+                     the session a handler reads, client address, rate limits,
+                     the mailer
 src/rmm/rmm          the RMM component: its routes under /api/v1/rmm
 src/remote/remote    the remote desktop component: its routes under /api/v1/remote
 src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
@@ -120,7 +123,7 @@ just build          web build + static musl binary (Linux)
 just package        .deb, .rpm and SHA256SUMS into dist/ (Linux)
 just package-next   the same build as the next patch version, into dist-next/
 just install-test IMAGE   install/update test in a container
-just load-test      2,000 simulated agents for five minutes against a release build
+just load-test      2,000 simulated agents against a release build, about 20 minutes
 ```
 
 `DATABASE_URL` defaults to the dev database,

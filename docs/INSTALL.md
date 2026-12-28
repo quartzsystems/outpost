@@ -239,6 +239,22 @@ sudo ./outpost-setup install --silent --url https://outpost.example.com --token 
 
 Installing again on the same machine replaces the agents and keeps the device.
 
+### Monitoring
+
+Every device has a **policy**: which checks run on it and which features it has. The
+Default policy applies until you assign another to a company, a site or a device; the
+nearest one wins. It warns about CPU or memory above 90% for 15 minutes, and raises a
+critical alert when the system volume has under 10% free, any volume under 5%, or a server
+has been offline for 5 minutes. Policies are under Endpoints.
+
+- **Email.** Enter who is to get it under Settings, Alerts. It uses the mail server set up
+  under Settings, General, Email, and is sent for critical alerts only unless you choose
+  otherwise.
+- **History** is kept for 30 days; Settings, Alerts changes that. Expect about 7 GB for
+  every 100 devices in 30 days. Lowering it frees the space within an hour.
+- While a device cannot reach the server it goes on measuring and checking, and delivers
+  up to seven days of it afterwards.
+
 ### Updates
 
 Agents update themselves to the server's version within about 10 minutes of a server
