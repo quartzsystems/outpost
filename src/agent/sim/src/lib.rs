@@ -10,12 +10,12 @@ use std::{fmt, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use signing::{Handshake, Key, PublicKey, Role};
+use signing::{Command, Handshake, Key, PublicKey, Purpose, Role};
 use tokio::{net::TcpStream, time::Instant};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use wire::{
-    AgentMessage, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello, Policy, ServerMessage,
-    Welcome, server_message::Body,
+    AgentMessage, CommandKeyTrusted, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello,
+    JobContent, JobContents, Message as _, Policy, ServerMessage, Welcome, server_message::Body,
 };
 
 /// Why a simulated step failed.
@@ -166,6 +166,55 @@ impl Device {
     }
 }
 
+/// A job as a device got it, signed by its server.
+#[derive(Debug, Clone)]
+pub struct Received {
+    pub run_id: String,
+    pub content: JobContent,
+}
+
+impl Received {
+    pub fn value(&self, name: &str) -> Option<&str> {
+        let variable = self.content.variables.iter().find(|v| v.name == name);
+        variable.map(|v| v.value.as_str())
+    }
+}
+
+impl Device {
+    /// Checks a whole job as a real device does before it does anything.
+    pub fn verify(&self, contents: &JobContents) -> Result<Received, Error> {
+        let content = contents.whole().ok_or_else(|| other("not all of it"))?;
+        Command {
+            purpose: Purpose::Job,
+            device_id: &self.id,
+            id: &contents.job.run_id,
+            expires_at: contents.job.expires_at,
+            content,
+        }
+        .verify(
+            &self.command_key,
+            &contents.job.signature,
+            self.clock_ms.unwrap_or_else(now_ms) / 1000,
+        )
+        .map_err(other)?;
+        Ok(Received {
+            run_id: contents.job.run_id.clone(),
+            content: JobContent::decode(content).map_err(other)?,
+        })
+    }
+
+    /// Connects `outpost-agent`, and says whose commands it takes.
+    pub async fn connect_ready(&self) -> Result<Connection, Error> {
+        let mut connection = self.connect(Role::Rmm).await?;
+        connection
+            .send(CommandKeyTrusted {
+                public_key: self.command_key.to_bytes().to_vec(),
+            })
+            .await?;
+        Ok(connection)
+    }
+}
+
 /// The time, in milliseconds since 1970.
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -256,6 +305,25 @@ impl Connection {
         tokio::time::timeout(limit, self.next())
             .await
             .map_err(|_| other("the server said nothing in time"))?
+    }
+
+    /// The next job for this device, which must come within `limit`. Other
+    /// messages are skipped.
+    pub async fn next_job(&mut self, device: &Device, limit: Duration) -> Result<Received, Error> {
+        let until = Instant::now() + limit;
+        let mut coming: Option<JobContents> = None;
+        loop {
+            match self.next_within(until - Instant::now()).await? {
+                Body::Job(job) => coming = JobContents::new(job),
+                Body::JobPart(part) if !coming.as_mut().is_some_and(|c| c.add(&part)) => {
+                    return Err(other("a part that does not fit"));
+                }
+                _ => {}
+            }
+            if let Some(c) = coming.as_ref().filter(|c| c.whole().is_some()) {
+                return device.verify(c);
+            }
+        }
     }
 
     /// Keeps the connection alive as an agent does until `until`, or until it

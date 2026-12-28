@@ -203,7 +203,12 @@ impl Link {
                             body @ (Body::Policy(_)
                             | Body::Stream(_)
                             | Body::InventoryWanted(_)
-                            | Body::CommandKey(_)),
+                            | Body::CommandKey(_)
+                            | Body::Job(_)
+                            | Body::JobPart(_)
+                            | Body::CancelRun(_)
+                            | Body::WatchRuns(_)
+                            | Body::OpenTerminal(_)),
                         ) => {
                             let _ = self.events.send(Event::Message(body));
                         }

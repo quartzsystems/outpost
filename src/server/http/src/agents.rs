@@ -97,6 +97,7 @@ struct Connection {
     serial: u64,
     commands: mpsc::UnboundedSender<Command>,
     since: Instant,
+    peer: Peer,
 }
 
 /// Whose message it is.
@@ -177,6 +178,13 @@ impl Agents {
     pub fn online_for(&self, device: DeviceId, agent: AgentKind) -> Option<Duration> {
         let connections = self.connections();
         Some(connections.get(&(device, agent))?.since.elapsed())
+    }
+
+    /// The end of `span` from now by an agent's clock: see [`Peer::until`].
+    /// `None` if it is not connected.
+    pub fn until(&self, device: DeviceId, agent: AgentKind, span: Duration) -> Option<i64> {
+        let connections = self.connections();
+        Some(connections.get(&(device, agent))?.peer.until(span))
     }
 
     /// Says something to an agent, if it is connected.
@@ -510,6 +518,7 @@ impl Agents {
             serial,
             commands,
             since: Instant::now(),
+            peer,
         };
         let old = self
             .connections()

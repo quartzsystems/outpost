@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct company_id from rmm_job_runs\n         where job_id = $1 and ($2::uuid[] is null or company_id = any($2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_job_runs",
+            "name": "company_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "894b3997351b864d6117e3322ba4988c8ee93849ab686979a4cdc51f676cbacd"
+}

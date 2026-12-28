@@ -78,7 +78,12 @@ impl Outbox {
         self.queue().messages.retain(|(_, m)| {
             !matches!(
                 m.body,
-                Some(Body::LiveSamples(_) | Body::InventoryPart(_) | Body::InventoryHash(_))
+                Some(
+                    Body::LiveSamples(_)
+                        | Body::InventoryPart(_)
+                        | Body::InventoryHash(_)
+                        | Body::LiveOutput(_)
+                )
             )
         });
     }

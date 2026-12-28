@@ -17,15 +17,19 @@
 mod agent;
 mod alerts;
 mod commands;
+mod deliver;
 mod devices;
 mod downloads;
 mod enroll;
 mod events;
 mod inventory;
+mod jobs;
 mod live;
 mod mail;
 mod metrics;
 mod policies;
+mod runs;
+mod start;
 mod status;
 mod tasks;
 mod tokens;
@@ -66,7 +70,20 @@ pub struct Rmm {
     mail_due: Arc<Notify>,
     key: Arc<vault::DataKey>,
     command_keys: CommandKeys,
+    deliveries: deliver::Deliveries,
+    reported: mpsc::Sender<runs::Reported>,
+    /// What the tasks behind the two above take.
+    for_runs: Arc<Mutex<Option<ForRuns>>>,
+    watching: runs::Watching,
+    counting: runs::Counting,
+    /// The setting for how long output is kept.
+    output_days_changed: Arc<Notify>,
 }
+
+type ForRuns = (
+    mpsc::UnboundedReceiver<deliver::Deliver>,
+    mpsc::Receiver<runs::Reported>,
+);
 
 impl Rmm {
     /// `key` is the one the SMTP password is sealed with.
@@ -78,6 +95,8 @@ impl Rmm {
         command_keys: CommandKeys,
     ) -> Self {
         let (minutes, to_write) = metrics::channel();
+        let (deliveries, to_deliver) = mpsc::unbounded_channel();
+        let (reported, reports) = runs::channel();
         Self {
             pool,
             agents,
@@ -92,6 +111,12 @@ impl Rmm {
             mail_due: Arc::new(Notify::new()),
             key,
             command_keys,
+            deliveries,
+            reported,
+            for_runs: Arc::new(Mutex::new(Some((to_deliver, reports)))),
+            watching: runs::Watching::default(),
+            counting: runs::Counting::default(),
+            output_days_changed: Arc::new(Notify::new()),
         }
     }
 
@@ -103,12 +128,21 @@ impl Rmm {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take();
-        if let Some(to_write) = to_write {
+        let for_runs = self
+            .for_runs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let (Some(to_write), Some((to_deliver, reports))) = (to_write, for_runs) {
             tokio::join!(
                 self.clone().write_minutes(to_write),
                 self.clone().keep_streams(),
                 self.clone().watch_offline(),
                 mail::Mailing::new(self.clone()).run(),
+                self.clone().deliver(to_deliver),
+                self.clone().write_runs(reports),
+                self.clone().count_jobs(),
+                self.clone().tidy_runs(),
             );
         }
     }
@@ -160,6 +194,19 @@ where
         .routes(routes!(policies::assignments))
         .routes(routes!(tokens::list, tokens::create))
         .routes(routes!(tokens::revoke))
+        .routes(routes!(jobs::list, jobs::create))
+        .routes(routes!(jobs::preview))
+        .routes(routes!(jobs::starters))
+        .routes(routes!(jobs::get))
+        .routes(routes!(jobs::runs))
+        .routes(routes!(jobs::cancel))
+        .routes(routes!(jobs::again))
+        .routes(routes!(jobs::of_device))
+        .routes(routes!(jobs::watch))
+        .routes(routes!(jobs::run))
+        .routes(routes!(jobs::output))
+        .routes(routes!(jobs::cancel_run))
+        .routes(routes!(jobs::settings, jobs::update_settings))
         .routes(routes!(events::stream))
 }
 

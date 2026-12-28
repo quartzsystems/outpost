@@ -787,6 +787,77 @@ pub async fn id_for_short_id<'e>(ex: impl PgExecutor<'e>, short_id: i64) -> Resu
         .ok_or(Error::NotFound)
 }
 
+/// The people who started jobs with runs in these companies, by name.
+pub async fn starters<'e>(
+    ex: impl PgExecutor<'e>,
+    only: Option<&[CompanyId]>,
+) -> Result<Vec<(UserId, String)>, Error> {
+    let only = uuids(only);
+    Ok(sqlx::query!(
+        r#"select u.id, btrim(u.first_name || ' ' || u.last_name) as "name!" from users u
+           where exists (select 1 from rmm_jobs j
+                         where j.started_by = u.id and j.scheduled_task_id is null
+                           and ($1::uuid[] is null
+                                or exists (select 1 from rmm_job_runs r
+                                           where r.job_id = j.id and r.company_id = any($1))))
+           order by lower(btrim(u.first_name || ' ' || u.last_name)), u.id"#,
+        only.as_deref(),
+    )
+    .fetch_all(ex)
+    .await?
+    .into_iter()
+    .map(|r| (UserId::from_uuid(r.id), r.name))
+    .collect())
+}
+
+/// Which of these companies a job has runs in.
+pub async fn companies<'e>(
+    ex: impl PgExecutor<'e>,
+    job: JobId,
+    only: Option<&[CompanyId]>,
+) -> Result<Vec<CompanyId>, Error> {
+    let only = uuids(only);
+    Ok(sqlx::query_scalar!(
+        "select distinct company_id from rmm_job_runs
+         where job_id = $1 and ($2::uuid[] is null or company_id = any($2))",
+        job.as_uuid(),
+        only.as_deref(),
+    )
+    .fetch_all(ex)
+    .await?
+    .into_iter()
+    .map(CompanyId::from_uuid)
+    .collect())
+}
+
+/// The devices, archived ones left out, on which a job failed or timed out,
+/// with the companies they are in now.
+pub async fn failed_devices<'e>(
+    ex: impl PgExecutor<'e>,
+    job: JobId,
+    only: Option<&[CompanyId]>,
+) -> Result<Vec<(DeviceId, CompanyId)>, Error> {
+    let only = uuids(only);
+    Ok(sqlx::query!(
+        "select d.id, d.company_id from rmm_job_runs r join rmm_devices d on d.id = r.device_id
+         where r.job_id = $1 and r.status in ('failed', 'timed_out') and d.archived_at is null
+           and ($2::uuid[] is null or (r.company_id = any($2) and d.company_id = any($2)))
+         order by d.id",
+        job.as_uuid(),
+        only.as_deref(),
+    )
+    .fetch_all(ex)
+    .await?
+    .into_iter()
+    .map(|r| {
+        (
+            DeviceId::from_uuid(r.id),
+            CompanyId::from_uuid(r.company_id),
+        )
+    })
+    .collect())
+}
+
 /// How many runs of these jobs have which status, for each company.
 pub async fn counts<'e>(
     ex: impl PgExecutor<'e>,

@@ -2,8 +2,9 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! What must reach the server even if that takes days: minute rows and alert
-//! events, kept in files until the server says it has them.
+//! What must reach the server even if that takes days: minute rows, alert
+//! events and what became of runs, kept in files until the server says it has
+//! them.
 //!
 //! A queue is one file that only grows: records are added at its end, and so
 //! is a note of what the server has acknowledged. It is written anew, without
@@ -23,7 +24,9 @@ use tokio::{
     sync::Notify,
     time::{Instant, sleep_until},
 };
-use wire::{MAX_PART_BYTES, Message, Queue as Name, Record, Records, record::Body};
+use wire::{
+    MAX_MESSAGE_BYTES, MAX_PART_BYTES, Message, Queue as Name, Record, Records, record::Body,
+};
 
 use crate::share_of;
 
@@ -35,7 +38,7 @@ struct Limits {
 }
 
 /// Seven days of minutes. With what a file holds beyond its records, and its
-/// copy while it is written anew, both queues stay within 50 MB.
+/// copy while it is written anew, this and the alerts stay within 50 MB.
 const MINUTES: Limits = Limits {
     records: 7 * 24 * 60,
     bytes: 16 << 20,
@@ -44,6 +47,13 @@ const MINUTES: Limits = Limits {
 const ALERTS: Limits = Limits {
     records: 50_000,
     bytes: 4 << 20,
+};
+
+/// What runs came to and what they printed, at most 1 MB each: enough for
+/// everything a device held when it lost its connection.
+const RUNS: Limits = Limits {
+    records: 100_000,
+    bytes: 48 << 20,
 };
 
 /// The file is written anew when this much of it, and a quarter of what is
@@ -60,8 +70,8 @@ const HEAD: usize = 9;
 const START: u8 = 1;
 const RECORD: u8 = 2;
 const ACKNOWLEDGED: u8 = 3;
-/// Anything longer is damage.
-const LONGEST: usize = MAX_PART_BYTES;
+/// Anything longer is damage: it would not fit a message.
+const LONGEST: usize = MAX_MESSAGE_BYTES - 1024;
 
 fn entry(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
     let mut bytes = vec![0; HEAD - 1];
@@ -429,13 +439,13 @@ fn random() -> u64 {
     u64::from_le_bytes(bytes).max(1)
 }
 
-/// Both queues of a device.
+/// The queues of a device.
 #[derive(Clone)]
 pub struct Queues(Arc<Inner>);
 
 struct Inner {
-    /// Alerts first: they go ahead of minutes.
-    queues: [Mutex<Queue>; 2],
+    /// In the order they go: alerts, runs, minutes.
+    queues: [Mutex<Queue>; 3],
     added: Notify,
 }
 
@@ -448,6 +458,7 @@ impl Queues {
         Self(Arc::new(Inner {
             queues: [
                 open("alerts.queue", Name::Alerts, ALERTS),
+                open("runs.queue", Name::Runs, RUNS),
                 open("minutes.queue", Name::Minutes, MINUTES),
             ],
             added: Notify::new(),
@@ -463,14 +474,18 @@ impl Queues {
     /// Keeps a record until the server has it: it is on the disk when this
     /// returns.
     pub fn push(&self, body: Body) {
-        let index = usize::from(matches!(body, Body::Minute(_)));
+        let index = match body {
+            Body::Alert(_) => 0,
+            Body::RunState(_) | Body::RunOutput(_) => 1,
+            Body::Minute(_) => 2,
+        };
         self.queue(index).push(body);
         self.0.added.notify_one();
     }
 
-    /// How many alert events and minutes are waiting.
-    pub fn waiting(&self) -> (usize, usize) {
-        (self.queue(0).waiting.len(), self.queue(1).waiting.len())
+    /// How many alert events, records of runs and minutes are waiting.
+    pub fn waiting(&self) -> [usize; 3] {
+        [0, 1, 2].map(|i| self.queue(i).waiting.len())
     }
 }
 
@@ -488,11 +503,18 @@ struct Pace {
     phase: Duration,
 }
 
-const PACES: [Pace; 2] = [
+const PACES: [Pace; 3] = [
     Pace {
         most: 200,
         start: Duration::ZERO,
         between: Duration::from_millis(100),
+        phase: Duration::ZERO,
+    },
+    // Somebody may be waiting for these.
+    Pace {
+        most: 200,
+        start: Duration::ZERO,
+        between: Duration::ZERO,
         phase: Duration::ZERO,
     },
     Pace {
@@ -518,7 +540,7 @@ struct Turn {
 /// One connection's way through the queues.
 pub(crate) struct Sending {
     queues: Option<Queues>,
-    turns: [Turn; 2],
+    turns: [Turn; 3],
 }
 
 impl Sending {
@@ -572,8 +594,9 @@ impl Sending {
         let Some(queues) = &self.queues else { return };
         let i = match a.queue() {
             Name::Alerts => 0,
-            Name::Minutes => 1,
-            Name::Runs | Name::Unspecified => return,
+            Name::Runs => 1,
+            Name::Minutes => 2,
+            Name::Unspecified => return,
         };
         queues.queue(i).acknowledge(a.queue_id, a.sequence);
         let turn = &mut self.turns[i];
@@ -775,6 +798,46 @@ mod tests {
         assert!(began.elapsed() >= ANSWER_LIMIT - Duration::from_millis(5));
         sending.acknowledged(&acknowledge(&second));
         assert_eq!(sending.next().await.records.len(), 30);
-        assert_eq!(queues.waiting(), (0, 30));
+        assert_eq!(queues.waiting(), [0, 0, 30]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_a_run_printed_arrives_in_order_and_without_pauses() {
+        let dir = tempfile::tempdir().unwrap();
+        let queues = Queues::open(dir.path());
+        for i in 0..40 {
+            queues.push(Body::RunOutput(wire::RunOutput {
+                position: i * 16_000,
+                text: "x".repeat(16_000),
+                ..Default::default()
+            }));
+        }
+        // With as many rows as a task may have.
+        queues.push(Body::RunState(wire::RunState {
+            rows: vec![
+                wire::RowState {
+                    row_id: "r".repeat(64),
+                    rounds: 1000,
+                    ..Default::default()
+                };
+                500
+            ],
+            ..Default::default()
+        }));
+        drop(queues);
+        let queues = Queues::open(dir.path());
+        let mut sending = Sending::new(Some(queues.clone()));
+        let began = Instant::now();
+        let mut got = Vec::new();
+        while queues.waiting()[1] > 0 {
+            let records = sending.next().await;
+            assert!(records.encoded_len() < MAX_MESSAGE_BYTES);
+            sending.acknowledged(&acknowledge(&records));
+            got.extend(records.records);
+        }
+        assert_eq!(got.len(), 41);
+        assert!(matches!(&got[40].body, Some(Body::RunState(s)) if s.rows.len() == 500));
+        assert!(got.is_sorted_by_key(|r| r.sequence));
+        assert!(began.elapsed() < Duration::from_millis(100));
     }
 }

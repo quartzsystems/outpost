@@ -20,7 +20,7 @@ use http::{
     ApiResult, CurrentSession, Problem,
     agents::{DeviceChange, DeviceEvent},
 };
-use model::{CompanyAccess, CompanyId, DeviceId, OffsetDateTime};
+use model::{CompanyAccess, CompanyId, DeviceId, JobId, OffsetDateTime, RunId, RunStatus};
 use serde::Serialize;
 use tokio::{
     sync::broadcast::{Receiver, error::RecvError},
@@ -33,6 +33,7 @@ use crate::{
     Rmm,
     alerts::AlertView,
     devices::{AgentView, DeviceView},
+    jobs::{OutputPiece, RunCountsView, RunStatusView},
     live::SampleView,
 };
 
@@ -47,6 +48,19 @@ pub enum Event {
     },
     /// One is new or changed.
     Alert(Arc<db::alerts::Alert>),
+    /// Runs that changed.
+    Runs(Arc<[db::jobs::Changed]>),
+    /// How a job stands, in each company.
+    Job {
+        job: JobId,
+        counts: Arc<[(CompanyId, RunStatus, i64)]>,
+    },
+    /// What a run printed.
+    Output {
+        run: RunId,
+        company: CompanyId,
+        pieces: Arc<[OutputPiece]>,
+    },
 }
 
 /// How often the session behind a stream is looked at again: it ends with the
@@ -80,6 +94,50 @@ pub enum DeviceStreamEvent {
     },
     /// An alert opened, was acknowledged or closed.
     Alert { alert: Box<AlertView> },
+    /// Runs changed. For more of them, load them.
+    Runs { runs: Vec<RunChange> },
+    /// How many of a job's runs on devices you may see have which status.
+    /// Not told for every single change.
+    JobCounts { job_id: Uuid, counts: RunCountsView },
+    /// What a run you watch printed. Some of it may come again, or be left
+    /// out until the run ends: go by the positions.
+    RunOutput {
+        run_id: Uuid,
+        pieces: Vec<OutputPiece>,
+    },
+}
+
+/// What became of a run.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RunChange {
+    pub id: Uuid,
+    pub job_id: Uuid,
+    pub device_id: Uuid,
+    pub status: RunStatusView,
+    pub reason: String,
+    #[schema(required = true)]
+    pub exit_code: Option<i32>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub started_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+impl From<&db::jobs::Changed> for RunChange {
+    fn from(c: &db::jobs::Changed) -> Self {
+        Self {
+            id: c.run.run.as_uuid(),
+            job_id: c.run.job.as_uuid(),
+            device_id: c.run.device.as_uuid(),
+            status: c.status.into(),
+            reason: c.reason.clone(),
+            exit_code: c.exit_code,
+            started_at: c.started_at,
+            finished_at: c.finished_at,
+        }
+    }
 }
 
 struct Watcher {
@@ -130,6 +188,33 @@ impl Watcher {
                         alert: Box::new((*alert).clone().into()),
                     })
             }
+            Event::Runs(changed) => {
+                let runs: Vec<_> = changed
+                    .iter()
+                    .filter(|c| self.access.allows(c.run.company))
+                    .map(RunChange::from)
+                    .collect();
+                (!runs.is_empty()).then_some(DeviceStreamEvent::Runs { runs })
+            }
+            Event::Job { job, counts } => {
+                let mut mine = RunCountsView::default();
+                for (_, status, n) in counts.iter().filter(|(c, ..)| self.access.allows(*c)) {
+                    mine.add(*status, *n);
+                }
+                (mine != RunCountsView::default()).then(|| DeviceStreamEvent::JobCounts {
+                    job_id: job.as_uuid(),
+                    counts: mine,
+                })
+            }
+            Event::Output {
+                run,
+                company,
+                pieces,
+            } => (self.access.allows(company) && self.rmm.watching.watches(run, self.current.0.id))
+                .then(|| DeviceStreamEvent::RunOutput {
+                    run_id: run.as_uuid(),
+                    pieces: pieces.to_vec(),
+                }),
         }
     }
 

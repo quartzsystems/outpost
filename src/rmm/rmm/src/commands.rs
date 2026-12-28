@@ -15,7 +15,7 @@ use signing::{Command, Key, PublicKey, Purpose, SIGNATURE_LEN};
 use uuid::Uuid;
 use wire::command_refused;
 
-use crate::{Rmm, metrics::clean_to};
+use crate::{Rmm, deliver::Deliver, metrics::clean_to};
 
 /// The instance's command key, those it had before, and the key that seals
 /// them and the values of secret parameters.
@@ -145,7 +145,11 @@ impl Rmm {
     ) -> Result<(), db::Error> {
         let present = self.command_keys.public().to_bytes();
         if *trusted == present {
-            return db::command_keys::trusted(&self.pool, peer.device, trusted).await;
+            db::command_keys::trusted(&self.pool, peer.device, trusted).await?;
+            // Now it takes what waits for it.
+            let _ = self.deliveries.send(Deliver::Device(peer.device));
+            self.tell_watched(peer.device);
+            return Ok(());
         }
         let expires_at = peer.until(wire::COMMAND_GOOD_FOR);
         let signature = if trusted.is_empty() {
@@ -206,6 +210,11 @@ impl Rmm {
             },
         )
         .await?;
+        if refused.purpose() == command_refused::Purpose::Job
+            && let Ok(run) = refused.id.parse()
+        {
+            self.run_refused(peer, run, &refused.reason).await?;
+        }
         Ok(())
     }
 }

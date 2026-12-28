@@ -1193,6 +1193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a device's runs, the newest first. */
+        get: operations["listDeviceRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/software": {
         parameters: {
             query?: never;
@@ -1313,6 +1330,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List jobs with runs on devices you may see, the newest first. */
+        get: operations["listJobs"];
+        put?: never;
+        /** Run a task now. The answer comes before any device is asked. */
+        post: operations["createJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** How many devices a task would run on, and how many it would skip. */
+        post: operations["previewJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people who started the jobs you may see: what the list can be
+         *     filtered by.
+         */
+        get: operations["listJobStarters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a job by id or short id. */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop what has not finished of a job, in every company you may run tasks
+         *     in. What a device already has ends once the device says so.
+         */
+        post: operations["cancelJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/{id}/run-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a job's version of its task again, on the devices where it failed or
+         *     timed out.
+         */
+        post: operations["runJobAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/jobs/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a job's runs on devices you may see, by the device's name. */
+        get: operations["listJobRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/policies": {
         parameters: {
             query?: never;
@@ -1387,6 +1533,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/runs/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watch runs: for 30 seconds from now, what they print arrives on this
+         *     session's event stream as they do. A page that stays open repeats this
+         *     before that.
+         */
+        post: operations["watchRuns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a run, with the results of a Script Editor task's rows. */
+        get: operations["getRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/runs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop one run. */
+        post: operations["cancelRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/runs/{id}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get what a run printed: the first and the last 512 KB of it. */
+        get: operations["getRunOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/sites/{id}/policy": {
         parameters: {
             query?: never;
@@ -1414,6 +1632,27 @@ export interface paths {
         /** The state of the RMM component. */
         get: operations["rmmStatus"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/task-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long what runs printed is kept. */
+        get: operations["getTaskSettings"];
+        /**
+         * Change how long what runs printed is kept. Older output is deleted soon
+         *     after.
+         */
+        put: operations["updateTaskSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2367,6 +2606,22 @@ export interface components {
             alert: components["schemas"]["AlertView"];
             /** @enum {string} */
             type: "alert";
+        } | {
+            runs: components["schemas"]["RunChange"][];
+            /** @enum {string} */
+            type: "runs";
+        } | {
+            counts: components["schemas"]["RunCountsView"];
+            /** Format: uuid */
+            job_id: string;
+            /** @enum {string} */
+            type: "job_counts";
+        } | {
+            pieces: components["schemas"]["OutputPiece"][];
+            /** Format: uuid */
+            run_id: string;
+            /** @enum {string} */
+            type: "run_output";
         };
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
@@ -2511,6 +2766,13 @@ export interface components {
         };
         /** @enum {string} */
         FreeSpaceUnit: "percent" | "gigabytes";
+        FromSchedule: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
         /** @description A group's fields; members and companies replace the old ones. */
         GroupBody: {
             /** @description Only someone with access to every company can turn it on. */
@@ -2601,6 +2863,51 @@ export interface components {
             /** @description Where to download the installer to run by hand. */
             download_url: string;
             system: components["schemas"]["OsFamilyView"];
+        };
+        JobPage: {
+            items: components["schemas"]["JobView"][];
+            /** Format: int64 */
+            matching: number;
+        };
+        JobStarters: {
+            items: components["schemas"]["StartedBy"][];
+        };
+        /** @description One request to run a task. */
+        JobView: {
+            /** @description Of its runs on devices you may see. */
+            counts: components["schemas"]["RunCountsView"];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Runs wait for their devices until then.
+             */
+            expires_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TaskKindView"];
+            parameters: components["schemas"]["ParameterView"][];
+            schedule: components["schemas"]["FromSchedule"] | null;
+            /**
+             * Format: int64
+             * @description A shorter id for addresses, such as `/task-history/123456789`.
+             */
+            short_id: number;
+            started_by: components["schemas"]["StartedBy"] | null;
+            target: components["schemas"]["TargetKind"];
+            /** @description The name of the site or company it was for. */
+            target_name: string | null;
+            task_deleted: boolean;
+            /** Format: uuid */
+            task_id: string;
+            /** @description As it was called then. */
+            task_name: string;
+            /** Format: int64 */
+            task_short_id: number;
+            /** Format: int32 */
+            version: number;
         };
         /** @description The name of a new company type or status, or a new name for one. */
         LabelName: {
@@ -2759,11 +3066,49 @@ export interface components {
             /** @description Alerts of these checks may send e-mail, as the alert settings say. */
             email: boolean;
         };
+        NewJob: {
+            parameters?: components["schemas"]["ParameterInput"][];
+            target: components["schemas"]["TaskTarget"];
+            /** Format: uuid */
+            task_id: string;
+            /**
+             * Format: int32
+             * @description How long runs wait for offline devices, 1 minute to 30 days; a day if
+             *     left out. Null: only on devices that are online now.
+             */
+            wait_seconds?: number | null;
+        };
         /**
          * @description The operating system's family.
          * @enum {string}
          */
         OsFamilyView: "windows" | "macos" | "linux";
+        /** @description A piece of what a run printed. */
+        OutputPiece: {
+            /**
+             * Format: int64
+             * @description Where in all that was printed it starts, in bytes. A gap before it was
+             *     left out.
+             */
+            position: number;
+            /** @description The row of a Script Editor task it came from; empty for none. */
+            row_id: string;
+            text: string;
+        };
+        /** @description A parameter's value, from whoever runs the task. */
+        ParameterInput: {
+            name: string;
+            value: string;
+        };
+        /** @description A parameter as it was filled in. */
+        ParameterView: {
+            /** @description What people see instead of the name; may be empty. */
+            label?: string;
+            name: string;
+            secret: boolean;
+            /** @description Null for a secret. */
+            value: string | null;
+        };
         /** @description What a new password must contain. */
         PasswordPolicyView: {
             /**
@@ -2854,6 +3199,11 @@ export interface components {
              * @description Another after every change.
              */
             version: number;
+        };
+        PreviewJob: {
+            target: components["schemas"]["TaskTarget"];
+            /** Format: uuid */
+            task_id: string;
         };
         /** @description An RFC 9457 problem document. */
         Problem: {
@@ -2947,6 +3297,144 @@ export interface components {
             built_in: components["schemas"]["BuiltInRoleView"][];
             /** @description By name. */
             custom: components["schemas"]["CustomRoleView"][];
+        };
+        /**
+         * @description What became of a row of a Script Editor task.
+         * @enum {string}
+         */
+        RowResult: "succeeded" | "failed" | "skipped";
+        RowResultView: {
+            /** Format: int32 */
+            exit_code: number | null;
+            result: components["schemas"]["RowResult"];
+            /**
+             * Format: int32
+             * @description How often it was its turn: more than once in a loop.
+             */
+            rounds: number;
+            row_id: string;
+            /**
+             * Format: int32
+             * @description How often its script was started in its last round.
+             */
+            tries: number;
+        };
+        /** @description Runs the same again on the devices where it failed. */
+        RunAgain: {
+            /**
+             * @description The secret ones are needed again: a job's are deleted when it ends.
+             *     The others stay as they were unless given.
+             */
+            parameters?: components["schemas"]["ParameterInput"][];
+            /** Format: int32 */
+            wait_seconds?: number | null;
+        };
+        /** @description What became of a run. */
+        RunChange: {
+            /** Format: uuid */
+            device_id: string;
+            /** Format: int32 */
+            exit_code: number | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            job_id: string;
+            reason: string;
+            /** Format: date-time */
+            started_at: string | null;
+            status: components["schemas"]["RunStatusView"];
+        };
+        /** @description How many runs have which status. */
+        RunCountsView: {
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            expired: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            sent: number;
+            /** Format: int64 */
+            skipped: number;
+            /** Format: int64 */
+            succeeded: number;
+            /** Format: int64 */
+            timed_out: number;
+        };
+        RunList: {
+            items: components["schemas"]["RunView"][];
+        };
+        RunOutput: {
+            /**
+             * Format: int64
+             * @description How much was printed in all, in bytes.
+             */
+            bytes: number;
+            pieces: components["schemas"]["OutputPiece"][];
+            removed: boolean;
+        };
+        /**
+         * @description `sent`: the device has it and starts it next. `expired`: the device
+         *     did not connect in time. `skipped`: not for this device.
+         * @enum {string}
+         */
+        RunStatusView: "queued" | "sent" | "running" | "succeeded" | "failed" | "timed_out" | "cancelled" | "expired" | "skipped";
+        /** @description A job on one device. */
+        RunView: {
+            /** @description Somebody wants it stopped; it ends once its device says so. */
+            cancel_requested: boolean;
+            /** Format: uuid */
+            company_id: string;
+            company_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: int64 */
+            device_short_id: number;
+            /** Format: int32 */
+            exit_code: number | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            job_id: string;
+            /** Format: int64 */
+            job_short_id: number;
+            kind: components["schemas"]["TaskKindView"];
+            /**
+             * Format: int64
+             * @description How much it printed, in bytes; not all of it may be kept.
+             */
+            output_bytes: number;
+            /** @description Its output was kept as long as the settings say, and is gone. */
+            output_removed: boolean;
+            /** @description Why it ended as it did, if there is more to say. */
+            reason: string;
+            /** @description For a Script Editor task, in the order they ran. */
+            rows: components["schemas"]["RowResultView"][];
+            scheduled: boolean;
+            /** Format: date-time */
+            sent_at: string | null;
+            site_name: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @description The person or the scheduled task that started it. */
+            started_by: string;
+            status: components["schemas"]["RunStatusView"];
+            /** Format: uuid */
+            task_id: string;
+            task_name: string;
+            /** Format: int64 */
+            task_short_id: number;
         };
         /**
          * @description What a device measured at one moment. Sizes are in bytes, rates in bytes
@@ -3153,6 +3641,24 @@ export interface components {
             publisher: string;
             version: string;
         };
+        StartedBy: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        TargetKind: "devices" | "site" | "company" | "all";
+        /** @description How the devices of a target would fare. */
+        TargetSummary: {
+            /** @description Of those, the ones that are offline now. */
+            offline: number;
+            /** @description Skipped: the task is not for their system. */
+            other_system: number;
+            /** @description Those it would run on. */
+            runs: number;
+            /** @description Skipped: their policy has Scripts off. */
+            scripts_off: number;
+        };
         /**
          * @description Equal are equal texts and equal numbers. Greater and less are for numbers:
          *     they do not hold if either is none.
@@ -3294,6 +3800,14 @@ export interface components {
              */
             timeout: number | null;
         };
+        TaskSettingsView: {
+            /**
+             * Format: int32
+             * @description What runs printed is kept for so many days, 1 to 3650. The runs
+             *     themselves stay.
+             */
+            output_days: number;
+        };
         /** @enum {string} */
         TaskShell: "bash" | "batch" | "powershell";
         /** @description What a row does. */
@@ -3336,6 +3850,25 @@ export interface components {
          * @enum {string}
          */
         TaskSystem: "windows" | "macos" | "linux";
+        /** @description The devices a task is to run on. */
+        TaskTarget: {
+            device_ids: string[];
+            /** @enum {string} */
+            kind: "devices";
+        } | {
+            /** @enum {string} */
+            kind: "site";
+            /** Format: uuid */
+            site_id: string;
+        } | {
+            /** Format: uuid */
+            company_id: string;
+            /** @enum {string} */
+            kind: "company";
+        } | {
+            /** @enum {string} */
+            kind: "all";
+        };
         TaskTest: {
             comparison: components["schemas"]["TaskComparison"];
             /** @description Of no meaning for the comparisons with nothing. */
@@ -3544,6 +4077,10 @@ export interface components {
             fast?: boolean;
             /** @description Also the samples of the last two minutes: for a page just opened. */
             replay?: boolean;
+        };
+        WatchRuns: {
+            /** @description Up to 20. Instead of those watched before. */
+            run_ids: string[];
         };
     };
     responses: never;
@@ -6815,6 +7352,43 @@ export interface operations {
             };
         };
     };
+    listDeviceRuns: {
+        parameters: {
+            query?: {
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getDeviceSoftware: {
         parameters: {
             query?: never;
@@ -7083,6 +7657,349 @@ export interface operations {
             };
             /** @description No valid session */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Words that must each appear in the task's name, who or what started
+                 *     it, or the name of a device.
+                 */
+                q?: string;
+                /** @description Started at or after this time. */
+                from?: string;
+                /** @description Started before this time. */
+                to?: string;
+                task_id?: string;
+                /** @description The person who started it by hand. */
+                user_id?: string;
+                scheduled_task_id?: string;
+                /** @description True: started by a schedule; false: by hand. */
+                scheduled?: boolean;
+                company_id?: string;
+                site_id?: string;
+                result?: "any_failed" | "all_succeeded" | "unfinished";
+                kind?: "bash" | "batch" | "powershell" | "editor";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewJob"];
+            };
+        };
+        responses: {
+            /** @description The job */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task, device, site or company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or the target has no devices (`no_devices`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewJob"];
+            };
+        };
+        responses: {
+            /** @description What would happen now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetSummary"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such task, device, site or company */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listJobStarters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarters"];
+                };
+            };
+            /** @description No valid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description No such job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runJobAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAgain"];
+            };
+        };
+        responses: {
+            /** @description The new job */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The task was deleted (`task_deleted`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or it failed nowhere (`no_devices`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listJobRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            /** @description No such job */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7388,6 +8305,145 @@ export interface operations {
             };
         };
     };
+    watchRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchRuns"];
+            };
+        };
+        responses: {
+            /** @description Watching */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description No such run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Needs scripts.run */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRunOutput: {
+        parameters: {
+            query?: {
+                /** @description Only what starts at this position or later (default 0). */
+                from?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Run id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The output, in order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOutput"];
+                };
+            };
+            /** @description No such run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     assignSitePolicy: {
         parameters: {
             query?: never;
@@ -7469,6 +8525,77 @@ export interface operations {
             };
             /** @description The user may not use administration */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTaskSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSettingsView"];
+                };
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateTaskSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskSettingsView"];
+            };
+        };
+        responses: {
+            /** @description The settings as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSettingsView"];
+                };
+            };
+            /** @description Cannot manage settings */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

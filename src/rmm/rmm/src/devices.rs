@@ -608,6 +608,13 @@ pub async fn archive(
     not_archived(&device)?;
     db::devices::archive(&mut *tx, id).await?;
     let closed = db::alerts::close_archived(&mut tx, id).await?;
+    let stopped = db::jobs::cancel(
+        &mut tx,
+        db::jobs::Stop::Device(id),
+        None,
+        "the device was archived",
+    )
+    .await?;
     let detail = serde_json::json!({
         "name": device.facts.host_name,
         "friendly_name": device.friendly_name,
@@ -620,6 +627,8 @@ pub async fn archive(
     let device = db::devices::get(&mut *tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
 
+    rmm.stop_runs(id, stopped.iter().map(|c| c.run.run));
+    rmm.runs_changed(&stopped);
     rmm.agents.revoke(id);
     rmm.tell_of_alerts(&closed).await?;
     rmm.agents.publish(DeviceEvent {
