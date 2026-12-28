@@ -58,6 +58,15 @@ export function device(n: number, name: string, over: Partial<Device> = {}): Dev
     },
     last_ip: "203.0.113.7",
     clock_offset: 0,
+    patching: {
+      available: true,
+      installed: 0,
+      pending: 0,
+      missing: 0,
+      compliance: null,
+      restart_pending_since: null,
+      assessed_at: null,
+    },
     policy: {
       id: "019b6500-0000-7000-8000-000000000000",
       short_id: 100000001,

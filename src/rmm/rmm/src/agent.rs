@@ -96,8 +96,8 @@ impl Rmm {
                     wire::Queue::Minutes => self.take_minutes(peer, r),
                     wire::Queue::Alerts => self.take_alerts(peer, r).await?,
                     wire::Queue::Runs => self.take_runs(peer, r).await,
-                    // Nothing asks for updates yet.
-                    wire::Queue::Installs | wire::Queue::Unspecified => {}
+                    wire::Queue::Installs => self.take_installs(peer, r).await,
+                    wire::Queue::Unspecified => {}
                 }
                 Ok(())
             }
@@ -113,10 +113,16 @@ impl Rmm {
                 self.live_output(peer, o);
                 Ok(())
             }
-            Body::PatchingState(_)
-            | Body::UpdateReportHash(_)
-            | Body::UpdateReportPart(_)
-            | Body::TerminalTicket(_)
+            Body::PatchingState(s) => {
+                self.patching_state(peer, s).await;
+                Ok(())
+            }
+            Body::UpdateReportHash(h) => self.update_report_hash(peer, &h.sha256).await,
+            Body::UpdateReportPart(p) => {
+                self.update_report_part(peer, p).await;
+                Ok(())
+            }
+            Body::TerminalTicket(_)
             | Body::TerminalData(_)
             | Body::TerminalEnd(_)
             | Body::Hello(_)

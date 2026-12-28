@@ -1227,6 +1227,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get how a device stands with its updates. */
+        get: operations["getDeviceUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/watch": {
         parameters: {
             query?: never;
@@ -2074,6 +2091,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List updates on the devices you may see, one row for each device that
+         *     needs or has one, a page at a time.
+         */
+        get: operations["listUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/updates/grouped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List updates, one row for each, with how many of the devices you may see
+         *     need or have it. With statuses given, those that have one of them on some
+         *     device.
+         */
+        get: operations["listGroupedUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roles": {
         parameters: {
             query?: never;
@@ -2866,6 +2924,35 @@ export interface components {
              */
             total: number;
         };
+        /** @description How a device stands with the updates of its system. */
+        DevicePatchingView: {
+            /**
+             * Format: date-time
+             * @description The last assessment that worked.
+             */
+            assessed_at: string | null;
+            /** @description Whether Outpost can work with them; null until the device has said. */
+            available: boolean | null;
+            /**
+             * Format: int32
+             * @description Installed as a percentage of the three; null when there are none.
+             */
+            compliance: number | null;
+            /**
+             * Format: int32
+             * @description Of the updates its policy covers.
+             */
+            installed: number;
+            /** Format: int32 */
+            missing: number;
+            /** Format: int32 */
+            pending: number;
+            /**
+             * Format: date-time
+             * @description Since when it waits for a restart; null when it does not.
+             */
+            restart_pending_since: string | null;
+        };
         /**
          * @description The package and policies that apply to a device, and what its agents say of
          *     them. The id, name and version are of the Endpoint policy.
@@ -2962,6 +3049,16 @@ export interface components {
             /** @enum {string} */
             type: "group_members";
         } | {
+            devices: components["schemas"]["PatchingChange"][];
+            /** @enum {string} */
+            type: "patching";
+        } | {
+            /** Format: uuid */
+            device_id: string;
+            progress: components["schemas"]["UpdateProgressView"] | null;
+            /** @enum {string} */
+            type: "update_progress";
+        } | {
             pieces: components["schemas"]["OutputPiece"][];
             /** Format: uuid */
             run_id: string;
@@ -2972,6 +3069,125 @@ export interface components {
         DeviceType: "desktop" | "server";
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
+        DeviceUpdatePage: {
+            items: components["schemas"]["DeviceUpdateView"][];
+            /**
+             * Format: int64
+             * @description How many match.
+             */
+            matching: number;
+        };
+        /** @description How a device stands with its updates, and what is planned. */
+        DeviceUpdateSummary: {
+            /** @description The device goes by what applies now. */
+            applied: boolean;
+            /**
+             * Format: date-time
+             * @description The last assessment that worked.
+             */
+            assessed_at: string | null;
+            /**
+             * Format: date-time
+             * @description The last one, if it did not.
+             */
+            assessment_failed_at: string | null;
+            /** @description Outpost has taken over the system's own updating. */
+            automation: boolean;
+            /** @description That policy has Enable Update Automation on. */
+            automation_wanted: boolean;
+            /**
+             * @description Whether Outpost can work with this system's updates; null until the
+             *     device has said.
+             */
+            available: boolean | null;
+            /**
+             * Format: int32
+             * @description Installed as a percentage of installed, pending and missing; null when
+             *     there are none.
+             */
+            compliance: number | null;
+            error: string;
+            /** Format: int32 */
+            error_code: number | null;
+            /** @description Settings that something else holds, such as a domain. */
+            held: string[];
+            /** Format: date-time */
+            next_assessment_at: string | null;
+            /** Format: date-time */
+            next_download_at: string | null;
+            /** Format: date-time */
+            next_feature_install_at: string | null;
+            /** Format: date-time */
+            next_install_at: string | null;
+            /**
+             * Format: date-time
+             * @description Null also while no restart is pending.
+             */
+            next_restart_at: string | null;
+            policy: components["schemas"]["NamedView"] | null;
+            progress: components["schemas"]["UpdateProgressView"] | null;
+            /** Format: date-time */
+            restart_pending_since: string | null;
+            /**
+             * Format: date-time
+             * @description When it gave that back: the system manages its own updates since.
+             */
+            restored_at: string | null;
+            /**
+             * @description Why the system's settings could not be changed, or put back; empty if
+             *     they could.
+             */
+            settings_problem: string;
+            updates: components["schemas"]["UpdateCountsView"];
+        };
+        /** @description An update on a device. */
+        DeviceUpdateView: {
+            classification: components["schemas"]["UpdateClassification"];
+            company: components["schemas"]["DeviceCompany"];
+            device_friendly_name: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: int64 */
+            device_short_id: number;
+            error: string;
+            /** Format: int32 */
+            error_code: number | null;
+            /** @description The exclusions that name it. */
+            excluded_by: string[];
+            /**
+             * Format: date-time
+             * @description When it last failed; null if the last try did not.
+             */
+            failed_at: string | null;
+            /**
+             * Format: uuid
+             * @description Of the update.
+             */
+            id: string;
+            /** @description The device does not have it, so a person may have it installed. */
+            installable: boolean;
+            installed_by: components["schemas"]["UpdateInstalledBy"] | null;
+            /** @description The person, if it was one. */
+            installer: string | null;
+            /**
+             * Format: int32
+             * @description Null if it has no KB number.
+             */
+            kb: number | null;
+            /** Format: date-time */
+            released_at: string | null;
+            /** @description Installed, but for a restart. */
+            restart_needed: boolean;
+            /** @description Such as "Critical"; empty if its maker gave none. */
+            severity: string;
+            site_name: string;
+            status: components["schemas"]["UpdateStatus"];
+            /** Format: date-time */
+            status_since: string;
+            support_url: string;
+            title: string;
+        };
         /** @description A managed device. */
         DeviceView: {
             agents: components["schemas"]["DeviceAgents"];
@@ -3009,6 +3225,7 @@ export interface components {
             os_family: components["schemas"]["OsFamilyView"];
             os_name: string;
             os_version: string;
+            patching: components["schemas"]["DevicePatchingView"];
             policy: components["schemas"]["DevicePolicyView"];
             /**
              * Format: int64
@@ -3725,6 +3942,11 @@ export interface components {
         /** @description A link's token. */
         PasswordResetToken: {
             token: string;
+        };
+        PatchingChange: {
+            /** Format: uuid */
+            device_id: string;
+            patching: components["schemas"]["DevicePatchingView"];
         };
         /**
          * @description One permission a role may have.
@@ -4762,6 +4984,19 @@ export interface components {
             /** Format: uuid */
             type_id?: string | null;
         };
+        /** @description How many there are in each status. */
+        UpdateCountsView: {
+            /** Format: int64 */
+            excluded: number;
+            /** Format: int64 */
+            installed: number;
+            /** Format: int64 */
+            missing: number;
+            /** Format: int64 */
+            not_deployed: number;
+            /** Format: int64 */
+            pending: number;
+        };
         /** @enum {string} */
         UpdateDayOfWeek: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         /** @description Partial update: omitted fields are unchanged. */
@@ -4788,10 +5023,31 @@ export interface components {
             username?: string;
         };
         /**
+         * @description What installed an update: its device's policy, or a person.
+         * @enum {string}
+         */
+        UpdateInstalledBy: "policy" | "manual";
+        /**
          * @description What becomes of the updates of a classification.
          * @enum {string}
          */
         UpdateMode: "do_not_deploy" | "assessment_only" | "deploy";
+        UpdatePage: {
+            items: components["schemas"]["UpdateView"][];
+            /** Format: int64 */
+            matching: number;
+        };
+        /** @description What a device does with its updates now. */
+        UpdateProgressView: {
+            /** Format: int32 */
+            done: number;
+            /** @enum {string} */
+            kind: "assessing" | "downloading" | "installing" | "restarting";
+            /** @description Of the update; empty if it is about none. */
+            title: string;
+            /** Format: int32 */
+            total: number;
+        };
         UpdateReboot: {
             schedule: components["schemas"]["UpdateSchedule"];
             skip_while_signed_in: boolean;
@@ -4852,6 +5108,13 @@ export interface components {
             rules: components["schemas"]["UpdateRule"][];
             system: components["schemas"]["UpdateSystemConfiguration"];
         };
+        /**
+         * @description How an update stands on a device. `pending`: it waits for its next span,
+         *     or for a restart. `missing`: a span to install it in has passed.
+         *     `not_deployed`: left to a person. `excluded`: named by an exclusion.
+         * @enum {string}
+         */
+        UpdateStatus: "installed" | "pending" | "missing" | "not_deployed" | "excluded";
         /** @description What is set in Windows while automation is on. */
         UpdateSystemConfiguration: {
             /** @description Whether Windows may restart by itself to finish updates. */
@@ -4879,6 +5142,20 @@ export interface components {
             /** @description Require a second factor of this user, whatever the instance setting. */
             mfa_required?: boolean | null;
             role?: components["schemas"]["RoleView"] | null;
+        };
+        /** @description An update, and on how many devices it stands how. */
+        UpdateView: {
+            classification: components["schemas"]["UpdateClassification"];
+            devices: components["schemas"]["UpdateCountsView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            kb: number | null;
+            /** Format: date-time */
+            released_at: string | null;
+            severity: string;
+            support_url: string;
+            title: string;
         };
         /**
          * @description Which of a month's Tuesdays, for instance.
@@ -7811,7 +8088,7 @@ export interface operations {
                 /** @description Words that must each appear in the name or friendly name. */
                 q?: string;
                 /** @description Sort column (default name). */
-                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os" | "alerts";
+                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "update_policy";
                 /** @description Sort order (default asc). */
                 order?: "asc" | "desc";
                 /** @description How many to skip (default 0). */
@@ -8258,6 +8535,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TerminalSessionList"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceUpdateSummary"];
                 };
             };
             /** @description No such device */
@@ -10925,6 +11234,142 @@ export interface operations {
                 };
             };
             /** @description The address was used, or is too old */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listUpdates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Words that must each appear in the KB number, the title or the name of
+                 *     the device.
+                 */
+                q?: string;
+                company_id?: string;
+                site_id?: string;
+                device_id?: string;
+                device_type?: "desktop" | "server";
+                /**
+                 * @description Any of these, separated by commas: installed, pending, missing,
+                 *     not_deployed, excluded (default all).
+                 */
+                status?: string;
+                /** @description Any of these, separated by commas, such as security_updates. */
+                classification?: string;
+                /** @description Any of these, separated by commas, such as Critical. */
+                severity?: string;
+                /**
+                 * @description Sort column (default since). Not for updates by themselves: those
+                 *     missing on the most devices are first.
+                 */
+                sort?: "since" | "kb" | "title" | "device" | "company" | "site" | "status" | "classification" | "severity" | "installed_by";
+                /** @description Sort order (default desc). */
+                order?: "asc" | "desc";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of updates on devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceUpdatePage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listGroupedUpdates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Words that must each appear in the KB number, the title or the name of
+                 *     the device.
+                 */
+                q?: string;
+                company_id?: string;
+                site_id?: string;
+                device_id?: string;
+                device_type?: "desktop" | "server";
+                /**
+                 * @description Any of these, separated by commas: installed, pending, missing,
+                 *     not_deployed, excluded (default all).
+                 */
+                status?: string;
+                /** @description Any of these, separated by commas, such as security_updates. */
+                classification?: string;
+                /** @description Any of these, separated by commas, such as Critical. */
+                severity?: string;
+                /**
+                 * @description Sort column (default since). Not for updates by themselves: those
+                 *     missing on the most devices are first.
+                 */
+                sort?: "since" | "kb" | "title" | "device" | "company" | "site" | "status" | "classification" | "severity" | "installed_by";
+                /** @description Sort order (default desc). */
+                order?: "asc" | "desc";
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of updates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatePage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or device */
             404: {
                 headers: {
                     [name: string]: unknown;

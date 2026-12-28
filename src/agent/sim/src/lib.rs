@@ -382,3 +382,85 @@ impl Connection {
         let _ = self.socket.close(None).await;
     }
 }
+
+/// The updates of a simulated device.
+pub mod updates {
+    use super::{Device, Error, now_ms, other};
+    use signing::{Command, Purpose};
+    use wire::{
+        DeviceUpdate, Message as _, UpdateClassification, UpdateDetails, UpdatePolicy,
+        UpdatePolicyContent, UpdateRef, UpdateReportPart, device_update::State,
+    };
+
+    /// So many to one part, which keeps it small enough.
+    const TO_A_PART: usize = 200;
+
+    /// Update number `n`, everywhere the same.
+    pub fn details(n: u32, classification: UpdateClassification) -> UpdateDetails {
+        UpdateDetails {
+            update: Some(UpdateRef {
+                id: format!("00000000-0000-4000-8000-{n:012x}"),
+                revision: 1,
+            }),
+            kb: 5_000_000 + n.cast_signed(),
+            title: format!("Simulated update {n}"),
+            classification: classification.into(),
+            severity: ["Critical", "Important", ""][(n % 3) as usize].into(),
+            released_at: 1_790_000_000,
+            size_bytes: 1 << 20,
+            needs_restart: false,
+            support_url: format!("https://support.example.com/{n}"),
+        }
+    }
+
+    pub fn update(details: UpdateDetails, state: State) -> DeviceUpdate {
+        DeviceUpdate {
+            details: Some(details),
+            state: state.into(),
+        }
+    }
+
+    /// Everything a device needs and has, as it is sent: each part names the
+    /// hash of all of it.
+    pub fn report(updates: &[DeviceUpdate]) -> Vec<UpdateReportPart> {
+        let mut bytes = Vec::new();
+        for u in updates {
+            bytes.extend(u.encode_length_delimited_to_vec());
+        }
+        let sha256 = signing::sha256(&bytes).to_vec();
+        let count = updates.len().div_ceil(TO_A_PART).max(1);
+        (0..count)
+            .map(|i| UpdateReportPart {
+                sha256: sha256.clone(),
+                index: u32::try_from(i).unwrap_or(u32::MAX),
+                last: i + 1 == count,
+                updates: updates
+                    .iter()
+                    .skip(i * TO_A_PART)
+                    .take(TO_A_PART)
+                    .cloned()
+                    .collect(),
+            })
+            .collect()
+    }
+
+    impl Device {
+        /// Checks an update policy as a real device does.
+        pub fn verify_updates(&self, sent: &UpdatePolicy) -> Result<UpdatePolicyContent, Error> {
+            Command {
+                purpose: Purpose::UpdatePolicy,
+                device_id: &self.id,
+                id: &sent.version.to_string(),
+                expires_at: sent.expires_at,
+                content: &sent.content,
+            }
+            .verify(
+                &self.command_key,
+                &sent.signature,
+                self.clock_ms.unwrap_or_else(now_ms) / 1000,
+            )
+            .map_err(other)?;
+            UpdatePolicyContent::decode(&*sent.content).map_err(other)
+        }
+    }
+}

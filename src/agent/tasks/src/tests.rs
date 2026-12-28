@@ -6,15 +6,22 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicI64, Ordering},
+};
 
 use link::{Outbox, Queues};
 use serde_json::{Value, json};
 use signing::Key;
 use tokio::sync::{mpsc, watch};
+use updates::fake::Fake;
 use wire::{CancelRun, Policy, ServerMessage, Variable, agent_message};
 
 use super::*;
+
+/// When the system started, for all tests: only one of them restarts.
+static STARTED: AtomicI64 = AtomicI64::new(0);
 
 const DEVICE: &str = "0190a0a0-0000-7000-8000-000000000000";
 const LIMIT: Duration = Duration::from_secs(30);
@@ -29,6 +36,7 @@ struct Bed {
     policy: watch::Sender<Option<Policy>>,
     outbox: Outbox,
     queues: Queues,
+    fake: Arc<Fake>,
     messages: mpsc::UnboundedSender<Body>,
     work: JoinHandle<()>,
 }
@@ -51,13 +59,15 @@ impl Bed {
         }));
         let queues = Queues::open(dir.path());
         let outbox = Outbox::default();
-        let (messages, work) = Self::start(&dir, &policy, &outbox, &queues);
+        let fake = Arc::new(Fake::new([]));
+        let (messages, work) = Self::start(&dir, &policy, &outbox, &queues, &fake);
         Self {
             dir,
             server,
             policy,
             outbox,
             queues,
+            fake,
             messages,
             work,
         }
@@ -68,18 +78,26 @@ impl Bed {
         policy: &watch::Sender<Option<Policy>>,
         outbox: &Outbox,
         queues: &Queues,
+        fake: &Arc<Fake>,
     ) -> (mpsc::UnboundedSender<Body>, JoinHandle<()>) {
         let (messages, heard) = mpsc::unbounded_channel();
-        let work = tokio::spawn(tasks(Commands {
+        let system = System {
+            updater: Some(fake.clone()),
+            started: Arc::new(|| STARTED.load(Ordering::Relaxed)),
+            signed_in: Arc::new(|| false),
+        };
+        let with = Commands {
             outbox: outbox.clone(),
             queues: queues.clone(),
             state: dir.path().to_owned(),
             identity: dir.path().join("device.toml"),
             version: "1.0.0".into(),
             policy: policy.subscribe(),
+            revoked: watch::Sender::new(false).subscribe(),
             messages: heard,
             busy: watch::Sender::new(false),
-        }));
+        };
+        let work = tokio::spawn(tasks_on(with, system));
         (messages, work)
     }
 
@@ -87,8 +105,13 @@ impl Bed {
     async fn restart(&mut self) {
         self.work.abort();
         let _ = (&mut self.work).await;
-        (self.messages, self.work) =
-            Self::start(&self.dir, &self.policy, &self.outbox, &self.queues);
+        (self.messages, self.work) = Self::start(
+            &self.dir,
+            &self.policy,
+            &self.outbox,
+            &self.queues,
+            &self.fake,
+        );
     }
 
     fn job(&self, n: u32, content: &JobContent, change: impl FnOnce(&mut Job, &mut String)) {
@@ -443,14 +466,20 @@ async fn what_is_not_signed_for_this_device_now_is_refused() {
     }
     assert!(changed);
     let began = Instant::now();
-    while bed.outbox.len() < 5 {
+    let refused = || -> Vec<CommandRefused> {
+        let messages = bed.outbox.messages().into_iter();
+        messages
+            .filter_map(|m| match m.body {
+                Some(agent_message::Body::CommandRefused(r)) => Some(r),
+                _ => None,
+            })
+            .collect()
+    };
+    while refused().len() < 5 {
         assert!(began.elapsed() < LIMIT);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    for message in bed.outbox.messages() {
-        let Some(agent_message::Body::CommandRefused(r)) = message.body else {
-            panic!("{message:?}");
-        };
+    for r in refused() {
         assert_eq!(r.purpose(), command_refused::Purpose::Job);
         assert!(!r.reason.is_empty());
     }
@@ -505,4 +534,100 @@ async fn output_is_shown_while_it_is_printed() {
     let said = bed.said().remove(&run_id(1)).unwrap();
     assert_eq!(said.kinds(), [Kind::Held, Kind::Started]);
     assert_eq!(bed.end(1).await.1, "first\nlast\n");
+}
+
+fn needed(id: &str) -> updates::Found {
+    updates::Found {
+        update: updates::Update {
+            id: updates::UpdateId {
+                id: id.into(),
+                revision: 1,
+            },
+            kb: None,
+            title: id.into(),
+            classification: patching::Classification::Drivers,
+            severity: String::new(),
+            released: None,
+            size: 1,
+            needs_restart: false,
+            support_url: String::new(),
+        },
+        state: patching::State::Needed,
+        downloaded: false,
+    }
+}
+
+#[tokio::test]
+async fn updates_are_installed_as_a_run_and_not_beside_a_task() {
+    let bed = Bed::new();
+    // It needs no scripts.
+    bed.fake.put(needed("a"));
+    let file = bed.dir.path().join("ticks");
+    bed.send(1, &ticking(&file));
+    ticks(&file).await;
+    let install = JobContent {
+        updates: vec![wire::UpdateRef {
+            id: "a".into(),
+            revision: 1,
+        }],
+        ..content(job_content::Kind::Install, "")
+    };
+    bed.send(2, &install);
+    bed.send(3, &content(job_content::Kind::Assess, ""));
+    bed.until(3, |s| s.kinds() == [Kind::Held]).await;
+    bed.policy.send_replace(Some(Policy::default()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(bed.fake.installs().is_empty());
+    bed.say(CancelRun { run_id: run_id(1) });
+    let (state, _) = bed.end(2).await;
+    assert_eq!(
+        (state.kind(), &*state.reason),
+        (Kind::Succeeded, "1 update installed")
+    );
+    assert_eq!(bed.fake.installs().len(), 1);
+    let (state, _) = bed.end(3).await;
+    assert_eq!(
+        (state.kind(), &*state.reason),
+        (Kind::Succeeded, "the device needs 0 updates")
+    );
+}
+
+#[tokio::test]
+async fn a_restart_waits_for_its_time_and_is_known_to_have_happened() {
+    let mut bed = Bed::new();
+    let restart = |delay_seconds| JobContent {
+        delay_seconds,
+        ..content(job_content::Kind::Restart, "")
+    };
+    bed.send(1, &restart(3600));
+    bed.send(2, &restart(3600));
+    bed.until(2, |s| s.kinds() == [Kind::Held, Kind::Started])
+        .await;
+    // Other work goes on meanwhile, also after the agent began anew.
+    bed.restart().await;
+    assert_eq!(
+        bed.run(3, &native("exit 0", "exit 0")).await.0.kind(),
+        Kind::Succeeded
+    );
+    bed.say(CancelRun { run_id: run_id(1) });
+    assert_eq!(bed.end(1).await.0.kind(), Kind::Cancelled);
+    assert_eq!(bed.fake.restarts(), 0);
+    bed.send(4, &restart(1));
+    let began = Instant::now();
+    while bed.fake.restarts() == 0 {
+        assert!(began.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The agent comes back without the device having restarted, and with it.
+    bed.restart().await;
+    let (state, _) = bed.end(4).await;
+    assert_eq!(
+        (state.kind(), &*state.reason),
+        (Kind::Failed, "the device did not restart")
+    );
+    STARTED.store(link::clock_ms() / 1000 + 1, Ordering::Relaxed);
+    bed.restart().await;
+    // The other one is not needed any more.
+    assert_eq!(bed.end(2).await.0.kind(), Kind::Succeeded);
+    assert_eq!(bed.fake.restarts(), 1);
 }

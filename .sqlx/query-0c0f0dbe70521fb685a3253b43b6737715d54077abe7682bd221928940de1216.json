@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select u.id, u.update_id, u.revision\n                 from unnest($1::uuid[], $2::integer[]) as n (update_id, revision)\n                 join rmm_updates u on u.update_id = n.update_id and u.revision = n.revision",
+  "query": "select u.id, u.update_id, u.revision\n         from unnest($1::uuid[], $2::integer[]) as n (update_id, revision)\n         join rmm_updates u on u.update_id = n.update_id and u.revision = n.revision",
   "describe": {
     "columns": [
       {
@@ -49,5 +49,5 @@
       false
     ]
   },
-  "hash": "3a0c2c3d2c69bc1d721345e9a845314b0a1a9f0fcb2998dadecb7229e62bd4c8"
+  "hash": "0c0f0dbe70521fb685a3253b43b6737715d54077abe7682bd221928940de1216"
 }

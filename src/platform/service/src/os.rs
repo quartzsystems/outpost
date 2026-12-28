@@ -25,8 +25,8 @@ use windows_sys::Win32::{
             StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
         },
         RemoteDesktop::{
-            WTS_CURRENT_SERVER_HANDLE, WTSFreeMemory, WTSGetActiveConsoleSessionId,
-            WTSQuerySessionInformationW, WTSUserName,
+            WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSEnumerateSessionsW, WTSFreeMemory,
+            WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSUserName,
         },
         SystemInformation::{GetPhysicallyInstalledSystemMemory, GetTickCount64},
     },
@@ -39,6 +39,42 @@ pub fn console_user() -> Option<String> {
     if session == u32::MAX {
         return None;
     }
+    user_of(session)
+}
+
+/// Whether anybody is signed in, in whatever session, seen or not.
+pub fn signed_in() -> bool {
+    let mut first: *mut WTS_SESSION_INFOW = ptr::null_mut();
+    let mut count = 0u32;
+    // SAFETY: both out-pointers are to live variables of the types the call
+    // writes; it touches nothing else of ours.
+    let ok = unsafe {
+        WTSEnumerateSessionsW(
+            WTS_CURRENT_SERVER_HANDLE,
+            0,
+            1,
+            &raw mut first,
+            &raw mut count,
+        )
+    };
+    if ok == 0 || first.is_null() {
+        // Unknown: rather not take anybody's work.
+        return true;
+    }
+    // SAFETY: on success `first` points to `count` of them, which stay until
+    // they are freed below.
+    let sessions: Vec<u32> = unsafe { std::slice::from_raw_parts(first, count as usize) }
+        .iter()
+        .map(|s| s.SessionId)
+        .collect();
+    // SAFETY: `first` came from WTSEnumerateSessionsW, is freed once and not
+    // used again.
+    unsafe { WTSFreeMemory(first.cast()) };
+    sessions.into_iter().any(|s| user_of(s).is_some())
+}
+
+/// The account name of a session's user, if it has one.
+fn user_of(session: u32) -> Option<String> {
     let mut text: *mut u16 = ptr::null_mut();
     let mut bytes = 0u32;
     // SAFETY: both out-pointers are to live variables of the types the call

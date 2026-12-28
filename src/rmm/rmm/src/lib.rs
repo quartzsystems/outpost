@@ -29,6 +29,7 @@ mod live;
 mod mail;
 mod metrics;
 mod packages;
+mod patching;
 mod policies;
 mod runs;
 mod schedule;
@@ -38,12 +39,14 @@ mod status;
 mod tasks;
 mod terminals;
 mod tokens;
+mod updates;
 
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{DefaultBodyLimit, FromRef};
 pub use commands::{CommandKeys, KeyError};
 pub use downloads::{AgentFiles, downloads};
+use futures_util::{FutureExt, future::join_all};
 use http::{agents::Agents, rate_limit::FailureLimiter};
 pub use mail::Mailing;
 use tokio::sync::{Notify, broadcast, mpsc};
@@ -86,6 +89,9 @@ pub struct Rmm {
     /// Something may be due sooner than it was.
     schedules_changed: Arc<Notify>,
     terminals: terminals::Terminals,
+    updates: patching::Updates,
+    /// What the task behind it takes.
+    for_updates: Arc<Mutex<Option<mpsc::Receiver<patching::Reported>>>>,
 }
 
 type ForRuns = (
@@ -105,6 +111,7 @@ impl Rmm {
         let (minutes, to_write) = metrics::channel();
         let (deliveries, to_deliver) = mpsc::unbounded_channel();
         let (reported, reports) = runs::channel();
+        let (updates, of_updates) = patching::channel();
         Self {
             pool,
             agents,
@@ -127,6 +134,8 @@ impl Rmm {
             output_days_changed: Arc::new(Notify::new()),
             schedules_changed: Arc::new(Notify::new()),
             terminals: terminals::Terminals::default(),
+            updates,
+            for_updates: Arc::new(Mutex::new(Some(of_updates))),
         }
     }
 
@@ -143,22 +152,34 @@ impl Rmm {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take();
-        if let (Some(to_write), Some((to_deliver, reports))) = (to_write, for_runs) {
+        let for_updates = self
+            .for_updates
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let (Some(to_write), Some((to_deliver, reports)), Some(of_updates)) =
+            (to_write, for_runs, for_updates)
+        {
             if let Err(e) = db::terminals::end_all(&self.pool).await {
                 tracing::error!(error = %e, "noting that terminals ended failed");
             }
-            tokio::join!(
-                self.clone().write_minutes(to_write),
-                self.clone().keep_streams(),
-                self.clone().watch_offline(),
-                mail::Mailing::new(self.clone()).run(),
-                self.clone().deliver(to_deliver),
-                self.clone().write_runs(reports),
-                self.clone().count_jobs(),
-                self.clone().tidy_runs(),
-                self.clone().keep_schedules(),
-                self.clone().keep_groups(),
-            );
+            // Each on its own, or the compiler loses track of what may be sent.
+            join_all([
+                self.clone().write_minutes(to_write).boxed(),
+                self.clone().keep_streams().boxed(),
+                self.clone().watch_offline().boxed(),
+                mail::Mailing::new(self.clone()).run().boxed(),
+                self.clone().deliver(to_deliver).boxed(),
+                self.clone().write_runs(reports).boxed(),
+                self.clone().count_jobs().boxed(),
+                self.clone().tidy_runs().boxed(),
+                self.clone().keep_schedules().boxed(),
+                self.clone().keep_groups().boxed(),
+                self.clone().keep_updates().boxed(),
+                self.clone().write_updates(of_updates).boxed(),
+                self.clone().tidy_updates().boxed(),
+            ])
+            .await;
         }
     }
 
@@ -241,6 +262,9 @@ where
         .routes(routes!(terminals::attach))
         .routes(routes!(terminals::connect))
         .routes(routes!(terminals::end))
+        .routes(routes!(updates::list))
+        .routes(routes!(updates::grouped))
+        .routes(routes!(updates::of_device))
         .routes(routes!(events::stream))
 }
 

@@ -50,6 +50,8 @@ impl Outbox {
                     | Body::PolicyApplied(_)
                     | Body::InventoryHash(_)
                     | Body::CommandKeyTrusted(_)
+                    | Body::PatchingState(_)
+                    | Body::UpdateReportHash(_)
             )
         ) {
             queue.messages.retain(|(_, m)| kind(m) != kind(&message));
@@ -93,6 +95,8 @@ impl Outbox {
                         | Body::InventoryPart(_)
                         | Body::InventoryHash(_)
                         | Body::LiveOutput(_)
+                        | Body::UpdateReportPart(_)
+                        | Body::UpdateReportHash(_)
                 )
             )
         });

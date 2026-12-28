@@ -64,6 +64,8 @@ pub struct Commands {
     pub version: String,
     /// The policy that applies, `None` until there was one.
     pub policy: watch::Receiver<Option<Policy>>,
+    /// The device was archived in Outpost.
+    pub revoked: watch::Receiver<bool>,
     /// What the server says, its commands among it.
     pub messages: mpsc::UnboundedReceiver<server_message::Body>,
     /// Whether anything is under way: an update waits until nothing is.

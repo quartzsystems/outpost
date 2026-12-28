@@ -7,8 +7,8 @@
 use std::net::IpAddr;
 
 use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceGroupId, DeviceId, DevicePolicy,
-    Named, PackageId, PolicyId, SiteId,
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceGroupId, DeviceId, DevicePatching,
+    DevicePolicy, Named, PackageId, PolicyId, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -32,6 +32,12 @@ macro_rules! devices {
                       g.id as package_id, g.short_id as package_short_id, g.name as package_name,
                       e.package_is_default as "package_is_default!", w.id as "update_policy_id?",
                       w.short_id as "update_policy_short_id?", w.name as "update_policy_name?",
+                      h.available as "patching_available?",
+                      coalesce(h.installed, 0) as "updates_installed!",
+                      coalesce(h.pending, 0) as "updates_pending!",
+                      coalesce(h.missing, 0) as "updates_missing!",
+                      h.restart_pending_since as "restart_pending_since?",
+                      h.assessed_at as "assessed_at?",
                       n.open as "open_alerts!",
                       n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at
                from rmm_devices d
@@ -41,6 +47,7 @@ macro_rules! devices {
                join rmm_policies p on p.id = e.policy_id
                join rmm_packages g on g.id = e.package_id
                left join rmm_policies w on w.id = e.update_policy_id
+               left join rmm_device_patching h on h.device_id = d.id
                cross join lateral (select count(*) as open, min(a.severity) as worst
                                    from rmm_alerts a
                                    where a.device_id = d.id and a.closed_at is null) n "# + $rest
@@ -108,6 +115,14 @@ macro_rules! devices {
                     remote_version: r.remote_policy_version,
                     remote_access: r.remote_access,
                     terminal: r.terminal,
+                },
+                patching: DevicePatching {
+                    available: r.patching_available,
+                    installed: r.updates_installed,
+                    pending: r.updates_pending,
+                    missing: r.updates_missing,
+                    restart_pending_since: r.restart_pending_since,
+                    assessed_at: r.assessed_at,
                 },
                 open_alerts: r.open_alerts,
                 // "critical" sorts before "warning".
@@ -178,6 +193,13 @@ pub enum Sort {
     Os,
     /// By the worst severity, then how many.
     Alerts,
+    Compliance,
+    /// How many updates are pending.
+    Pending,
+    Missing,
+    RestartPending,
+    Assessed,
+    UpdatePolicy,
 }
 
 impl Sort {
@@ -192,6 +214,12 @@ impl Sort {
             Self::LastRestart => "last_restart",
             Self::Os => "os",
             Self::Alerts => "alerts",
+            Self::Compliance => "compliance",
+            Self::Pending => "pending",
+            Self::Missing => "missing",
+            Self::RestartPending => "restart_pending",
+            Self::Assessed => "assessed",
+            Self::UpdatePolicy => "update_policy",
         }
     }
 }
@@ -239,8 +267,15 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
                    when 'os' then lower(d.os_name || ' ' || d.os_version)
                    when 'alerts' then case n.worst when 'critical' then '2' when 'warning' then '1'
                                       else '0' end || to_char(n.open, 'FM000000')
+                   when 'compliance' then to_char(h.installed * 100.0
+                       / nullif(h.installed + h.pending + h.missing, 0), 'FM000.0000')
+                   when 'pending' then to_char(coalesce(h.pending, 0), 'FM000000')
+                   when 'missing' then to_char(coalesce(h.missing, 0), 'FM000000')
+                   when 'update_policy' then lower(w.name)
                end as word,
-               case $4::text when 'last_restart' then d.last_restart_at end as moment) k
+               case $4::text when 'last_restart' then d.last_restart_at
+                             when 'restart_pending' then h.restart_pending_since
+                             when 'assessed' then h.assessed_at end as moment) k
            where d.archived_at is null
              and ($1::uuid[] is null or d.company_id = any($1))
              and ($2::uuid is null or d.company_id = $2)

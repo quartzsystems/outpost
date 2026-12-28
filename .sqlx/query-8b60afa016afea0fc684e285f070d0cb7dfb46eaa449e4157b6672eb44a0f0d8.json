@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_device_patching h set report_sha256 = null from rmm_devices d\n         where h.device_id = any($1) and d.id = h.device_id and d.archived_at is not null\n           and h.report_sha256 is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b60afa016afea0fc684e285f070d0cb7dfb46eaa449e4157b6672eb44a0f0d8"
+}

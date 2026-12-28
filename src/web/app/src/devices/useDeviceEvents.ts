@@ -73,6 +73,14 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     }, RELOAD_EVERY);
   };
 
+  let reloadUpdates: number | undefined;
+  const reloadUpdatesSoon = () => {
+    reloadUpdates ??= window.setTimeout(() => {
+      reloadUpdates = undefined;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
+    }, RELOAD_EVERY);
+  };
+
   const apply = (event: DeviceStreamEvent) => {
     if (event.type === "samples") {
       addSamples(queryClient, event.device_id, event.samples);
@@ -94,6 +102,13 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       reloadGroupsSoon();
       return;
     }
+    if (event.type === "update_progress") {
+      queryClient.setQueryData<Schemas["DeviceUpdateSummary"]>(
+        [...queryKeys.deviceUpdates, event.device_id],
+        (summary) => summary && { ...summary, progress: event.progress },
+      );
+      return;
+    }
     // An answer already on its way may be from before this event.
     if (event.type !== "reset" && queryClient.isFetching({ queryKey: queryKeys.devices }) > 0) {
       reloadSoon();
@@ -105,6 +120,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.deviceGroups });
         void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
         onStart();
         break;
       case "alert":
@@ -128,6 +144,12 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       case "updated":
         // One no list shows may be new.
         if (!patchDevice(queryClient, event.device.id, () => event.device)) reloadSoon();
+        break;
+      case "patching":
+        for (const { device_id, patching } of event.devices) {
+          patchDevice(queryClient, device_id, (d) => ({ ...d, patching }));
+        }
+        reloadUpdatesSoon();
         break;
       case "removed":
         reloadSoon();
@@ -168,6 +190,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     window.clearTimeout(reload);
     window.clearTimeout(reloadJobs);
     window.clearTimeout(reloadGroups);
+    window.clearTimeout(reloadUpdates);
     close();
   };
 }

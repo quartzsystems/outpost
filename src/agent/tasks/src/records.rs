@@ -30,6 +30,9 @@ pub enum State {
     Held,
     /// Written before it was started: never start it again.
     Started,
+    /// The device is to be restarted then, in milliseconds since 1970, or
+    /// that has begun.
+    Restart { due: i64, begun: bool },
     Ended {
         kind: i32,
         exit_code: Option<i32>,
@@ -52,15 +55,26 @@ pub struct Records {
     runs: HashMap<String, (i64, State)>,
 }
 
+/// What there was when the records were opened.
+pub struct Opened {
+    pub records: Records,
+    /// Runs that were held, in order.
+    pub held: Vec<String>,
+    /// Those that had started and not ended.
+    pub started: Vec<String>,
+    /// Those that restart the device: when that was noted, when it is due,
+    /// and whether it had begun.
+    pub restarts: Vec<(String, i64, i64, bool)>,
+}
+
 /// Run ids become file names.
 pub fn is_id(run: &str) -> bool {
     (1..=36).contains(&run.len()) && run.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 impl Records {
-    /// Reads what is in the directory. Returns the runs that were held, in
-    /// order, and those that had started and not ended.
-    pub fn open(directory: PathBuf, now: i64) -> io::Result<(Self, Vec<String>, Vec<String>)> {
+    /// Reads what is in the directory.
+    pub fn open(directory: PathBuf, now: i64) -> io::Result<Opened> {
         fs::create_dir_all(&directory)?;
         let mut order = Vec::new();
         let mut runs = HashMap::new();
@@ -88,15 +102,23 @@ impl Records {
             }
         }
         link::write_private(&records.file(), anew.as_bytes())?;
-        let (mut held, mut started) = (Vec::new(), Vec::new());
+        let (mut held, mut started, mut restarts) = (Vec::new(), Vec::new(), Vec::new());
         for run in order {
             match records.runs.get(&run) {
                 Some((_, State::Held)) => held.push(run),
                 Some((_, State::Started)) => started.push(run),
+                Some((at, State::Restart { due, begun })) => {
+                    restarts.push((run, *at, *due, *begun));
+                }
                 _ => {}
             }
         }
-        Ok((records, held, started))
+        Ok(Opened {
+            records,
+            held,
+            started,
+            restarts,
+        })
     }
 
     fn file(&self) -> PathBuf {
@@ -154,7 +176,7 @@ impl Records {
         };
         match state {
             State::Held => report.kind = Kind::Held.into(),
-            State::Started => report.kind = Kind::Started.into(),
+            State::Started | State::Restart { .. } => report.kind = Kind::Started.into(),
             State::Ended {
                 kind,
                 exit_code,
@@ -197,6 +219,11 @@ mod tests {
 
     const DAY: i64 = 86_400_000;
 
+    fn open(path: PathBuf, now: i64) -> (Records, Vec<String>, Vec<String>) {
+        let o = Records::open(path, now).unwrap();
+        (o.records, o.held, o.started)
+    }
+
     fn ended() -> State {
         State::Ended {
             kind: Kind::Failed.into(),
@@ -210,7 +237,7 @@ mod tests {
     fn what_became_of_runs_is_known_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tasks");
-        let (mut r, held, started) = Records::open(path.clone(), DAY).unwrap();
+        let (mut r, held, started) = open(path.clone(), DAY);
         assert!(held.is_empty() && started.is_empty());
         for run in ["a1", "a2", "a3", "a4"] {
             r.hold(run, DAY, run.as_bytes()).unwrap();
@@ -226,7 +253,7 @@ mod tests {
         let mut text = fs::read_to_string(&file).unwrap();
         text.push_str("{\"run\":\"a1\",\"at\":1,\"sta");
         fs::write(&file, text).unwrap();
-        let (mut r, held, started) = Records::open(path.clone(), DAY).unwrap();
+        let (mut r, held, started) = open(path.clone(), DAY);
         assert_eq!(
             (held, started),
             (vec!["a1".into(), "a4".into()], vec!["a2".into()])
@@ -238,7 +265,7 @@ mod tests {
         assert_eq!(report.reason, "why \"not\"\n");
 
         // Long after, what has ended is forgotten, and nothing else.
-        let (r, held, started) = Records::open(path, 200 * DAY).unwrap();
+        let (r, held, started) = open(path, 200 * DAY);
         assert_eq!((held.len(), started.len()), (1, 2));
         assert_eq!(r.get("a3"), None);
     }
@@ -247,7 +274,7 @@ mod tests {
     fn without_a_disk_nothing_counts_as_started() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tasks");
-        let (mut r, ..) = Records::open(path.clone(), 0).unwrap();
+        let (mut r, ..) = open(path.clone(), 0);
         r.hold("a1", 0, b"x").unwrap();
         fs::remove_dir_all(&path).unwrap();
         assert!(r.note("a1", 0, State::Started).is_err());

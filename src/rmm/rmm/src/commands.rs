@@ -149,6 +149,7 @@ impl Rmm {
             // Now it takes what waits for it.
             let _ = self.deliveries.send(Deliver::Device(peer.device));
             self.tell_watched(peer.device);
+            self.send_update_policies(&[peer.device], true).await?;
             return Ok(());
         }
         let expires_at = peer.until(wire::COMMAND_GOOD_FOR);

@@ -25,6 +25,7 @@ members = [
     "src/agent/update",
     "src/agent/agent",
     "src/agent/monitor",
+    "src/agent/patcher",
     "src/agent/tasks",
     "src/agent/terminals",
     "src/agent/outpost-agent",

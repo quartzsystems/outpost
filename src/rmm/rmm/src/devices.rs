@@ -123,6 +123,43 @@ pub struct DevicePolicyView {
     pub terminal: bool,
 }
 
+/// How a device stands with the updates of its system.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DevicePatchingView {
+    /// Whether Outpost can work with them; null until the device has said.
+    #[schema(required = true)]
+    pub available: Option<bool>,
+    /// Of the updates its policy covers.
+    pub installed: i32,
+    pub pending: i32,
+    pub missing: i32,
+    /// Installed as a percentage of the three; null when there are none.
+    #[schema(required = true)]
+    pub compliance: Option<i32>,
+    /// Since when it waits for a restart; null when it does not.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub restart_pending_since: Option<OffsetDateTime>,
+    /// The last assessment that worked.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub assessed_at: Option<OffsetDateTime>,
+}
+
+impl From<model::DevicePatching> for DevicePatchingView {
+    fn from(p: model::DevicePatching) -> Self {
+        Self {
+            available: p.available,
+            installed: p.installed,
+            pending: p.pending,
+            missing: p.missing,
+            compliance: p.compliance(),
+            restart_pending_since: p.restart_pending_since,
+            assessed_at: p.assessed_at,
+        }
+    }
+}
+
 /// A device's open alerts.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceAlerts {
@@ -166,6 +203,7 @@ pub struct DeviceView {
     #[schema(required = true)]
     pub clock_offset: Option<i32>,
     pub policy: DevicePolicyView,
+    pub patching: DevicePatchingView,
     pub alerts: DeviceAlerts,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -226,6 +264,7 @@ impl DeviceView {
                 remote_access: d.policy.remote_access,
                 terminal: d.policy.terminal,
             },
+            patching: d.patching.into(),
             alerts: DeviceAlerts {
                 open: d.open_alerts,
                 worst: d.worst_alert.map(Into::into),
@@ -262,6 +301,14 @@ pub enum DeviceSortBy {
     Os,
     /// By the worst severity, then how many are open.
     Alerts,
+    Compliance,
+    /// By how many updates are pending.
+    Pending,
+    Missing,
+    /// By since when.
+    RestartPending,
+    LastAssessed,
+    UpdatePolicy,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
@@ -377,6 +424,12 @@ pub async fn list(
                 DeviceSortBy::LastRestart => Sort::LastRestart,
                 DeviceSortBy::Os => Sort::Os,
                 DeviceSortBy::Alerts => Sort::Alerts,
+                DeviceSortBy::Compliance => Sort::Compliance,
+                DeviceSortBy::Pending => Sort::Pending,
+                DeviceSortBy::Missing => Sort::Missing,
+                DeviceSortBy::RestartPending => Sort::RestartPending,
+                DeviceSortBy::LastAssessed => Sort::Assessed,
+                DeviceSortBy::UpdatePolicy => Sort::UpdatePolicy,
             },
             descending: matches!(params.order, Some(DeviceSortOrder::Desc)),
             offset: i64::from(params.offset.unwrap_or(0)),

@@ -19,7 +19,7 @@ mod windows;
 
 use std::{fmt, sync::Arc, time::Duration};
 
-pub use config::{Applied, Key, Record, Setting, Value};
+pub use config::{Applied, Key, Record, Setting, Value, record_directory};
 pub use patching::{Classification, Kb, State};
 
 /// The updater of the system this runs on, if Outpost can work with it.

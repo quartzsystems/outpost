@@ -68,6 +68,9 @@ export const queryKeys = {
   jobPages: ["jobs", "page"],
   jobDetails: ["jobs", "detail"],
   jobStarters: ["jobs", "starters"],
+  /** Updates on devices: the prefix of the pages, and of how one device stands, by its id. */
+  updates: ["updates"],
+  deviceUpdates: ["updates", "device"],
   /** Runs: the prefix of a job's, a device's and single ones. */
   runs: ["runs"],
   runDetails: ["runs", "detail"],

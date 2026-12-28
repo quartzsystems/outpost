@@ -170,12 +170,37 @@ pub struct Device {
     /// seconds; negative when behind.
     pub clock_offset: Option<i32>,
     pub policy: DevicePolicy,
+    pub patching: DevicePatching,
     pub open_alerts: i64,
     /// Of its open alerts.
     pub worst_alert: Option<Severity>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub archived_at: Option<OffsetDateTime>,
+}
+
+/// How a device stands with the updates of its system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DevicePatching {
+    /// Whether Outpost can work with them; `None` until the device said.
+    pub available: Option<bool>,
+    /// Of the updates its policy covers.
+    pub installed: i32,
+    pub pending: i32,
+    pub missing: i32,
+    pub restart_pending_since: Option<OffsetDateTime>,
+    pub assessed_at: Option<OffsetDateTime>,
+}
+
+impl DevicePatching {
+    /// How many percent of the updates its policy covers it has: 100 only
+    /// with all of them, `None` if there are none.
+    pub fn compliance(&self) -> Option<i32> {
+        let all = i64::from(self.installed) + i64::from(self.pending) + i64::from(self.missing);
+        (i64::from(self.installed) * 100)
+            .checked_div(all)
+            .and_then(|p| i32::try_from(p).ok())
+    }
 }
 
 /// Validated input for an enrollment token.

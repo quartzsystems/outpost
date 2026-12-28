@@ -43,6 +43,9 @@ pub enum Event {
     /// Something for the agent itself: a policy, or a wish.
     Message(Body),
     Disconnected,
+    /// The server knows this device no longer: it was archived. Told after
+    /// every attempt.
+    Revoked,
 }
 
 /// Everything a connection needs to know.
@@ -94,6 +97,9 @@ impl Link {
                 }
                 Err(e) => (e, Duration::ZERO),
             };
+            if error.is_revoked() {
+                let _ = self.events.send(Event::Revoked);
+            }
             let wait = backoff.next(lasted, error.is_revoked());
             tracing::warn!(
                 %error,
@@ -162,7 +168,9 @@ impl Link {
                             | Body::JobPart(_)
                             | Body::CancelRun(_)
                             | Body::WatchRuns(_)
-                            | Body::OpenTerminal(_)),
+                            | Body::OpenTerminal(_)
+                            | Body::UpdatePolicy(_)
+                            | Body::UpdateReportWanted(_)),
                         ) => {
                             let _ = self.events.send(Event::Message(body));
                         }

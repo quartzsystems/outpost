@@ -139,6 +139,12 @@ pub struct Applied {
     pub held: Vec<Setting>,
 }
 
+/// Where in an agent's directory everything about updates is, those files
+/// among it. The installer looks there, too.
+pub fn record_directory(state: &Path) -> PathBuf {
+    state.join("updates")
+}
+
 /// The files that say how to give the updater back.
 #[derive(Debug, Clone)]
 pub struct Record {

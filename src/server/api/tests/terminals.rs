@@ -488,6 +488,7 @@ async fn a_real_shell_answers(pool: PgPool) {
         identity,
         version: "1.0.0".into(),
         policy: policy.subscribe(),
+        revoked: watch::Sender::new(false).subscribe(),
         messages,
         busy: watch::Sender::new(false),
     }));

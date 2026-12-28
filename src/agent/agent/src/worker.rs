@@ -58,6 +58,7 @@ pub fn run(agent: Agent, places: &Places) -> io::Result<()> {
         outbox: Outbox::default(),
         reported: None,
         policy: watch::Sender::new(load_policy(&policy_file(places, agent.service.program))),
+        revoked: watch::Sender::new(false),
         updating: false,
         agent,
         places,
@@ -80,6 +81,7 @@ struct Worker<'a> {
     /// The facts the server has, or will have once it is reached.
     reported: Option<Facts>,
     policy: watch::Sender<Option<Policy>>,
+    revoked: watch::Sender<bool>,
     updating: bool,
 }
 
@@ -152,6 +154,7 @@ impl Worker<'_> {
                 identity: self.places.identity(),
                 version: self.updater.version.to_string(),
                 policy: self.policy.subscribe(),
+                revoked: self.revoked.subscribe(),
                 messages,
                 busy: busy[busy.len() - 1].clone(),
             })));
@@ -178,8 +181,12 @@ impl Worker<'_> {
                 _ = &mut end => break,
                 event = news.recv() => match event {
                     Some(Event::Connected(welcome)) => {
+                        self.revoked.send_if_modified(|r| std::mem::replace(r, false));
                         self.connected(&welcome, &update).await;
                         let _ = tell.send(News::Connected);
+                    }
+                    Some(Event::Revoked) => {
+                        self.revoked.send_if_modified(|r| !std::mem::replace(r, true));
                     }
                     Some(Event::Disconnected) => {
                         let _ = tell.send(News::Disconnected);

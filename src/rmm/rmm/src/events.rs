@@ -37,9 +37,10 @@ use uuid::Uuid;
 use crate::{
     Rmm,
     alerts::AlertView,
-    devices::{AgentView, DeviceView},
+    devices::{AgentView, DevicePatchingView, DeviceView},
     jobs::{OutputPiece, RunCountsView, RunStatusView},
     live::SampleView,
+    patching::UpdateProgressView,
 };
 
 /// What this component tells the streams, beside what the hub says of
@@ -62,6 +63,14 @@ pub enum Event {
     },
     /// Devices that joined or left groups.
     Groups(Arc<[db::device_groups::Change]>),
+    /// Devices whose updates stand otherwise.
+    Patching(Arc<[(DeviceId, CompanyId, model::DevicePatching)]>),
+    /// What a device does with its updates; `None` when nothing.
+    Progress {
+        device: DeviceId,
+        company: CompanyId,
+        progress: Option<UpdateProgressView>,
+    },
     /// What a run printed.
     Output {
         run: RunId,
@@ -108,12 +117,28 @@ pub enum DeviceStreamEvent {
     JobCounts { job_id: Uuid, counts: RunCountsView },
     /// Devices joined or left these groups.
     GroupMembers { group_ids: Vec<Uuid> },
+    /// How devices stand with their updates. Which updates that is about is
+    /// to be loaded.
+    Patching { devices: Vec<PatchingChange> },
+    /// What a device you watch does with its updates.
+    UpdateProgress {
+        device_id: Uuid,
+        /// Null when it is done.
+        #[schema(required = true)]
+        progress: Option<UpdateProgressView>,
+    },
     /// What a run you watch printed. Some of it may come again, or be left
     /// out until the run ends: go by the positions.
     RunOutput {
         run_id: Uuid,
         pieces: Vec<OutputPiece>,
     },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PatchingChange {
+    pub device_id: Uuid,
+    pub patching: DevicePatchingView,
 }
 
 /// What became of a run.
@@ -225,6 +250,26 @@ impl Watcher {
                     group_ids: groups.into_iter().collect(),
                 })
             }
+            Event::Patching(changed) => {
+                let devices: Vec<_> = changed
+                    .iter()
+                    .filter(|(_, company, _)| self.access.allows(*company))
+                    .map(|(device, _, patching)| PatchingChange {
+                        device_id: device.as_uuid(),
+                        patching: (*patching).into(),
+                    })
+                    .collect();
+                (!devices.is_empty()).then_some(DeviceStreamEvent::Patching { devices })
+            }
+            Event::Progress {
+                device,
+                company,
+                progress,
+            } => (self.access.allows(company) && self.rmm.live.watches(device, self.current.0.id))
+                .then(|| DeviceStreamEvent::UpdateProgress {
+                    device_id: device.as_uuid(),
+                    progress,
+                }),
             Event::Output {
                 run,
                 company,

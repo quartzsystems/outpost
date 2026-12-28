@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,\n                      e.package_is_default as \"package_is_default!\", w.id as \"update_policy_id?\",\n                      w.short_id as \"update_policy_short_id?\", w.name as \"update_policy_name?\",\n                      n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               join rmm_packages g on g.id = e.package_id\n               left join rmm_policies w on w.id = e.update_policy_id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = any($1)",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,\n                      e.package_is_default as \"package_is_default!\", w.id as \"update_policy_id?\",\n                      w.short_id as \"update_policy_short_id?\", w.name as \"update_policy_name?\",\n                      h.available as \"patching_available?\",\n                      coalesce(h.installed, 0) as \"updates_installed!\",\n                      coalesce(h.pending, 0) as \"updates_pending!\",\n                      coalesce(h.missing, 0) as \"updates_missing!\",\n                      h.restart_pending_since as \"restart_pending_since?\",\n                      h.assessed_at as \"assessed_at?\",\n                      n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               join rmm_packages g on g.id = e.package_id\n               left join rmm_policies w on w.id = e.update_policy_id\n               left join rmm_device_patching h on h.device_id = d.id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -435,18 +435,69 @@
       },
       {
         "ordinal": 40,
+        "name": "patching_available?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "available"
+          }
+        }
+      },
+      {
+        "ordinal": 41,
+        "name": "updates_installed!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 42,
+        "name": "updates_pending!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 43,
+        "name": "updates_missing!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 44,
+        "name": "restart_pending_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "restart_pending_since"
+          }
+        }
+      },
+      {
+        "ordinal": 45,
+        "name": "assessed_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_patching",
+            "name": "assessed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 46,
         "name": "open_alerts!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 41,
+        "ordinal": 47,
         "name": "worst_alert",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 42,
+        "ordinal": 48,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -457,7 +508,7 @@
         }
       },
       {
-        "ordinal": 43,
+        "ordinal": 49,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -468,7 +519,7 @@
         }
       },
       {
-        "ordinal": 44,
+        "ordinal": 50,
         "name": "archived_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -481,7 +532,7 @@
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -525,6 +576,12 @@
       false,
       false,
       false,
+      true,
+      null,
+      null,
+      null,
+      true,
+      true,
       null,
       null,
       false,
@@ -532,5 +589,5 @@
       true
     ]
   },
-  "hash": "55b8068a12db83e407f275c865c711625bb256b2ced2690d19d8ea5a762ae608"
+  "hash": "779e27c194ecd93515e312b7bec5d156a37ccaca8c68053a70e70f560d9b3cd8"
 }

@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use model::{
-    CompanyId, DeviceId, DeviceType, InstallId, OffsetDateTime, PolicyId, RunId, SiteId, UpdateId,
+    CompanyId, DeviceId, DevicePatching, DeviceType, InstallId, OffsetDateTime, PolicyId, RunId,
+    SiteId, UpdateId,
 };
 use patching::{Classification, State, Status};
 use serde_json::Value;
@@ -77,6 +78,15 @@ pub async fn settle(conn: &mut PgConnection, devices: &[DeviceId]) -> Result<Vec
     .await?
     .into_iter()
     .collect();
+    // Once enrolled again it is to send its list.
+    sqlx::query!(
+        "update rmm_device_patching h set report_sha256 = null from rmm_devices d
+         where h.device_id = any($1) and d.id = h.device_id and d.archived_at is not null
+           and h.report_sha256 is not null",
+        &devices
+    )
+    .execute(&mut *conn)
+    .await?;
     let changed: Vec<Uuid> = sqlx::query_scalar!(
         "with now as materialized (
              select d.id, p.id as policy_id, p.settings,
@@ -232,34 +242,39 @@ pub struct Report {
     pub updates: Vec<(Details, State)>,
 }
 
+async fn find(
+    conn: &mut PgConnection,
+    guids: &[Uuid],
+    revisions: &[i32],
+) -> Result<HashMap<(Uuid, i32), Uuid>, Error> {
+    Ok(sqlx::query!(
+        "select u.id, u.update_id, u.revision
+         from unnest($1::uuid[], $2::integer[]) as n (update_id, revision)
+         join rmm_updates u on u.update_id = n.update_id and u.revision = n.revision",
+        guids,
+        revisions,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|r| ((r.update_id, r.revision), r.id))
+    .collect())
+}
+
 /// The rows of these updates, made where there are none. They come first of
 /// all in a transaction, in one order, so that two do not wait for each
 /// other.
-async fn known<'a>(
+async fn known(
     conn: &mut PgConnection,
-    updates: impl Iterator<Item = &'a Details>,
+    updates: &[&Details],
 ) -> Result<HashMap<(Uuid, i32), Uuid>, Error> {
-    let distinct: BTreeMap<(Uuid, i32), &Details> =
-        updates.map(|u| ((u.update, u.revision), u)).collect();
+    let distinct: BTreeMap<(Uuid, i32), &Details> = updates
+        .iter()
+        .map(|u| ((u.update, u.revision), *u))
+        .collect();
     let guids: Vec<Uuid> = distinct.keys().map(|(id, _)| *id).collect();
     let revisions: Vec<i32> = distinct.keys().map(|(_, r)| *r).collect();
-    let find = async |conn: &mut PgConnection| {
-        Ok::<HashMap<(Uuid, i32), Uuid>, Error>(
-            sqlx::query!(
-                "select u.id, u.update_id, u.revision
-                 from unnest($1::uuid[], $2::integer[]) as n (update_id, revision)
-                 join rmm_updates u on u.update_id = n.update_id and u.revision = n.revision",
-                &guids,
-                &revisions,
-            )
-            .fetch_all(conn)
-            .await?
-            .into_iter()
-            .map(|r| ((r.update_id, r.revision), r.id))
-            .collect(),
-        )
-    };
-    let found = find(&mut *conn).await?;
+    let found = find(&mut *conn, &guids, &revisions).await?;
     if found.len() == distinct.len() {
         return Ok(found);
     }
@@ -293,19 +308,17 @@ async fn known<'a>(
     )
     .execute(&mut *conn)
     .await?;
-    find(conn).await
+    find(conn, &guids, &revisions).await
 }
 
 /// Replaces what is stored of these devices, each named once, and counts
 /// again. Those that are archived are left out. The caller holds [`lock`].
 pub async fn report(conn: &mut PgConnection, reports: &[Report]) -> Result<(), Error> {
-    let known = known(
-        &mut *conn,
-        reports
-            .iter()
-            .flat_map(|r| r.updates.iter().map(|(u, _)| u)),
-    )
-    .await?;
+    let named: Vec<&Details> = reports
+        .iter()
+        .flat_map(|r| r.updates.iter().map(|(u, _)| u))
+        .collect();
+    let known = known(&mut *conn, &named).await?;
     let devices: Vec<Uuid> = reports.iter().map(|r| r.device.as_uuid()).collect();
     let hashes: Vec<Vec<u8>> = reports.iter().map(|r| r.sha256.clone()).collect();
     // The ones that are not archived; locked, so that none is meanwhile.
@@ -503,72 +516,79 @@ pub async fn record(conn: &mut PgConnection, installs: &[Install]) -> Result<(),
     if installs.is_empty() {
         return Ok(());
     }
-    let known = known(&mut *conn, installs.iter().map(|i| &i.update)).await?;
-    let mut devices = HashSet::new();
-    for i in installs {
-        let Some(update) = known.get(&(i.update.update, i.update.revision)) else {
-            continue;
-        };
-        let new = sqlx::query!(
-            r#"insert into rmm_update_installs
+    let named: Vec<&Details> = installs.iter().map(|i| &i.update).collect();
+    let known = known(&mut *conn, &named).await?;
+    let of = |i: &Install| known.get(&(i.update.update, i.update.revision)).copied();
+    // The list with the new states follows, or was here first.
+    let devices = sqlx::query_scalar!(
+        r#"with told as (
+               select * from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[],
+                                    $5::timestamptz[], $6::timestamptz[], $7::boolean[],
+                                    $8::integer[], $9::text[], $10::boolean[])
+                   as t (id, device_id, run_id, update_id, started_at, finished_at, succeeded,
+                         error_code, error, restart_needed)),
+           new as (
+               insert into rmm_update_installs
                    (id, device_id, company_id, site_id, update_id, installed_by, user_id, run_id,
                     started_at, finished_at, result, error_code, error, restart_needed)
-               select $1, d.id, d.company_id, d.site_id, $3,
-                      case when $4::uuid is null then 'policy' else 'manual' end,
-                      j.started_by, r.id, $5, $6, $7, $8, $9, $10
-               from rmm_devices d
-               left join rmm_job_runs r on r.id = $4 and r.device_id = d.id
+               select t.id, d.id, d.company_id, d.site_id, t.update_id,
+                      case when t.run_id is null then 'policy' else 'manual' end,
+                      j.started_by, r.id, t.started_at, t.finished_at,
+                      case when t.succeeded then 'succeeded' else 'failed' end, t.error_code,
+                      t.error, t.restart_needed
+               from told t
+               join rmm_devices d on d.id = t.device_id
+               left join rmm_job_runs r on r.id = t.run_id and r.device_id = d.id
                left join rmm_jobs j on j.id = r.job_id
-               where d.id = $2
+               where t.update_id is not null
                on conflict (id) do nothing
-               returning installed_by, user_id"#,
-            i.id.as_uuid(),
-            i.device.as_uuid(),
-            update,
-            i.run.map(|r| r.as_uuid()),
-            i.started_at,
-            i.finished_at,
-            if i.succeeded { "succeeded" } else { "failed" },
-            i.error_code,
-            i.error,
-            i.restart_needed,
-        )
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some(new) = new else { continue };
-        devices.insert(i.device.as_uuid());
-        if i.succeeded {
-            // The list with the new state follows; this comes first or last.
-            sqlx::query!(
-                "update rmm_device_updates set
-                     state = case when state <> 'needed' then state
-                                  when $5 then 'restart_needed' else 'installed' end,
-                     installed_by = $3, installer_id = $4, missing_since = null,
-                     failed_at = null, error_code = null, error = ''
-                 where device_id = $1 and update_id = $2",
-                i.device.as_uuid(),
-                update,
-                new.installed_by,
-                new.user_id,
-                i.restart_needed,
-            )
-            .execute(&mut *conn)
-            .await?;
-        } else {
-            sqlx::query!(
-                "update rmm_device_updates set failed_at = $3, error_code = $4, error = $5
-                 where device_id = $1 and update_id = $2 and state = 'needed'",
-                i.device.as_uuid(),
-                update,
-                i.finished_at,
-                i.error_code,
-                i.error,
-            )
-            .execute(&mut *conn)
-            .await?;
-        }
-    }
-    restate(conn, &devices.into_iter().collect::<Vec<_>>()).await
+               returning *),
+           last as (
+               select distinct on (device_id, update_id) * from new
+               order by device_id, update_id, finished_at desc, id desc),
+           stands as (
+               update rmm_device_updates u set
+                   state = case when l.result = 'failed' or u.state <> 'needed' then u.state
+                                when l.restart_needed then 'restart_needed' else 'installed' end,
+                   installed_by = case when l.result = 'failed' then u.installed_by
+                                       else l.installed_by end,
+                   installer_id = case when l.result = 'failed' then u.installer_id
+                                       else l.user_id end,
+                   missing_since = case when l.result = 'failed' then u.missing_since end,
+                   failed_at = case when l.result = 'failed' then l.finished_at end,
+                   error_code = l.error_code,
+                   error = l.error
+               from last l
+               where u.device_id = l.device_id and u.update_id = l.update_id
+                 and (l.result = 'succeeded' or u.state = 'needed')
+               returning u.device_id)
+           select distinct device_id as "device_id!" from new"#,
+        &installs.iter().map(|i| i.id.as_uuid()).collect::<Vec<_>>(),
+        &installs
+            .iter()
+            .map(|i| i.device.as_uuid())
+            .collect::<Vec<_>>(),
+        &installs
+            .iter()
+            .map(|i| i.run.map(|r| r.as_uuid()))
+            .collect::<Vec<_>>() as &[Option<Uuid>],
+        &installs.iter().map(of).collect::<Vec<_>>() as &[Option<Uuid>],
+        &installs.iter().map(|i| i.started_at).collect::<Vec<_>>(),
+        &installs.iter().map(|i| i.finished_at).collect::<Vec<_>>(),
+        &installs.iter().map(|i| i.succeeded).collect::<Vec<_>>(),
+        &installs
+            .iter()
+            .map(|i| i.error_code.filter(|_| !i.succeeded))
+            .collect::<Vec<_>>() as &[Option<i32>],
+        &installs.iter().map(|i| i.error.clone()).collect::<Vec<_>>(),
+        &installs
+            .iter()
+            .map(|i| i.restart_needed)
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    restate(conn, &devices).await
 }
 
 /// Removes installs older than a year; how many.
@@ -1008,6 +1028,39 @@ pub async fn history(
     let rows: Vec<HistoryRow> = q.build_query_as().fetch_all(conn).await?;
     let matching = rows.first().map_or(0, |r| r.matching);
     Ok((rows, matching))
+}
+
+/// How these devices stand, in short; those that are archived are left out.
+pub async fn standing<'e>(
+    ex: impl PgExecutor<'e>,
+    devices: &[DeviceId],
+) -> Result<Vec<(DeviceId, CompanyId, DevicePatching)>, Error> {
+    Ok(sqlx::query!(
+        "select h.device_id, d.company_id, h.available, h.installed, h.pending, h.missing,
+                h.restart_pending_since, h.assessed_at
+         from rmm_device_patching h join rmm_devices d on d.id = h.device_id
+         where h.device_id = any($1) and d.archived_at is null",
+        &ids(devices)
+    )
+    .fetch_all(ex)
+    .await?
+    .into_iter()
+    .map(|r| {
+        let patching = DevicePatching {
+            available: r.available,
+            installed: r.installed,
+            pending: r.pending,
+            missing: r.missing,
+            restart_pending_since: r.restart_pending_since,
+            assessed_at: r.assessed_at,
+        };
+        (
+            DeviceId::from_uuid(r.device_id),
+            CompanyId::from_uuid(r.company_id),
+            patching,
+        )
+    })
+    .collect())
 }
 
 /// How one device stands, for its own page.

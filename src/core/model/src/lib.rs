@@ -29,8 +29,9 @@ pub use company::{
     MAX_COMPANY_DESCRIPTION_CHARS, MAX_COMPANY_LABEL_CHARS, NewCompany, Site, company_label_name,
 };
 pub use device::{
-    AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DeviceType, EnrollmentToken,
-    MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken, OsFamily, friendly_name,
+    AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DevicePatching, DeviceType,
+    EnrollmentToken, MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken, OsFamily,
+    friendly_name,
 };
 pub use device_group::{
     AgentVersionOp, AmountOp, Condition, ConditionGroup, DeviceGroup, DeviceGroupInput, GroupScope,

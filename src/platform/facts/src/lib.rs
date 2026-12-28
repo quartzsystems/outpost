@@ -38,6 +38,20 @@ pub fn look() -> Facts {
     }
 }
 
+/// When the system started, in seconds since 1970.
+pub fn last_restart() -> Option<i64> {
+    platform::last_restart()
+}
+
+/// Whether anybody is signed in, at the console or from elsewhere. Only
+/// Windows is asked, yet.
+pub fn signed_in() -> bool {
+    #[cfg(windows)]
+    return service::os::signed_in();
+    #[cfg(not(windows))]
+    false
+}
+
 /// The SHA-256 of the identifier the operating system gave this machine, in
 /// hexadecimal; `None` if it has none. The identifier itself stays here.
 pub fn machine_id() -> Option<String> {

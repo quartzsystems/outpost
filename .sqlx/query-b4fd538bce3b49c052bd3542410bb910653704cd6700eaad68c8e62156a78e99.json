@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with told as (\n               select * from unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[],\n                                    $5::timestamptz[], $6::timestamptz[], $7::boolean[],\n                                    $8::integer[], $9::text[], $10::boolean[])\n                   as t (id, device_id, run_id, update_id, started_at, finished_at, succeeded,\n                         error_code, error, restart_needed)),\n           new as (\n               insert into rmm_update_installs\n                   (id, device_id, company_id, site_id, update_id, installed_by, user_id, run_id,\n                    started_at, finished_at, result, error_code, error, restart_needed)\n               select t.id, d.id, d.company_id, d.site_id, t.update_id,\n                      case when t.run_id is null then 'policy' else 'manual' end,\n                      j.started_by, r.id, t.started_at, t.finished_at,\n                      case when t.succeeded then 'succeeded' else 'failed' end, t.error_code,\n                      t.error, t.restart_needed\n               from told t\n               join rmm_devices d on d.id = t.device_id\n               left join rmm_job_runs r on r.id = t.run_id and r.device_id = d.id\n               left join rmm_jobs j on j.id = r.job_id\n               where t.update_id is not null\n               on conflict (id) do nothing\n               returning *),\n           last as (\n               select distinct on (device_id, update_id) * from new\n               order by device_id, update_id, finished_at desc, id desc),\n           stands as (\n               update rmm_device_updates u set\n                   state = case when l.result = 'failed' or u.state <> 'needed' then u.state\n                                when l.restart_needed then 'restart_needed' else 'installed' end,\n                   installed_by = case when l.result = 'failed' then u.installed_by\n                                       else l.installed_by end,\n                   installer_id = case when l.result = 'failed' then u.installer_id\n                                       else l.user_id end,\n                   missing_since = case when l.result = 'failed' then u.missing_since end,\n                   failed_at = case when l.result = 'failed' then l.finished_at end,\n                   error_code = l.error_code,\n                   error = l.error\n               from last l\n               where u.device_id = l.device_id and u.update_id = l.update_id\n                 and (l.result = 'succeeded' or u.state = 'needed')\n               returning u.device_id)\n           select distinct device_id as \"device_id!\" from new",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_update_installs",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "BoolArray",
+        "Int4Array",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b4fd538bce3b49c052bd3542410bb910653704cd6700eaad68c8e62156a78e99"
+}
