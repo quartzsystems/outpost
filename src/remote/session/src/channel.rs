@@ -104,6 +104,14 @@ pub struct Agreed {
 }
 
 impl Agreed {
+    /// This takes the place of what was agreed before. No epoch is used again,
+    /// even if both should be the same.
+    #[must_use]
+    pub fn after(self, before: Option<&Self>) -> Self {
+        let epoch = before.map_or(0, |b| b.epoch).max(self.epoch);
+        Self { epoch, ..self }
+    }
+
     /// The keys for an epoch, which must be higher than any before.
     pub fn enter(&mut self, epoch: u32) -> Result<(Sealer, Opener), Error> {
         if epoch <= self.epoch {
@@ -317,6 +325,21 @@ mod tests {
         for used in [4, 3, 0] {
             assert_eq!(viewer.enter(used).err(), Some(Error::Epoch));
         }
+    }
+
+    #[test]
+    fn what_takes_its_place_goes_on_from_there() {
+        let (viewer, device) = (Half::generate().unwrap(), Half::generate().unwrap());
+        let agree = || {
+            let agreed = viewer.agree(Side::Viewer, "session", &device.public());
+            agreed.unwrap()
+        };
+        let mut before = agree();
+        before.enter(4).unwrap();
+        let mut after = agree().after(Some(&before));
+        assert_eq!(after.enter(4).err(), Some(Error::Epoch));
+        after.enter(5).unwrap();
+        agree().after(None).enter(1).unwrap();
     }
 
     #[test]

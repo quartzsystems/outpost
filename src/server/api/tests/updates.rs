@@ -652,7 +652,8 @@ async fn people_have_devices_assess_install_and_restart(pool: PgPool) {
     let until = Instant::now() + SOON;
     let page = loop {
         let page = bed.updates("?sort=kb&order=asc").await;
-        if page["matching"] == 2 {
+        // The rows are read apart from how many there are.
+        if page["items"].as_array().is_some_and(|i| i.len() == 2) {
             break page;
         }
         assert!(Instant::now() < until, "the list is not there: {page}");

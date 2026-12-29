@@ -40,6 +40,7 @@ impl Bed {
             s.remote = s.remote.with_limits(remote::Limits {
                 ticket: Duration::from_secs(1),
                 away: Duration::from_secs(1),
+                restart: Duration::from_secs(5),
             });
             s
         }))

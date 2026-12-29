@@ -6,6 +6,7 @@
 
 use std::{
     io::{self, Read, Write},
+    path::Path,
     sync::{Arc, Mutex, MutexGuard},
     thread,
 };
@@ -38,6 +39,13 @@ pub trait Stage: Send + Sync {
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper>;
     /// Ctrl+Alt+Del. An error is for the person at the viewer.
     fn secure_attention(&self) -> Result<(), String>;
+    /// The agent has started: takes back what must not outlive a restart, or
+    /// an agent that ended without doing so. What there is to know about that
+    /// is in the directory `state`.
+    fn begin(&self, state: &Path);
+    /// Has the device restart in a moment. An error is for the person at the
+    /// viewer.
+    fn restart(&self, safe_mode: bool, state: &Path) -> Result<(), String>;
 }
 
 /// A session of a device that has none, and its screen.
@@ -50,7 +58,16 @@ pub struct PretendSession {
 /// Helpers as threads of this process, for tests. The sessions are changed at
 /// will.
 #[derive(Clone)]
-pub struct InProcess(Arc<Mutex<Vec<PretendSession>>>);
+pub struct InProcess(Arc<Mutex<Vec<PretendSession>>>, Arc<Mutex<Restarts>>);
+
+/// What became of restarting a device that is not one.
+#[derive(Default)]
+pub struct Restarts {
+    /// Why it would not do it.
+    pub refuse: Option<String>,
+    /// Those it was asked for: in safe mode or not.
+    pub asked: Vec<bool>,
+}
 
 impl InProcess {
     /// With one session, the console's.
@@ -62,11 +79,18 @@ impl InProcess {
             active: true,
             unavailable: String::new(),
         };
-        Self(Arc::new(Mutex::new(vec![PretendSession { about, kit }])))
+        Self(
+            Arc::new(Mutex::new(vec![PretendSession { about, kit }])),
+            Arc::default(),
+        )
     }
 
     pub fn all(&self) -> MutexGuard<'_, Vec<PretendSession>> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn restarts(&self) -> MutexGuard<'_, Restarts> {
+        self.1.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     fn see(&self, session: u32, active: bool) {
@@ -112,6 +136,17 @@ impl Stage for InProcess {
     fn secure_attention(&self) -> Result<(), String> {
         Err("there is nobody to call here".into())
     }
+
+    fn begin(&self, _state: &Path) {}
+
+    fn restart(&self, safe_mode: bool, _state: &Path) -> Result<(), String> {
+        let mut restarts = self.restarts();
+        if let Some(reason) = &restarts.refuse {
+            return Err(reason.clone());
+        }
+        restarts.asked.push(safe_mode);
+        Ok(())
+    }
 }
 
 /// A system whose screen cannot be shown yet. The server offers no sessions
@@ -141,5 +176,11 @@ impl Stage for NoScreen {
 
     fn secure_attention(&self) -> Result<(), String> {
         Err("this system has none".into())
+    }
+
+    fn begin(&self, _state: &Path) {}
+
+    fn restart(&self, _safe_mode: bool, _state: &Path) -> Result<(), String> {
+        Err("this system is not restarted".into())
     }
 }

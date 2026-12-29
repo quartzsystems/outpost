@@ -44,6 +44,8 @@ pub enum Wish {
     SecureAttention,
     /// Type what is on this computer's clipboard.
     TypeClipboard,
+    /// Restart the device, in safe mode or not.
+    Restart(bool),
     /// Send nothing of this computer's mouse and keyboard, or do again.
     Suspend(bool),
     Switch(Switch, bool),
@@ -75,6 +77,8 @@ pub struct About<'a> {
     pub quality: Quality,
     pub sessions: &'a LogonSessions,
     pub suspended: bool,
+    /// Whoever sits here may restart the device.
+    pub may_restart: bool,
     /// As the device said last.
     pub switches: &'a [SwitchState],
 }
@@ -87,6 +91,7 @@ pub fn show(
     about: &About<'_>,
 ) -> Option<Wish> {
     let mut wish = None;
+    let mut unfolded = strip.unfolded;
     strip.show(context, &BUTTONS, |open, ui| match open {
         VIEW => {
             heading(ui, "Select Monitors");
@@ -108,9 +113,13 @@ pub fn show(
                 }
             });
         }
-        _ => wish = essentials(ui, about),
+        _ => wish = essentials(ui, about, &mut unfolded),
     });
-    if matches!(wish, Some(Wish::SecureAttention | Wish::TypeClipboard)) {
+    strip.unfolded = unfolded && strip.open.is_some();
+    if matches!(
+        wish,
+        Some(Wish::SecureAttention | Wish::TypeClipboard | Wish::Restart(_))
+    ) {
         strip.open = None;
     }
     wish
@@ -127,7 +136,7 @@ pub fn name(switch: Switch) -> &'static str {
     }
 }
 
-fn essentials(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
+fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
     let mut wish = None;
     ui.horizontal(|ui| {
         if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", Does::Action) {
@@ -142,7 +151,25 @@ fn essentials(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
         if tile(ui, icon, "Send Clipboard Keystrokes", does) {
             wish = Some(Wish::TypeClipboard);
         }
+        let does = if about.may_restart {
+            Does::Switch(*unfolded)
+        } else {
+            Does::Not("You do not have the permission to restart devices.")
+        };
+        if tile(ui, Icon::Refresh, "Reboot and Reconnect", does) {
+            *unfolded = !*unfolded;
+        }
     });
+    if *unfolded {
+        for (label, more, safe_mode) in [
+            ("To Normal Mode", "", false),
+            ("To Safe Mode", "With networking, once", true),
+        ] {
+            if entry(ui, label, more, false, "") {
+                wish = Some(Wish::Restart(safe_mode));
+            }
+        }
+    }
     ui.horizontal(|ui| {
         let suspended = Does::Switch(about.suspended);
         if tile(ui, Icon::MouseOff, "Suspend My Input", suspended) {

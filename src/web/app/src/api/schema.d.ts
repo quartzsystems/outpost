@@ -4219,6 +4219,11 @@ export interface components {
              */
             started_at: string | null;
             user: components["schemas"]["RemoteSessionUser"];
+            /**
+             * Format: date-time
+             * @description Since when the device is awaited, which restarts for the session.
+             */
+            waiting_since: string | null;
         };
         /** @description Whether the remote desktop component is running. */
         RemoteStatus: {

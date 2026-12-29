@@ -5,7 +5,14 @@
 //! Taking orders for sessions: only what the server signed, for this device,
 //! and each once.
 
-use std::{collections::HashMap, fs, io::ErrorKind, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs,
+    io::ErrorKind,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
 
 use agent::{Monitor, Sessions};
 use link::Identity;
@@ -21,10 +28,13 @@ use crate::{
     stage::Stage,
 };
 
+/// A device that is still there after so long does not restart.
+const STOPPED_AFTER: Duration = Duration::from_secs(120);
+
 /// The agent's sessions, on this device's console.
 pub fn sessions(with: Sessions) -> Monitor {
     #[cfg(windows)]
-    return sessions_on(with, Arc::new(crate::console::Console));
+    return sessions_on(with, Arc::new(crate::console::Console::default()));
     #[cfg(not(windows))]
     {
         use crate::stage::NoScreen;
@@ -39,7 +49,9 @@ struct Current {
 
 pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
     Box::pin(async move {
-        let mut seen = Seen::load(with.state.join("remote-sessions.json"));
+        // First of all: a device never stays in safe mode by accident.
+        stage.begin(&with.state);
+        let seen = Seen::load(with.state.join("remote-sessions.json"));
         let mut current: Option<Current> = None;
         loop {
             let busy = current.is_some();
@@ -55,8 +67,12 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
             };
             tokio::select! {
                 message = with.messages.recv() => match message {
+                    // The server calls again when the device is back.
+                    Some(Body::OpenRemoteSession(_)) if seen.is_restarting() => {
+                        tracing::info!("no session begins now: the device restarts");
+                    }
                     Some(Body::OpenRemoteSession(OpenRemoteSession { ticket: Some(ticket) })) => {
-                        match check(&with, &mut seen, &ticket) {
+                        match check(&with, &seen, &ticket) {
                             Ok(order) => {
                                 // The server has one at a time: the one
                                 // before is over, whether we know it or not.
@@ -72,6 +88,8 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                                     revoked: with.revoked.clone(),
                                     stopped,
                                     stage: stage.clone(),
+                                    state: with.state.clone(),
+                                    seen: seen.clone(),
                                     ticket,
                                     order,
                                 };
@@ -99,14 +117,19 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
 
 /// Orders that were taken and have not expired. On the disk, so that a restart
 /// does not make one good again.
-struct Seen {
+#[derive(Clone)]
+pub struct Seen(Arc<Mutex<Orders>>);
+
+struct Orders {
     path: PathBuf,
     /// When they expire, by id.
     orders: HashMap<String, i64>,
+    /// When the device was told to restart.
+    restarted: Option<Instant>,
 }
 
 impl Seen {
-    fn load(path: PathBuf) -> Self {
+    pub fn load(path: PathBuf) -> Self {
         let orders = match fs::read(&path) {
             Ok(text) => serde_json::from_slice(&text).unwrap_or_default(),
             Err(e) => {
@@ -116,9 +139,34 @@ impl Seen {
                 HashMap::new()
             }
         };
-        Self { path, orders }
+        Self(Arc::new(Mutex::new(Orders {
+            path,
+            orders,
+            restarted: None,
+        })))
     }
 
+    fn orders(&self) -> MutexGuard<'_, Orders> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The device restarts now.
+    pub fn restarts(&self) {
+        self.orders().restarted = Some(Instant::now());
+    }
+
+    /// Whether it is about to go. Not for ever: somebody may have stopped it.
+    fn is_restarting(&self) -> bool {
+        let at = self.orders().restarted;
+        at.is_some_and(|at| at.elapsed() < STOPPED_AFTER)
+    }
+
+    pub fn note(&self, id: &str, expires_at: i64, now: i64) -> Result<(), String> {
+        self.orders().note(id, expires_at, now)
+    }
+}
+
+impl Orders {
     fn note(&mut self, id: &str, expires_at: i64, now: i64) -> Result<(), String> {
         if self.orders.contains_key(id) {
             return Err("it was used before".into());
@@ -133,7 +181,7 @@ impl Seen {
 }
 
 /// What is ordered, if the order is good and the policy allows it.
-fn check(with: &Sessions, seen: &mut Seen, ticket: &RemoteTicket) -> Result<SessionOrder, String> {
+fn check(with: &Sessions, seen: &Seen, ticket: &RemoteTicket) -> Result<SessionOrder, String> {
     let id = &ticket.session_id;
     if !(1..=36).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Err("it has no proper id".into());
@@ -156,7 +204,12 @@ fn check(with: &Sessions, seen: &mut Seen, ticket: &RemoteTicket) -> Result<Sess
         return Err(TURNED_OFF.into());
     }
     let order = SessionOrder::decode(&*ticket.order).map_err(|e| e.to_string())?;
-    seen.note(id, ticket.expires_at, now)?;
+    // After a restart it is called again.
+    let once = match order.restarts {
+        0 => id.clone(),
+        n => format!("{id} {n}"),
+    };
+    seen.note(&once, ticket.expires_at, now)?;
     Ok(order)
 }
 

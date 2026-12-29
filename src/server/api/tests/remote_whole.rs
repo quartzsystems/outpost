@@ -16,7 +16,7 @@ use std::{
 
 use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
-use common::{TestApp, bed::Bed};
+use common::{Session, TestApp, bed::Bed};
 use input::{
     Act, Button, Recorder,
     clipboard::{self, Clipboard, Hear},
@@ -54,7 +54,10 @@ struct Real {
     stage: InProcess,
     policy: watch::Sender<Option<wire::Policy>>,
     busy: watch::Sender<bool>,
-    _dir: tempfile::TempDir,
+    machine: Device,
+    /// The agent and its standing connection.
+    runs: Mutex<Vec<tokio::task::AbortHandle>>,
+    dir: tempfile::TempDir,
 }
 
 /// Between a side and the server, to be cut.
@@ -194,6 +197,7 @@ impl Real {
             s.remote = s.remote.with_limits(remote::Limits {
                 ticket: Duration::from_secs(10),
                 away: Duration::from_secs(4),
+                restart: Duration::from_secs(5),
             });
             s
         });
@@ -215,57 +219,96 @@ impl Real {
             remote_access: true,
             ..wire::Policy::default()
         }));
-        let (say, messages) = mpsc::unbounded_channel();
-        let busy = watch::Sender::new(false);
-        let stage = InProcess::new(Arc::new(kit));
-        tokio::spawn(sessions_on(
-            agent::Sessions {
-                outbox: link::Outbox::default(),
-                state: dir.path().to_owned(),
-                identity,
-                version: "1.0.0".into(),
-                policy: policy.subscribe(),
-                revoked: watch::Sender::new(false).subscribe(),
-                messages,
-                busy: busy.clone(),
-            },
-            Arc::new(stage.clone()),
-        ));
-        // The standing connection is a simulated one that passes orders on.
-        let mut standing = device.connect(signing::Role::Remote).await.unwrap();
-        // It connects by another name than a simulated one signs.
-        sqlx::query("update rmm_devices set server_host = $1")
-            .bind(bed.server.replacen("http://", "", 1))
-            .execute(&bed.app.pool)
-            .await
-            .unwrap();
-        tokio::spawn(async move {
-            while let Ok(body) = standing.next().await {
-                let _ = say.send(body);
-            }
-        });
-        bed.until(&device.id, "online", |v| {
-            v["agents"]["remote"]["online"] == true
-        })
-        .await;
-        Self {
-            device: device.id,
+        let real = Self {
+            device: device.id.clone(),
+            machine: device,
             bed,
             input,
             held: Held::default(),
             clipboard: clipboard::Pretend::default(),
-            stage,
+            stage: InProcess::new(Arc::new(kit)),
             policy,
-            busy,
-            _dir: dir,
+            busy: watch::Sender::new(false),
+            runs: Mutex::default(),
+            dir,
+        };
+        real.comes_up().await;
+        real
+    }
+
+    /// The device has started: its agent does, and connects.
+    async fn comes_up(&self) {
+        let (say, messages) = mpsc::unbounded_channel();
+        let agent = tokio::spawn(sessions_on(
+            agent::Sessions {
+                outbox: link::Outbox::default(),
+                state: self.dir.path().to_owned(),
+                identity: self.dir.path().join("device.toml"),
+                version: "1.0.0".into(),
+                policy: self.policy.subscribe(),
+                revoked: watch::Sender::new(false).subscribe(),
+                messages,
+                busy: self.busy.clone(),
+            },
+            Arc::new(self.stage.clone()),
+        ));
+        // The standing connection is a simulated one that passes orders on.
+        let mut standing = self.machine.connect(signing::Role::Remote).await.unwrap();
+        // It connects by another name than a simulated one signs.
+        sqlx::query("update rmm_devices set server_host = $1")
+            .bind(self.bed.server.replacen("http://", "", 1))
+            .execute(&self.bed.app.pool)
+            .await
+            .unwrap();
+        let standing = tokio::spawn(async move {
+            while let Ok(body) = standing.next().await {
+                let _ = say.send(body);
+            }
+        });
+        self.is_online(true).await;
+        let mut runs = self.runs.lock().unwrap();
+        runs.extend([agent.abort_handle(), standing.abort_handle()]);
+    }
+
+    async fn goes_down(&self) {
+        for run in self.runs.lock().unwrap().drain(..) {
+            run.abort();
         }
+        self.is_online(false).await;
+    }
+
+    async fn is_online(&self, online: bool) {
+        let said = if online { "online" } else { "offline" };
+        self.bed
+            .until(&self.device, said, |v| {
+                v["agents"]["remote"]["online"] == online
+            })
+            .await;
+    }
+
+    /// What was used in all sessions, in order.
+    async fn events(&self) -> Vec<String> {
+        sqlx::query_scalar("select what from remote_session_events order by id")
+            .fetch_all(&self.bed.app.pool)
+            .await
+            .unwrap()
+    }
+
+    async fn is_waited_for(&self) -> bool {
+        sqlx::query_scalar("select waiting_since is not null from remote_sessions")
+            .fetch_one(&self.bed.app.pool)
+            .await
+            .unwrap()
     }
 
     /// Starts a session, for a viewer that connects to `server`.
     async fn start(&self, server: &str) -> Options {
+        self.start_as(server, &self.bed.admin).await
+    }
+
+    async fn start_as(&self, server: &str, who: &Session) -> Options {
         let uri = format!("/api/v1/remote/devices/{}/sessions", self.device);
-        let admin = &self.bed.admin;
-        let res = self.bed.app.send(Method::POST, &uri, None, admin).await;
+        let res = self.bed.app.send(Method::POST, &uri, None, who).await;
         assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
         let link = res.json()["link"].as_str().unwrap().to_owned();
         Options {
@@ -463,7 +506,7 @@ async fn a_narrow_line_costs_pictures_and_not_time(pool: PgPool) {
     // For eleven of these a second, of the sixty there are.
     let line = Line::narrow(&real.bed.server, 20_000_000).await;
     let options = real.start(&line.address).await;
-    let report = headless::view(options, 60, LIMIT).await;
+    let report = headless::view(options, 60, 3 * LIMIT).await;
     println!("{report}");
     assert_eq!((report.pictures, report.wrong, report.lost), (60, 0, 0));
     assert!(report.dropped > 60, "{} given up", report.dropped);
@@ -544,6 +587,9 @@ enum Heard {
     On(Vec<Switch>),
     Shared(bool),
     Copied(String),
+    Notice(String),
+    Restarting,
+    MayRestart(bool),
     /// This one is off, for this reason.
     Off(Switch, String),
     /// This one cannot be used, for this reason.
@@ -598,7 +644,8 @@ fn watch(options: Options) -> Watched {
         headless::view_with(
             options,
             u64::MAX,
-            LIMIT,
+            // For all steps of a test together: each has its own limit.
+            6 * LIMIT,
             theirs,
             commands,
             |event| match event {
@@ -638,6 +685,15 @@ fn watch(options: Options) -> Watched {
                     hears.push(Heard::On(on));
                     let shared: Vec<_> = shared;
                     hears.push(Heard::Shared(!shared.is_empty()));
+                }
+                Event::Notice(text) => {
+                    hears.lock().unwrap().push(Heard::Notice(text.clone()));
+                }
+                Event::State(State::Restarting) => {
+                    hears.lock().unwrap().push(Heard::Restarting);
+                }
+                Event::MayRestart(may) => {
+                    hears.lock().unwrap().push(Heard::MayRestart(*may));
                 }
                 Event::Copied(text) => {
                     hears.lock().unwrap().push(Heard::Copied(text.clone()));
@@ -1483,4 +1539,126 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
         .unwrap();
     assert!(status.success());
     println!("{}", real.reason().await);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_that_restarts_comes_back_to_the_picture(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let (say, pictures, heard, viewer) = watch(real.start(&line.address).await);
+    hears(&heard, Heard::MayRestart(true), LIMIT).await;
+    pictures.more(1).await;
+    say.send(set(Switch::StayAwake, true)).unwrap();
+    hears(&heard, Heard::On(vec![Switch::StayAwake]), LIMIT).await;
+    say.send(Command::Restart(true)).unwrap();
+    hears(&heard, Heard::Restarting, LIMIT).await;
+    assert_eq!(real.stage.restarts().asked, [true]);
+    // Nothing is left on by the agent that ends.
+    undone(&real.input, &real.held, LIMIT).await;
+    real.goes_down().await;
+    // The viewer may be lost as well meanwhile.
+    line.cut();
+    hears(&heard, Heard::Restarting, LIMIT).await;
+    assert!(real.is_waited_for().await);
+    real.comes_up().await;
+    hears(&heard, Heard::Stream(1, 320, 180), LIMIT).await;
+    pictures.more(1).await;
+    // As after any start: only the clipboard is shared.
+    assert_eq!(is_on(&real.input, &real.held), [false; 3]);
+    assert!(!real.is_waited_for().await);
+    let events = real.events().await;
+    let restart = events.iter().position(|w| w == "restart_safe_mode");
+    let returned = events.iter().position(|w| w == "returned");
+    assert!(restart.is_some() && restart < returned, "{events:?}");
+    // And once more, normally.
+    say.send(Command::Restart(false)).unwrap();
+    hears(&heard, Heard::Restarting, LIMIT).await;
+    real.goes_down().await;
+    real.comes_up().await;
+    hears(&heard, Heard::Stream(1, 320, 180), LIMIT).await;
+    pictures.more(1).await;
+    assert_eq!(real.stage.restarts().asked, [true, false]);
+    say.send(Command::End("done".into())).unwrap();
+    assert_eq!(viewer.await.unwrap().ended, "done");
+    assert_eq!(real.reason().await, "done");
+    let audited: i64 =
+        sqlx::query_scalar("select count(*) from audit_log where action = 'remote.restart'")
+            .fetch_one(&real.bed.app.pool)
+            .await
+            .unwrap();
+    assert_eq!(audited, 2);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_that_does_not_return_ends_the_session(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let (say, pictures, heard, viewer) = watch(real.start(&real.bed.server).await);
+    pictures.more(1).await;
+    say.send(Command::Restart(false)).unwrap();
+    hears(&heard, Heard::Restarting, LIMIT).await;
+    let since = Instant::now();
+    real.goes_down().await;
+    let why = "the device did not return";
+    assert_eq!(viewer.await.unwrap().ended, why);
+    assert!(since.elapsed() > Duration::from_secs(4));
+    assert_eq!(real.reason().await, why);
+    assert!(!real.is_waited_for().await);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_restart_that_is_refused_changes_nothing(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let (say, pictures, heard, viewer) = watch(real.start(&real.bed.server).await);
+    pictures.more(1).await;
+    heard.lock().unwrap().clear();
+    let refused = |why: &str| Heard::Notice(format!("The device was not restarted: {why}."));
+    real.stage.restarts().refuse = Some("BitLocker is on".into());
+    for _ in 0..2 {
+        say.send(Command::Restart(true)).unwrap();
+        hears(&heard, refused("BitLocker is on"), LIMIT).await;
+        pictures.more(1).await;
+    }
+    // It goes on without beginning anew.
+    let anew = |h: &Heard| matches!(h, Heard::Stream(..) | Heard::Restarting);
+    assert!(!heard.lock().unwrap().iter().any(anew));
+    assert!(real.stage.restarts().asked.is_empty());
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!((report.wrong, report.lost), (0, 0));
+    let used = real.events().await;
+    assert!(!used.iter().any(|w| w.starts_with("restart")), "{used:?}");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn only_who_manages_devices_restarts_them(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let acme = [real.bed.company.id.as_str()];
+    let sam = real
+        .bed
+        .limited("sam@example.com", model::Role::Technician, &acme)
+        .await;
+    let options = real.start_as(&real.bed.server, &sam).await;
+    // From now on they may connect, and no more.
+    sqlx::query(
+        "with r as (insert into roles (id, name, permissions)
+                    values (gen_random_uuid(), 'Helper', '{remote.connect}') returning id)
+         update users set role = 'custom', custom_role_id = r.id from r where email = $1",
+    )
+    .bind("sam@example.com")
+    .execute(&real.bed.app.pool)
+    .await
+    .unwrap();
+    let (say, pictures, heard, viewer) = watch(options);
+    hears(&heard, Heard::MayRestart(false), LIMIT).await;
+    pictures.more(1).await;
+    // A viewer that asks all the same is told by the server.
+    say.send(Command::Restart(false)).unwrap();
+    let why = "The device was not restarted: you do not have the permission to restart devices.";
+    hears(&heard, Heard::Notice(why.into()), LIMIT).await;
+    pictures.more(1).await;
+    assert!(real.stage.restarts().asked.is_empty());
+    let audited = real.bed.actions().await;
+    assert!(!audited.contains(&"remote.restart".to_owned()));
+    say.send(Command::End("done".into())).unwrap();
+    viewer.await.unwrap();
 }

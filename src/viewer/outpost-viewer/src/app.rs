@@ -97,6 +97,8 @@ enum Asking {
     /// Whether to type this much.
     #[cfg_attr(not(windows), allow(dead_code))]
     Type(String),
+    /// Whether to restart the device, in safe mode or not.
+    Restart(bool),
 }
 
 /// One display whose pictures arrive.
@@ -137,6 +139,9 @@ pub struct App {
     switches: Vec<SwitchState>,
     /// Nothing of this computer's mouse and keyboard is sent.
     suspended: bool,
+    may_restart: bool,
+    /// Since when the device restarts.
+    restarting: Option<Instant>,
     /// This computer's, while there is a session.
     #[cfg(windows)]
     clipboard: Option<Box<dyn input::clipboard::Clipboard>>,
@@ -192,6 +197,8 @@ impl App {
             sessions: LogonSessions::default(),
             switches: Vec::new(),
             suspended: false,
+            may_restart: false,
+            restarting: None,
             #[cfg(windows)]
             clipboard: None,
             pictures: 0,
@@ -360,6 +367,7 @@ impl App {
             quality: self.wanted.quality(),
             sessions: &self.sessions,
             suspended: self.suspended,
+            may_restart: self.may_restart,
             switches: &self.switches,
             cursors: &self.cursors,
             joined: self.state == State::Joined,
@@ -516,11 +524,24 @@ impl App {
                             self.say_notice("Ctrl+Alt+Shift+Q gives the keyboard back.");
                         }
                     }
+                    State::Restarting => {
+                        self.restarting.get_or_insert_with(Instant::now);
+                        self.asking = None;
+                        // Whatever was open there is gone.
+                        self.switches.clear();
+                        self.ask(StartStream {
+                            windows_session: 0,
+                            ..self.wanted.clone()
+                        });
+                    }
                     State::Ended(reason) => {
                         self.report.ended.clone_from(reason);
                         self.asking = None;
                     }
                     _ => {}
+                }
+                if state == State::Joined {
+                    self.restarting = None;
                 }
                 self.state = state;
                 // Whatever is held there was let go of by the device.
@@ -534,6 +555,7 @@ impl App {
                 self.memory = Memory::of(&id);
                 self.titles();
             }
+            Event::MayRestart(may) => self.may_restart = may,
             Event::Displays(displays) => self.desktop(displays, event_loop),
             Event::Stream(stream) => self.stream(stream),
             Event::Picture(arrived) => return self.arrived(arrived),
@@ -1034,6 +1056,22 @@ impl App {
                             choices: &["Type", "Cancel"],
                         });
                     }
+                    Some(Asking::Restart(safe_mode)) if pane.main => {
+                        let then = if *safe_mode {
+                            "It starts in safe mode with networking, and normally again after that. "
+                        } else {
+                            ""
+                        };
+                        return Some(Message {
+                            title: format!("Restart {device}?"),
+                            more: format!(
+                                "{then}Programs that are open there are closed, and what was not \
+                                 saved in them is lost. The picture comes back by itself."
+                            ),
+                            busy: false,
+                            choices: &["Restart", "Cancel"],
+                        });
+                    }
                     _ => {}
                 }
                 let shown = &pane.desk.displays;
@@ -1050,6 +1088,10 @@ impl App {
                 }
                 going_on(format!("Waiting for {device}'s screen"))
             }
+            State::Restarting => Message {
+                more: format!("Waiting for {device} to come back: {}", self.waited()),
+                ..going_on("Restarting…".into())
+            },
             State::Connecting => going_on("Connecting".into()),
             State::WaitingForDevice => going_on(format!("Waiting for {device}")),
             State::Reconnecting(times) => Message {
@@ -1078,6 +1120,12 @@ impl App {
         })
     }
 
+    /// How long the device has been restarting.
+    fn waited(&self) -> String {
+        let seconds = self.restarting.map_or(0, |at| at.elapsed().as_secs());
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+
     fn choose(&mut self, choice: usize, event_loop: &ActiveEventLoop) {
         match (&self.state, choice) {
             (State::UpdateOffered(_), 0) => {
@@ -1095,6 +1143,9 @@ impl App {
                 match self.asking.take() {
                     Some(Asking::End) if choice == 0 => event_loop.exit(),
                     Some(Asking::Type(text)) if choice == 0 => self.tell(TypeText { text }),
+                    Some(Asking::Restart(safe_mode)) if choice == 0 => {
+                        let _ = self.say.send(Command::Restart(safe_mode));
+                    }
                     _ => {}
                 }
                 self.keys();
@@ -1137,6 +1188,11 @@ impl App {
     fn wish(&mut self, wish: Wish, from: WindowId, event_loop: &ActiveEventLoop) {
         match wish {
             Wish::SecureAttention => self.tell(SecureAttention {}),
+            Wish::Restart(safe_mode) => {
+                self.asking = Some(Asking::Restart(safe_mode));
+                self.keys();
+                self.redraw();
+            }
             Wish::TypeClipboard => self.type_clipboard(),
             Wish::Suspend(on) => self.suspend(on),
             Wish::Switch(switch, on) => self.tell(SetSwitch {

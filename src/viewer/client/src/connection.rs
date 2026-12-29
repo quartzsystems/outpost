@@ -26,9 +26,10 @@ use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
         AWAY_LIMIT, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
-        Frame as WireFrame, FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, Relay,
-        Resume, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage,
-        ViewerHello, ViewerMessage, ViewerWelcome, device_message, relay, viewer_hello::Who,
+        Frame as WireFrame, FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview,
+        RESTART_LIMIT, Relay, RestartWanted, Resume, StartStream, StreamStarted, SwitchState,
+        TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome,
+        device_message, relay, viewer_hello::Who,
     },
 };
 
@@ -57,6 +58,8 @@ pub enum State {
     /// For the device to answer, or to come back.
     WaitingForDevice,
     Joined,
+    /// It restarts, and is waited for.
+    Restarting,
     /// Our own connection was lost; how often it was tried again.
     Reconnecting(u32),
     Ended(String),
@@ -76,6 +79,8 @@ pub enum Event {
     State(State),
     /// The device's id and name.
     Device(String, String),
+    /// Whether whoever sits here may restart it.
+    MayRestart(bool),
     Displays(Vec<Display>),
     Stream(StreamStarted),
     Picture(Arrived),
@@ -106,6 +111,8 @@ pub enum Command {
     Note(Happened),
     /// This was copied here.
     Copy(String),
+    /// Restart the device, in safe mode or not.
+    Restart(bool),
     /// Go on with this version.
     NotNow,
     /// End the session, with this reason for its record.
@@ -116,6 +123,21 @@ pub enum Command {
 struct Known {
     welcome: ViewerWelcome,
     agreed: Option<Agreed>,
+    /// The device's half of what was agreed.
+    key: Vec<u8>,
+    /// The device restarts since then.
+    restarting: Option<Instant>,
+}
+
+impl Known {
+    /// How it is while the device is not there.
+    fn apart(&self) -> State {
+        if self.restarting.is_some() {
+            State::Restarting
+        } else {
+            State::WaitingForDevice
+        }
+    }
 }
 
 /// What is wanted now.
@@ -180,6 +202,10 @@ async fn hold(
         }
         if tries == 0 {
             until = Instant::now() + AWAY_LIMIT;
+        }
+        // The server waits as long for both.
+        if let Some(since) = known.as_ref().and_then(|k| k.restarting) {
+            until = until.max(since + RESTART_LIMIT);
         }
         tries += 1;
         if Instant::now() > until {
@@ -264,7 +290,12 @@ async fn once(
                     loop {
                         match timeout(TICKET_GOOD_FOR, commands.recv()).await {
                             Ok(Some(Command::NotNow)) => break,
-                            Ok(Some(Command::Say(_) | Command::Note(_) | Command::Copy(_))) => {}
+                            Ok(Some(
+                                Command::Say(_)
+                                | Command::Note(_)
+                                | Command::Copy(_)
+                                | Command::Restart(_),
+                            )) => {}
                             Ok(Some(Command::Show(start))) => wanted.set(start),
                             Ok(Some(Command::End(reason))) => return End::Over(reason),
                             Ok(None) => return End::Over(String::new()),
@@ -299,10 +330,13 @@ async fn once(
             known.insert(Known {
                 welcome,
                 agreed: None,
+                key: Vec::new(),
+                restarting: None,
             })
         }
     };
-    tell(Event::State(State::WaitingForDevice));
+    tell(Event::MayRestart(known.welcome.may_restart));
+    tell(Event::State(known.apart()));
     let end = talk(wanted, half, known, &mut to, &mut from, commands, tell).await;
     if let End::Over(reason) = &end {
         let ended = Ended {
@@ -392,6 +426,12 @@ async fn talk(
                         text = session::text::cut(copied).collect();
                         continue;
                     }
+                    Some(Command::Restart(safe_mode)) => {
+                        if let Err(e) = send(to, RestartWanted { safe_mode }).await {
+                            return End::Lost(e);
+                        }
+                        continue;
+                    }
                     Some(Command::NotNow) => continue,
                     Some(Command::End(reason)) => return End::Over(reason),
                     None => return End::Over(String::new()),
@@ -429,11 +469,25 @@ async fn talk(
             match next(from).await {
                 Err(e) => return End::Lost(e),
                 Ok(WireFrame::Relay(body)) => match body {
-                    relay::Body::DeviceKey(key) if known.agreed.is_none() => {
+                    // Another one is that of a device that has restarted.
+                    relay::Body::DeviceKey(key) if known.key != key.key => {
                         match agree(half, &known.welcome, &key) {
-                            Ok(agreed) => known.agreed = Some(agreed),
+                            Ok(agreed) => {
+                                known.agreed = Some(agreed.after(known.agreed.as_ref()));
+                                known.key = key.key;
+                            }
                             Err(e) => return End::Over(e),
                         }
+                    }
+                    relay::Body::Restarting(_) => {
+                        opener = None;
+                        let _ = say.send(Say::Apart);
+                        known.restarting.get_or_insert_with(Instant::now);
+                        tell(Event::State(known.apart()));
+                    }
+                    relay::Body::RestartRefused(r) => {
+                        let text = format!("The device was not restarted: {}.", r.reason);
+                        tell(Event::Notice(text));
                     }
                     relay::Body::Joined(j) => {
                         let Some(agreed) = &mut known.agreed else {
@@ -444,6 +498,7 @@ async fn talk(
                                 opener = Some(o);
                                 coming = Coming::default();
                                 let _ = say.send(Say::Joined(sealer));
+                                known.restarting = None;
                                 tell(Event::State(State::Joined));
                             }
                             Err(e) => return End::Over(e.to_string()),
@@ -452,7 +507,7 @@ async fn talk(
                     relay::Body::Apart(_) => {
                         opener = None;
                         let _ = say.send(Say::Apart);
-                        tell(Event::State(State::WaitingForDevice));
+                        tell(Event::State(known.apart()));
                     }
                     relay::Body::Ended(e) => return End::Over(e.reason),
                     _ => {}

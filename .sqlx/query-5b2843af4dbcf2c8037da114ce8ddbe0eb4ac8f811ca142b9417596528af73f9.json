@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions set waiting_since = case when $2 then now() end where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b2843af4dbcf2c8037da114ce8ddbe0eb4ac8f811ca142b9417596528af73f9"
+}

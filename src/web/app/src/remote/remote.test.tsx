@@ -34,6 +34,7 @@ function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
     ip: "203.0.113.9",
     created_at: "2026-03-04T05:06:00Z",
     started_at: null,
+    waiting_since: null,
     ended_at: null,
     end_reason: null,
     bytes_to_viewer: 0,
@@ -233,6 +234,15 @@ describe("Remote Sessions", () => {
     expect(await table.findByText("Ada Lovelace ended it")).toBeTruthy();
     expect(ended).toEqual([latest.id]);
     expect(table.queryByRole("button", { name: /^End the session/ })).toBeNull();
+  });
+
+  it("says that a device which restarts is waited for", async () => {
+    all = [
+      session({ started_at: "2026-03-04T05:06:00Z", waiting_since: "2026-03-04T05:07:00Z" }),
+      OVER,
+    ];
+    const { table } = await openTab();
+    expect(table.getByText("Waiting for the device")).toBeTruthy();
   });
 
   it("has a page for each, with what was used in it", async () => {

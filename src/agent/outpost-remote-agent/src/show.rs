@@ -444,7 +444,7 @@ impl Show {
             if now - last_sent < pace - 3_000 {
                 continue;
             }
-            if !self.out.may_send(now) {
+            if !self.out.may_send(id, now) {
                 continue;
             }
             let share = self.out.target(id, now);

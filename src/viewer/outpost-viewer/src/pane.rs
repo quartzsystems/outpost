@@ -77,6 +77,7 @@ pub struct Scene<'a> {
     pub sessions: &'a LogonSessions,
     /// This computer's mouse and keyboard are its own.
     pub suspended: bool,
+    pub may_restart: bool,
     pub switches: &'a [SwitchState],
     pub cursors: &'a HashMap<u32, CursorMoved>,
     pub joined: bool,
@@ -323,6 +324,7 @@ impl Pane {
                         quality: scene.quality,
                         sessions: scene.sessions,
                         suspended: scene.suspended,
+                        may_restart: scene.may_restart,
                         switches: scene.switches,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
@@ -339,6 +341,10 @@ impl Pane {
                     painter.rect_filled(all, 0.0, dim);
                 }
                 done.chosen = overlay::state(&context, &m.title, &m.more, m.busy, m.choices);
+            }
+            if scene.message.is_some_and(|m| m.busy) {
+                // The time that has passed is said.
+                context.request_repaint_after(Duration::from_millis(200));
             }
             if let Some(text) = scene.notice {
                 overlay::notice(&context, text);

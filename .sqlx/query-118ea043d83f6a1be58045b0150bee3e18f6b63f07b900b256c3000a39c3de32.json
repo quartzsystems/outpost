@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions\n         set ended_at = now(), waiting_since = null, end_reason = 'the server stopped'\n         where ended_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "118ea043d83f6a1be58045b0150bee3e18f6b63f07b900b256c3000a39c3de32"
+}

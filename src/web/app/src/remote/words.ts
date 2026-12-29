@@ -10,6 +10,7 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** How a session stands, or how it ended. */
 export function stateText(s: RemoteSessionView): string {
   if (s.ended_at !== null) return sentence(s.end_reason ?? "it ended");
+  if (s.waiting_since !== null) return "Waiting for the device";
   return s.started_at === null ? "Waiting for the viewer" : "Running";
 }
 

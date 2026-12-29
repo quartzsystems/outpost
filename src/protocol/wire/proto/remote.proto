@@ -21,6 +21,8 @@ package outpost.remote.v1;
 message SessionOrder {
   // X25519, made by the viewer for this session.
   bytes viewer_key = 1;
+  // How often the device was restarted in this session, and is called again.
+  uint32 restarts = 2;
 }
 
 // From the viewer to the server, first on every connection.
@@ -60,6 +62,13 @@ message Relay {
     About about = 10;
     // From either side: something was used, for the record as well.
     Happened happened = 11;
+    // From the viewer: restart the device, and go on once it is back.
+    RestartWanted restart_wanted = 12;
+    // To the device, which answers with one of the next two.
+    Restart restart = 13;
+    // It does. Passed on to the viewer; what comes next is another DeviceKey.
+    Restarting restarting = 14;
+    RestartRefused restart_refused = 15;
   }
 }
 
@@ -71,6 +80,8 @@ message ViewerWelcome {
   string device_name = 4;
   // Ed25519, the device's own.
   bytes device_key = 5;
+  // Whether this user may restart the device.
+  bool may_restart = 6;
 }
 
 // The server has a newer viewer. The ticket is still good.
@@ -96,6 +107,34 @@ message Joined {
 message Apart {}
 
 message Ended {
+  string reason = 1;
+}
+
+message RestartWanted {
+  bool safe_mode = 1;
+}
+
+message Restart {
+  // By the device's clock, in seconds since 1970.
+  int64 expires_at = 1;
+  // By the server's command key, with the purpose "restart" and the order's id.
+  bytes signature = 2;
+  // An encoded RestartOrder, exactly as signed.
+  bytes order = 3;
+}
+
+message RestartOrder {
+  // Of this restart: it is done once at most.
+  string id = 1;
+  string session_id = 2;
+  // Safe mode with networking, for one start.
+  bool safe_mode = 3;
+}
+
+message Restarting {}
+
+message RestartRefused {
+  // For people.
   string reason = 1;
 }
 

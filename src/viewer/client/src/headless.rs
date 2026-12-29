@@ -253,9 +253,8 @@ fn look(
                     // The last one again, to be sharper.
                     Some(n) if n == *last_number => {}
                     Some(n) if n > *last_number => {
-                        if *last_number != 0 {
-                            report.skipped += u64::from(n - *last_number - 1);
-                        }
+                        // Every stream's pattern begins with 1.
+                        report.skipped += u64::from(n - *last_number - 1);
                         *last_number = n;
                     }
                     _ => {

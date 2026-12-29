@@ -28,6 +28,8 @@ pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
 pub const MAX_TYPED: usize = 10_000;
 /// Either side may be gone this long before the session ends.
 pub const AWAY_LIMIT: Duration = Duration::from_secs(30);
+/// How long a device that restarts for a session has to come back.
+pub const RESTART_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// A viewer's ticket is good this long, once.
 pub const TICKET_GOOD_FOR: Duration = Duration::from_secs(60);
 
@@ -102,7 +104,7 @@ macro_rules! bodies {
 }
 
 bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined, Apart, Ended,
-    Ping, Pong, About, Happened);
+    Ping, Pong, About, Happened, RestartWanted, Restart, Restarting, RestartRefused);
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
     PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch, ClipboardPart, TypeText);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,

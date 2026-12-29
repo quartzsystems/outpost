@@ -41,7 +41,7 @@ use signing::manifest::{System, file_name};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use wire::agent_message::Body;
-use wire::remote::{AWAY_LIMIT, TICKET_GOOD_FOR};
+use wire::remote::{AWAY_LIMIT, RESTART_LIMIT, TICKET_GOOD_FOR};
 
 /// What the component's handlers share.
 #[derive(Clone)]
@@ -63,6 +63,8 @@ pub struct Limits {
     pub ticket: Duration,
     /// For a side that is gone to come back.
     pub away: Duration,
+    /// For a device that restarts to come back.
+    pub restart: Duration,
 }
 
 impl Default for Limits {
@@ -70,6 +72,7 @@ impl Default for Limits {
         Self {
             ticket: TICKET_GOOD_FOR,
             away: AWAY_LIMIT,
+            restart: RESTART_LIMIT,
         }
     }
 }

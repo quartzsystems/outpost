@@ -86,10 +86,11 @@ impl Outgoing {
         self.waiting().rate.limit(most);
     }
 
-    /// Whether a picture encoded now would be sent at once.
-    pub fn may_send(&self, now: i64) -> bool {
+    /// Whether a picture of this display is to be encoded now: it would be sent
+    /// at once, and no other display has waited longer.
+    pub fn may_send(&self, display: u32, now: i64) -> bool {
         let rate = &mut self.waiting().rate;
-        let may = rate.may_send(now);
+        let may = rate.turn(display, now);
         if !may {
             rate.held_back(now);
         }

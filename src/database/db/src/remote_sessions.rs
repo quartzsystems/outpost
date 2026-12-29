@@ -21,6 +21,8 @@ pub struct Session {
     pub ip: Option<String>,
     pub created_at: OffsetDateTime,
     pub started_at: Option<OffsetDateTime>,
+    /// Since when the device is awaited that restarts for the session.
+    pub waiting_since: Option<OffsetDateTime>,
     pub ended_at: Option<OffsetDateTime>,
     pub end_reason: Option<String>,
     pub bytes_to_viewer: i64,
@@ -66,6 +68,22 @@ pub async fn started<'e>(ex: impl PgExecutor<'e>, id: RemoteSessionId) -> Result
     sqlx::query!(
         "update remote_sessions set started_at = coalesce(started_at, now()) where id = $1",
         id.as_uuid()
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// The device restarts for the session, or is back.
+pub async fn waiting<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    waits: bool,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "update remote_sessions set waiting_since = case when $2 then now() end where id = $1",
+        id.as_uuid(),
+        waits,
     )
     .execute(ex)
     .await?;
@@ -145,7 +163,7 @@ pub async fn ended<'e>(
 ) -> Result<(), Error> {
     sqlx::query!(
         "update remote_sessions
-         set ended_at = now(), end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4
+         set ended_at = now(), waiting_since = null, end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4
          where id = $1 and ended_at is null",
         id.as_uuid(),
         o.reason,
@@ -160,7 +178,8 @@ pub async fn ended<'e>(
 /// Ends what a server that stopped left open: sessions do not outlive it.
 pub async fn end_all<'e>(ex: impl PgExecutor<'e>) -> Result<u64, Error> {
     Ok(sqlx::query!(
-        "update remote_sessions set ended_at = now(), end_reason = 'the server stopped'
+        "update remote_sessions
+         set ended_at = now(), waiting_since = null, end_reason = 'the server stopped'
          where ended_at is null"
     )
     .execute(ex)
@@ -180,7 +199,7 @@ pub async fn find<'e>(
     Ok(sqlx::query!(
         r#"select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,
                   btrim(u.first_name || ' ' || u.last_name) as "user_name!", s.created_at,
-                  s.started_at, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,
+                  s.started_at, s.waiting_since, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,
                   s.path, s.codec, s.encoder, s.capture
            from remote_sessions s join users u on u.id = s.user_id
            where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)
@@ -202,6 +221,7 @@ pub async fn find<'e>(
         ip: r.ip,
         created_at: r.created_at,
         started_at: r.started_at,
+        waiting_since: r.waiting_since,
         ended_at: r.ended_at,
         end_reason: r.end_reason,
         bytes_to_viewer: r.bytes_to_viewer,

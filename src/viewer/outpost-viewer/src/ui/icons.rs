@@ -27,9 +27,10 @@ pub enum Icon {
     Coffee,
     Clipboard,
     ClipboardTypography,
+    Refresh,
 }
 
-const ALL: [Icon; 16] = [
+const ALL: [Icon; 17] = [
     Icon::DeviceDesktop,
     Icon::Tools,
     Icon::Maximize,
@@ -46,6 +47,7 @@ const ALL: [Icon; 16] = [
     Icon::Coffee,
     Icon::Clipboard,
     Icon::ClipboardTypography,
+    Icon::Refresh,
 ];
 
 /// Tabler draws on 24 by 24, with lines 2 wide.
@@ -102,6 +104,9 @@ impl Icon {
                 "M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\
                  M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\
                  M9 12v-1h6v1M12 11v6M11 17h2"
+            }
+            Self::Refresh => {
+                "M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"
             }
             Self::Coffee => {
                 "M3 14c.83 .642 2.077 1.017 3.5 1c1.423 .017 2.67 -.358 3.5 -1c.83 -.642 2.077 -1.017 \

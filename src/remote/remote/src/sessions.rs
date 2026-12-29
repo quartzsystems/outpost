@@ -68,6 +68,7 @@ pub enum Event {
 pub struct Arrived {
     pub socket: WebSocket,
     pub key: Vec<u8>,
+    pub ip: Option<IpAddr>,
 }
 
 pub struct Open {
@@ -215,6 +216,10 @@ pub struct RemoteSessionView {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required = true)]
     pub started_at: Option<OffsetDateTime>,
+    /// Since when the device is awaited, which restarts for the session.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub waiting_since: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required = true)]
     pub ended_at: Option<OffsetDateTime>,
@@ -244,6 +249,7 @@ impl From<db::remote_sessions::Session> for RemoteSessionView {
             ip: s.ip,
             created_at: s.created_at,
             started_at: s.started_at,
+            waiting_since: s.waiting_since,
             ended_at: s.ended_at,
             end_reason: s.end_reason,
             bytes_to_viewer: s.bytes_to_viewer,
@@ -740,7 +746,7 @@ impl Remote {
         match admitted {
             Err(reason) => turn_away(socket, &reason).await,
             Ok(id) => {
-                let arrived = Event::Viewer(Box::new(Arrived { socket, key }));
+                let arrived = Event::Viewer(Box::new(Arrived { socket, key, ip }));
                 let sent = match self.sessions.open().get(&id) {
                     Some(open) => open.events.send(arrived).map_err(|e| e.0),
                     None => Err(arrived),

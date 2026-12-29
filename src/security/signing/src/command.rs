@@ -20,6 +20,8 @@ pub enum Purpose {
     UpdatePolicy,
     /// Join a remote desktop session with this viewer.
     RemoteSession,
+    /// Restart, during a remote desktop session.
+    Restart,
 }
 
 impl Purpose {
@@ -30,6 +32,7 @@ impl Purpose {
             Self::CommandKey => "command key",
             Self::UpdatePolicy => "update policy",
             Self::RemoteSession => "remote session",
+            Self::Restart => "restart",
         }
     }
 }

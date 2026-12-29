@@ -5,14 +5,21 @@
 //! The real stage and kit on Windows: helpers in one of its sessions, with this process's own rights, so that they see the sign-in
 //! screen and requests for permission as well.
 
-use std::io;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 use capture::{Device, Display, Error, Source};
 use input::{
     Input,
     clipboard::{Clipboard, Hear},
 };
-use service::contained::{Program, start_in_session};
+use service::{
+    contained::{Program, start_in_session},
+    restart::{self, SafeMode},
+};
 use video::{Encoder, Settings};
 use wire::remote::LogonSession;
 
@@ -21,7 +28,37 @@ use crate::{
     stage::{Helper, Stage},
 };
 
-pub struct Console;
+#[derive(Default)]
+pub struct Console {
+    /// Where the logon session that has the device's screen is noted, so that
+    /// it is left even if this process ends before it can.
+    note: OnceLock<PathBuf>,
+}
+
+impl Console {
+    fn note(&self, session: Option<u32>) {
+        let Some(note) = self.note.get() else { return };
+        let done = match session {
+            // Another start of Windows has other sessions of the same number.
+            Some(id) => fs::write(note, format!("{id} {}", service::os::started_at())),
+            None => match fs::remove_file(note) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                done => done,
+            },
+        };
+        if let Err(error) = done {
+            tracing::warn!(%error, "it is not noted which logon session is shown");
+        }
+    }
+
+    /// The session that is still shown from before, by the note.
+    fn left_over(note: &str, started_at: u64) -> Option<u32> {
+        let (id, then) = note.split_once(' ')?;
+        // The clock is set now and then.
+        let same = then.parse::<u64>().ok()?.abs_diff(started_at) < 30;
+        same.then(|| id.parse().ok())?
+    }
+}
 
 impl Stage for Console {
     fn console(&self) -> Option<u32> {
@@ -51,13 +88,18 @@ impl Stage for Console {
     /// Windows draws nothing for a session that nobody sees: it is given the
     /// device's own screen for as long as it is shown.
     fn enter(&self, session: u32) -> Result<(), String> {
-        service::os::to_console(session).map_err(|e| e.to_string())
+        self.note(Some(session));
+        service::os::to_console(session).map_err(|e| {
+            self.note(None);
+            e.to_string()
+        })
     }
 
     fn leave(&self, session: u32) {
         if let Err(error) = service::os::disconnect(session) {
             tracing::warn!(%error, session, "a logon session stays connected");
         }
+        self.note(None);
     }
 
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper> {
@@ -84,6 +126,35 @@ impl Stage for Console {
 
     fn secure_attention(&self) -> Result<(), String> {
         service::attention::send()
+    }
+
+    fn begin(&self, state: &Path) {
+        match SafeMode::new(state).clear() {
+            Ok(false) => {}
+            Ok(true) => tracing::info!("the next start is a normal one again"),
+            Err(error) => tracing::error!(%error, "Windows stays in safe mode"),
+        }
+        let note = self.note.get_or_init(|| state.join("shown-session"));
+        let noted = fs::read_to_string(note).unwrap_or_default();
+        if let Some(session) = Self::left_over(&noted, service::os::started_at()) {
+            tracing::info!(session, "a logon session is left that was still shown");
+            self.leave(session);
+        }
+        self.note(None);
+    }
+
+    fn restart(&self, safe_mode: bool, state: &Path) -> Result<(), String> {
+        let setting = SafeMode::new(state);
+        if safe_mode {
+            restart::may_use_safe_mode()?;
+            setting.set(&service::SERVICES).map_err(|e| e.to_string())?;
+        }
+        restart::restart().map_err(|e| {
+            if let Err(error) = setting.clear() {
+                tracing::error!(%error, "the next start is still one in safe mode");
+            }
+            e.to_string()
+        })
     }
 }
 
@@ -140,5 +211,18 @@ impl Kit for Screen {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         input::clipboard::open(hear).map_err(|e| e.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_session_of_this_start_is_left() {
+        assert_eq!(Console::left_over("3 1000", 1002), Some(3));
+        assert_eq!(Console::left_over("3 1000", 2000), None);
+        assert_eq!(Console::left_over("", 0), None);
+        assert_eq!(Console::left_over("x 0", 0), None);
     }
 }

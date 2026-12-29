@@ -113,6 +113,13 @@ pub fn to_console(session: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// When Windows started, in seconds since 1970, by the clock as it is now.
+pub fn started_at() -> u64 {
+    let running = uptime().as_secs();
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    now.map_or(0, |n| n.as_secs()).saturating_sub(running)
+}
+
 /// Leaves a session running with nobody seeing it.
 pub fn disconnect(session: u32) -> std::io::Result<()> {
     // SAFETY: takes numbers and waits until it is done.

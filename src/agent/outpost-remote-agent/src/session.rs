@@ -25,7 +25,7 @@ use session::{
     channel::{Agreed, Half, Opener, Sealer, Side},
     timing::now_us,
 };
-use signing::SessionKey;
+use signing::{Command, Purpose, SessionKey};
 use tokio::{
     sync::{Notify, mpsc, watch},
     task::spawn_blocking,
@@ -35,13 +35,14 @@ use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
         AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, Happened, LogonSession,
-        LogonSessions, Notice, Ping, Relay, SessionOrder, SetSwitch, StartStream, Switch,
-        SwitchState, Time, ViewerMessage, What, device_message, relay, viewer_message,
+        LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused, Restarting,
+        SessionOrder, SetSwitch, StartStream, Switch, SwitchState, Time, ViewerMessage, What,
+        device_message, relay, viewer_message,
     },
 };
 
 use crate::{
-    orders::allowed,
+    orders::{Seen, allowed},
     pipe,
     stage::{Helper, Stage},
 };
@@ -65,6 +66,9 @@ pub struct Session {
     /// Another session takes its place.
     pub stopped: watch::Receiver<bool>,
     pub stage: Arc<dyn Stage>,
+    /// The directory for what the agent has to remember.
+    pub state: PathBuf,
+    pub seen: Seen,
     pub ticket: RemoteTicket,
     pub order: SessionOrder,
 }
@@ -79,6 +83,8 @@ enum Say {
     Now(DeviceMessage),
     /// For the server's record.
     Used(What),
+    /// Whether the device restarts now; if not, why.
+    Restarts(Result<(), String>),
 }
 
 /// How a connection ended.
@@ -130,19 +136,27 @@ impl Session {
             .to_vec(),
         };
         drop(identity);
+        let this = Arc::new(self);
 
         let (output, mut shown) = mpsc::channel(8);
-        let helpers = Helpers::new(self.stage.clone(), output);
+        let helpers = Helpers::new(this.stage.clone(), output);
         let helpers = &helpers;
         let connected = async {
             let mut until = Instant::now() + AWAY_LIMIT;
             loop {
-                let connecting = connect_device(&self.identity, &self.version, self.ticket.clone());
+                let connecting = connect_device(&this.identity, &this.version, this.ticket.clone());
                 match connecting.await {
                     Ok((mut to, from)) => {
                         if to.send(Relay::from(key.clone()).to_frame()).await.is_ok() {
-                            let ended =
-                                talk(helpers, &mut agreed, &mut shown, to, from, &mut policy);
+                            let ended = talk(
+                                &this,
+                                helpers,
+                                &mut agreed,
+                                &mut shown,
+                                to,
+                                from,
+                                &mut policy,
+                            );
                             if let End::Over(_) = ended.await {
                                 return;
                             }
@@ -169,8 +183,38 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Restarts the device if the server has signed that, once.
+    fn restart(&self, restart: &Restart) -> Result<(), String> {
+        let order = RestartOrder::decode(&*restart.order).map_err(|e| e.to_string())?;
+        let identity = Identity::load(&self.identity).map_err(|e| e.to_string())?;
+        let key = identity
+            .command_key
+            .ok_or("this device does not know the server's command key")?;
+        let now = link::clock_ms() / 1000;
+        Command {
+            purpose: Purpose::Restart,
+            device_id: &identity.device_id,
+            id: &order.id,
+            expires_at: restart.expires_at,
+            content: &restart.order,
+        }
+        .verify(&key, &restart.signature, now)
+        .map_err(|e| e.to_string())?;
+        if order.session_id != self.ticket.session_id {
+            return Err("it is for another session".into());
+        }
+        self.seen.note(&order.id, restart.expires_at, now)?;
+        tracing::info!(safe_mode = order.safe_mode, "the device restarts");
+        self.stage.restart(order.safe_mode, &self.state)?;
+        self.seen.restarts();
+        Ok(())
+    }
+}
+
 /// Carries both directions until the connection is lost or the session over.
 async fn talk(
+    session: &Arc<Session>,
     helpers: &Helpers,
     agreed: &mut Agreed,
     shown: &mut mpsc::Receiver<DeviceMessage>,
@@ -204,6 +248,14 @@ async fn talk(
                     Some(Say::Used(what)) => {
                         let what = what.into();
                         Relay::from(Happened { what, on: None }).to_frame()
+                    }
+                    // The connection is closed at once: Windows ends it soon.
+                    Some(Say::Restarts(Ok(()))) => {
+                        let _ = to.send(Relay::from(Restarting {}).to_frame()).await;
+                        return End::Over(None);
+                    }
+                    Some(Say::Restarts(Err(reason))) => {
+                        Relay::from(RestartRefused { reason }).to_frame()
                     }
                     None => return End::Lost,
                 },
@@ -249,6 +301,16 @@ async fn talk(
                         opener = None;
                         let _ = say.send(Say::Apart);
                         helpers.pause();
+                    }
+                    relay::Body::Restart(restart) => {
+                        let (session, say) = (session.clone(), say.clone());
+                        spawn_blocking(move || {
+                            let done = session.restart(&restart);
+                            if let Err(reason) = &done {
+                                tracing::warn!(reason, "the device is not restarted");
+                            }
+                            let _ = say.send(Say::Restarts(done));
+                        });
                     }
                     relay::Body::Ended(e) => {
                         tracing::info!(reason = e.reason, "the server ended the session");
@@ -673,6 +735,10 @@ impl Helpers {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use signing::Key;
+
     use super::*;
     use crate::{
         Desk,
@@ -680,17 +746,19 @@ mod tests {
         stage::InProcess,
     };
 
-    #[tokio::test]
-    async fn a_notice_waits_for_room() {
-        let (output, mut shown) = mpsc::channel(1);
-        let kit = Pretend {
+    fn stage() -> InProcess {
+        InProcess::new(Arc::new(Pretend {
             desk: Desk::of(&[]),
             input: input::Recorder::default(),
             held: Held::default(),
-            clipboard: Default::default(),
-        };
-        let stage = InProcess::new(Arc::new(kit));
-        let helpers = Helpers::new(Arc::new(stage), output);
+            clipboard: input::clipboard::Pretend::default(),
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_notice_waits_for_room() {
+        let (output, mut shown) = mpsc::channel(1);
+        let helpers = Helpers::new(Arc::new(stage()), output);
         assert!(helpers.say(Notice {
             text: "full".into()
         }));
@@ -708,5 +776,80 @@ mod tests {
             text: "That logon session has ended.".into(),
         };
         assert_eq!(heard[1], Some(gone.into()));
+    }
+
+    #[test]
+    fn only_what_the_server_signed_for_this_restarts_it_and_once() {
+        let state = tempfile::tempdir().unwrap();
+        let (server, stage) = (Key::generate().unwrap(), stage());
+        let identity = state.path().join("device.toml");
+        Identity {
+            server_url: "https://outpost.example.com".into(),
+            device_id: "this".into(),
+            key: Key::generate().unwrap(),
+            command_key: Some(server.public()),
+        }
+        .save(&identity)
+        .unwrap();
+        let session = || Session {
+            identity: identity.clone(),
+            version: "1.0.0".into(),
+            policy: watch::Sender::new(None).subscribe(),
+            revoked: watch::Sender::new(false).subscribe(),
+            stopped: watch::Sender::new(false).subscribe(),
+            stage: Arc::new(stage.clone()),
+            state: state.path().to_owned(),
+            seen: Seen::load(state.path().join("remote-sessions.json")),
+            ticket: RemoteTicket {
+                session_id: "one".into(),
+                ..RemoteTicket::default()
+            },
+            order: SessionOrder::default(),
+        };
+        let now = link::clock_ms() / 1000;
+        let order = |key: &Key, purpose, device_id, session_id: &str, expires_at| {
+            let order = RestartOrder {
+                id: "0a".into(),
+                session_id: session_id.into(),
+                safe_mode: true,
+            }
+            .encode_to_vec();
+            let signature = Command {
+                purpose,
+                device_id,
+                id: "0a",
+                expires_at,
+                content: &order,
+            }
+            .sign(key)
+            .to_vec();
+            Restart {
+                expires_at,
+                signature,
+                order,
+            }
+        };
+        let (good, soon) = (Purpose::Restart, now + 30);
+        let another = Key::generate().unwrap();
+        for bad in [
+            order(&another, good, "this", "one", soon),
+            order(&server, Purpose::RemoteSession, "this", "one", soon),
+            order(&server, good, "other", "one", soon),
+            order(&server, good, "this", "two", soon),
+            order(&server, good, "this", "one", now - 3600),
+            Restart {
+                expires_at: soon + 1,
+                ..order(&server, good, "this", "one", soon)
+            },
+        ] {
+            assert!(session().restart(&bad).is_err());
+        }
+        assert!(stage.restarts().asked.is_empty());
+        let restart = order(&server, good, "this", "one", soon);
+        session().restart(&restart).unwrap();
+        // Nor does it do so again after the restart.
+        let again = session().restart(&restart);
+        assert_eq!(again.unwrap_err(), "it was used before");
+        assert_eq!(stage.restarts().asked, [true]);
     }
 }

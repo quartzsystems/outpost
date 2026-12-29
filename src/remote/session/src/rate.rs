@@ -41,6 +41,9 @@ const BASE_US: i64 = 10_000_000;
 /// Frames that may be on their way beyond what the round trip accounts for.
 const SLACK_US: i64 = 50_000;
 
+/// A display that has not asked again for so long does not wait any more.
+const ASKS_US: i64 = 100_000;
+
 /// What to encode with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {
@@ -68,6 +71,13 @@ struct Sent {
     bytes: usize,
 }
 
+/// When a display was last let through, and when it last asked in vain.
+struct Turn {
+    display: u32,
+    last: i64,
+    asked: Option<i64>,
+}
+
 pub struct Rate {
     most: Target,
     bits: u32,
@@ -80,6 +90,7 @@ pub struct Rate {
     calm_since: i64,
     /// What was sent lately, to know whether the target is made use of.
     sent: VecDeque<(i64, u32, usize)>,
+    turns: Vec<Turn>,
 }
 
 impl Default for Rate {
@@ -93,6 +104,7 @@ impl Default for Rate {
             stepped_down: i64::MIN / 2,
             calm_since: 0,
             sent: VecDeque::new(),
+            turns: Vec::new(),
         }
     }
 }
@@ -140,8 +152,36 @@ impl Rate {
         self.took.iter().map(|(_, t)| *t).min()
     }
 
+    /// Whether this display is to encode a frame now. While there is not room
+    /// for all, they take turns: whoever has waited longest is first.
+    pub fn turn(&mut self, display: u32, now: i64) -> bool {
+        let last = |turns: &[Turn], of| {
+            let turn = turns.iter().find(|t| t.display == of);
+            turn.map_or(i64::MIN, |t| t.last)
+        };
+        let mine = last(&self.turns, display);
+        let may = self.may_send(now)
+            && !self.turns.iter().any(|t| {
+                t.display != display && t.last < mine && t.asked.is_some_and(|a| now - a < ASKS_US)
+            });
+        let turn = match self.turns.iter_mut().find(|t| t.display == display) {
+            Some(turn) => turn,
+            None => self.turns.push_mut(Turn {
+                display,
+                last: i64::MIN,
+                asked: None,
+            }),
+        };
+        if may {
+            (turn.last, turn.asked) = (now, None);
+        } else {
+            turn.asked = Some(now);
+        }
+        may
+    }
+
     /// Whether a frame encoded now would be sent at once.
-    pub fn may_send(&self, now: i64) -> bool {
+    fn may_send(&self, now: i64) -> bool {
         let Some(oldest) = self.on_the_way.front() else {
             return true;
         };
@@ -257,6 +297,7 @@ impl Rate {
     pub fn forget(&mut self, display: u32) {
         self.on_the_way.retain(|s| s.display != display);
         self.sent.retain(|(_, d, _)| *d != display);
+        self.turns.retain(|t| t.display != display);
     }
 
     /// The connection is another one: nothing sent before arrives any more.
@@ -433,5 +474,36 @@ mod tests {
         let mut rate = Rate::default();
         rate.limit(most(Quality::Low));
         assert_eq!(rate.fewer().map(|s| rate.frames(s)), Some(10));
+    }
+
+    #[test]
+    fn displays_take_turns_where_there_is_not_room_for_all() {
+        let mut rate = Rate::default();
+        let mut let_through = [0; 3];
+        let mut number = 0;
+        // One at a time is on its way, for 20 ms; the first always asks first.
+        for now in (0..3_000_000).step_by(20_000) {
+            rate.arrived(number, now);
+            for display in 0..3u32 {
+                // Large enough that there is no room beside it.
+                while rate.turn(display, now) {
+                    let_through[display as usize] += 1;
+                    number += 1;
+                    rate.sent(number, display, 1 << 20, now);
+                }
+            }
+        }
+        let (least, most) = (let_through.iter().min(), let_through.iter().max());
+        assert!(most.unwrap() - least.unwrap() <= 3, "{let_through:?}");
+        // One that has nothing to show holds nobody up for long.
+        let mut rate = Rate::default();
+        assert!(rate.turn(1, 0) && rate.turn(2, 1));
+        rate.sent(1, 1, 1 << 20, 0);
+        rate.sent(2, 2, 1 << 20, 1);
+        rate.sent(3, 2, 1 << 20, 2);
+        assert!(!rate.turn(1, 10));
+        rate.arrived(3, 20);
+        assert!(!rate.turn(2, 30));
+        assert!(rate.turn(2, 20 + ASKS_US));
     }
 }

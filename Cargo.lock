@@ -3031,6 +3031,7 @@ dependencies = [
  "service",
  "session",
  "signing",
+ "tempfile",
  "tokio",
  "tracing",
  "video",

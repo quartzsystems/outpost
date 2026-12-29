@@ -73,6 +73,8 @@ pub fn strip(context: &Context, fill: impl FnOnce(&mut Ui)) -> Rect {
 #[derive(Default)]
 pub struct Strip {
     pub open: Option<usize>,
+    /// The tile whose choices are shown below it.
+    pub unfolded: bool,
 }
 
 impl Strip {
@@ -87,6 +89,7 @@ impl Strip {
             for (i, b) in buttons.iter().enumerate() {
                 if button(ui, *b, self.open == Some(i)).clicked() {
                     self.open = (self.open != Some(i)).then_some(i);
+                    self.unfolded = false;
                 }
             }
         });

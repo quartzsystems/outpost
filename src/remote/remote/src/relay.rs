@@ -11,6 +11,7 @@
 //! beside the connections' own buffers, however slow either side is.
 
 use std::{
+    net::IpAddr,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
@@ -21,26 +22,27 @@ use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
 };
-use http::agents::{DeviceChange, RemoteUser, short};
+use http::agents::{Agents, DeviceChange, DeviceEvent, RemoteUser, short};
 use model::{AgentKind, CompanyId, Device, DeviceId, RemoteSessionId, User, UserId};
+use serde_json::json;
 use signing::{Command, PublicKey, Purpose, SessionKey};
 use tokio::{
     sync::{broadcast, mpsc},
     task::JoinHandle,
-    time::{Instant, sleep_until, timeout, timeout_at},
+    time::{Instant, sleep_until, timeout},
 };
 use wire::{
     COMMAND_GOOD_FOR, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message as _, OpenRemoteSession,
     RemoteTicket, SILENCE_LIMIT,
     remote::{
-        About, Apart, Codec, DeviceKey, Ended, Frame, Joined, Ping, SessionOrder, ViewerWelcome,
-        What, relay,
+        About, Apart, Codec, DeviceKey, Ended, Frame, Joined, Ping, Relay, Restart, RestartOrder,
+        RestartRefused, Restarting, SessionOrder, ViewerWelcome, What, relay,
     },
 };
 
 use crate::{
     Remote,
-    sessions::{Arrived, Event, frame, next_relay, secret, turned_off},
+    sessions::{Arrived, Event, audit, frame, next_relay, secret, turned_off},
 };
 
 /// How long a device has to answer.
@@ -91,11 +93,23 @@ enum Who {
     Device,
 }
 
-/// Why the two are no longer joined.
+/// Why the two are no longer joined, or no longer apart.
 enum Parted {
     Lost(Who),
+    /// The device restarts.
+    Restarting,
+    /// The device that restarted is online.
+    Returned,
     Event(Event),
     Over(String),
+}
+
+/// What is dealt with while the two stay joined.
+enum Aside {
+    /// The viewer wants the device restarted, in safe mode or not.
+    Restart(bool),
+    /// The device does not, for this reason.
+    Refused(String),
 }
 
 #[derive(Default)]
@@ -104,10 +118,23 @@ struct Counts {
     to_device: AtomicU64,
 }
 
+/// A device that restarts for the session.
+struct Returning {
+    /// What it was asked for: safe mode or not.
+    safe_mode: bool,
+    asked: Instant,
+    /// When it is not waited for any longer; `None` until it has said that it
+    /// does.
+    by: Option<Instant>,
+    events: broadcast::Receiver<DeviceEvent>,
+}
+
 /// What is written down about a session while it goes on.
 enum Note {
     About(About),
     Happened(&'static str, Option<bool>),
+    /// Whether the device is awaited.
+    Waits(bool),
 }
 
 /// Neither side may fill the database.
@@ -133,6 +160,7 @@ async fn write_down(remote: Remote, id: RemoteSessionId, mut notes: mpsc::Receiv
                 let (encoder, capture) = (short(&a.encoder, 200), short(&a.capture, 200));
                 db::remote_sessions::about(&remote.pool, id, codec, &encoder, &capture).await
             }
+            Note::Waits(waits) => db::remote_sessions::waiting(&remote.pool, id, waits).await,
             Note::Happened(what, on) => {
                 db::remote_sessions::happened(&remote.pool, id, what, on).await
             }
@@ -165,6 +193,8 @@ pub struct Session {
     company: CompanyId,
     user: UserId,
     user_name: String,
+    /// Where the viewer is.
+    ip: Option<IpAddr>,
     viewer: Option<Side>,
     on_device: Option<Side>,
     /// The viewer's half of the exchange: it is signed, so it stays.
@@ -172,6 +202,9 @@ pub struct Session {
     /// The device's half, which stays, too.
     device_key: Option<DeviceKey>,
     epoch: u32,
+    /// How often the device was restarted.
+    restarts: u32,
+    returning: Option<Returning>,
     counts: Counts,
     notes: mpsc::Sender<Note>,
     /// Ends once everything is written.
@@ -206,6 +239,9 @@ impl Session {
             user_name: format!("{} {}", user.first_name, user.last_name)
                 .trim()
                 .to_owned(),
+            ip: None,
+            restarts: 0,
+            returning: None,
             viewer: None,
             on_device: None,
             viewer_key: Vec::new(),
@@ -266,13 +302,46 @@ impl Session {
             };
             match parted {
                 Parted::Over(reason) => return reason,
+                Parted::Restarting => {
+                    let Some(returning) = &mut self.returning else {
+                        continue;
+                    };
+                    until = Instant::now() + self.remote.limits.restart;
+                    returning.by = Some(until);
+                    let what = if returning.safe_mode {
+                        "restart_safe_mode"
+                    } else {
+                        "restart"
+                    };
+                    let _ = self.notes.try_send(Note::Happened(what, None));
+                    let _ = self.notes.try_send(Note::Waits(true));
+                    // It closes this one, and comes back with another.
+                    self.on_device = None;
+                    self.tell_viewer(Restarting {}).await;
+                }
+                Parted::Returned => {
+                    self.restarts += 1;
+                    if let Err(reason) = self.call_device() {
+                        // It was there for a moment only, and will be again.
+                        tracing::debug!(id = %self.id, reason, "the device is not back yet");
+                    }
+                }
                 Parted::Lost(who) => {
+                    let was_joined = self.viewer.is_some() && self.on_device.is_some();
                     let (lost, other) = match who {
                         Who::Viewer => (&mut self.viewer, &mut self.on_device),
                         Who::Device => (&mut self.on_device, &mut self.viewer),
                     };
                     *lost = None;
-                    until = Instant::now() + self.remote.limits.away;
+                    if who == Who::Device {
+                        // It did not say that it restarts.
+                        self.returning.take_if(|r| r.by.is_none());
+                    }
+                    // Losing the other as well does not give the first more
+                    // time.
+                    if was_joined {
+                        until = Instant::now() + self.remote.limits.away;
+                    }
                     if let Some(other) = other
                         && !other.say(frame(Apart {})).await
                     {
@@ -288,7 +357,7 @@ impl Session {
                     }
                 }
                 Parted::Event(Event::Device(socket)) => {
-                    if let Err(reason) = self.device_arrived(*socket).await {
+                    if let Err(reason) = self.device_arrived(*socket, &mut until).await {
                         return reason;
                     }
                 }
@@ -302,11 +371,31 @@ impl Session {
         }
     }
 
+    async fn tell_viewer(&mut self, message: impl Into<Relay>) {
+        if let Some(viewer) = &mut self.viewer
+            && !viewer.say(frame(message)).await
+        {
+            self.viewer = None;
+            self.note_viewer();
+        }
+    }
+
+    fn asker(&self) -> Asker {
+        Asker {
+            remote: self.remote.clone(),
+            id: self.id,
+            device: self.device,
+            company: self.company,
+            user: self.user,
+            ip: self.ip,
+        }
+    }
+
     /// A viewer is here. The first has the device called; one that comes back
     /// must have the key it had.
     async fn viewer_arrived(
         &mut self,
-        Arrived { socket, key }: Arrived,
+        Arrived { socket, key, ip }: Arrived,
         until: &mut Instant,
     ) -> Result<(), String> {
         let first = self.viewer_key.is_empty();
@@ -319,6 +408,7 @@ impl Session {
             };
         }
         self.viewer_key = key;
+        self.ip = ip;
         let failed = |e: &dyn std::fmt::Display| {
             tracing::error!(error = %e, "a remote session cannot start");
             "the server failed".to_owned()
@@ -328,6 +418,7 @@ impl Session {
             .await
             .map_err(|e| failed(&e))?
             .ok_or("the device is gone")?;
+        let may_restart = self.asker().may_restart().await.map_err(|e| failed(&e))?;
         let mut viewer = Side::from(socket);
         let welcome = ViewerWelcome {
             session_id: self.id.to_string(),
@@ -335,6 +426,7 @@ impl Session {
             device_id: self.device.to_string(),
             device_name: self.device_name.clone(),
             device_key: credentials.public_key,
+            may_restart,
         };
         if let Some(open) = self.remote.sessions.open().get_mut(&self.id) {
             open.secret = Some(signing::sha256(secret.as_bytes()));
@@ -342,6 +434,9 @@ impl Session {
         let mut there = viewer.say(frame(welcome)).await;
         if let Some(key) = &self.device_key {
             there &= viewer.say(frame(key.clone())).await;
+        }
+        if self.returning.as_ref().is_some_and(|r| r.by.is_some()) {
+            there &= viewer.say(frame(Restarting {})).await;
         }
         // The one before is closed by being dropped.
         self.viewer = there.then_some(viewer);
@@ -362,6 +457,7 @@ impl Session {
             .ok_or("the device went offline")?;
         let order = SessionOrder {
             viewer_key: self.viewer_key.clone(),
+            restarts: self.restarts,
         }
         .encode_to_vec();
         let signature = self.remote.command_keys.sign(&Command {
@@ -390,7 +486,11 @@ impl Session {
     }
 
     /// The device is here, and says its half of the exchange first.
-    async fn device_arrived(&mut self, mut socket: WebSocket) -> Result<(), String> {
+    async fn device_arrived(
+        &mut self,
+        mut socket: WebSocket,
+        until: &mut Instant,
+    ) -> Result<(), String> {
         let key = match timeout(HANDSHAKE_LIMIT, next_relay(&mut socket)).await {
             Ok(Some(relay::Body::DeviceKey(key))) => key,
             Ok(Some(relay::Body::Ended(e))) => return Err(said(&e.reason)),
@@ -412,16 +512,22 @@ impl Session {
             .verify(&by, &key.signature)
             .is_ok()
         });
-        let same = self.device_key.as_ref().is_none_or(|k| k.key == key.key);
-        if !(good && same) {
+        // One that restarted has forgotten the key it had.
+        let returned = self.returning.as_ref().is_some_and(|r| r.by.is_some());
+        let known = self.device_key.as_ref().is_some_and(|k| k.key == key.key);
+        if !(good && (known || returned || self.device_key.is_none())) {
             Side::from(socket).finish("the key is not signed by this device");
             return Err("the device's key for the session was not its own".to_owned());
         }
-        if self.device_key.is_none()
-            && let Some(viewer) = &mut self.viewer
-            && !viewer.say(frame(key.clone())).await
-        {
-            self.viewer = None;
+        if !known {
+            self.tell_viewer(key.clone()).await;
+        }
+        if returned {
+            self.returning = None;
+            // For a viewer that was lost meanwhile.
+            *until = Instant::now() + self.remote.limits.away;
+            let _ = self.notes.try_send(Note::Waits(false));
+            let _ = self.notes.try_send(Note::Happened("returned", None));
         }
         self.device_key = Some(key);
         self.on_device = Some(socket.into());
@@ -432,6 +538,7 @@ impl Session {
     async fn joined(&mut self, inbox: &mut mpsc::UnboundedReceiver<Event>) -> Parted {
         self.epoch += 1;
         let epoch = self.epoch;
+        let asker = self.asker();
         let (Some(viewer), Some(device)) = (&mut self.viewer, &mut self.on_device) else {
             return Parted::Lost(Who::Viewer);
         };
@@ -454,29 +561,66 @@ impl Session {
                 tracing::error!(error = %e, "noting that a remote session started failed");
             }
         }
-        let to_device = pass_on(
-            Who::Viewer,
-            &mut viewer.from,
-            &mut device.to,
+        // Of ours, among what is passed on.
+        let (aside, mut asides) = mpsc::unbounded_channel();
+        let (for_device, mut ours) = mpsc::unbounded_channel();
+        let way = Way {
+            from: Who::Viewer,
             epoch,
-            &self.counts.to_device,
-            &self.notes,
-        );
-        let to_viewer = pass_on(
-            Who::Device,
-            &mut device.from,
-            &mut viewer.to,
+            count: &self.counts.to_device,
+            asides: &aside,
+            notes: &self.notes,
+        };
+        let to_device = pass_on(way, &mut viewer.from, &mut device.to, &mut ours);
+        let (for_viewer, mut ours) = mpsc::unbounded_channel();
+        let way = Way {
+            from: Who::Device,
             epoch,
-            &self.counts.to_viewer,
-            &self.notes,
-        );
-        tokio::select! {
-            parted = to_device => parted,
-            parted = to_viewer => parted,
-            event = inbox.recv() => match event {
-                Some(event) => Parted::Event(event),
-                None => Parted::Over("it was given up".to_owned()),
-            },
+            count: &self.counts.to_viewer,
+            asides: &aside,
+            notes: &self.notes,
+        };
+        let to_viewer = pass_on(way, &mut device.from, &mut viewer.to, &mut ours);
+        tokio::pin!(to_device, to_viewer);
+        loop {
+            let aside = tokio::select! {
+                parted = &mut to_device => return parted,
+                parted = &mut to_viewer => return parted,
+                event = inbox.recv() => return match event {
+                    Some(event) => Parted::Event(event),
+                    None => Parted::Over("it was given up".to_owned()),
+                },
+                Some(aside) = asides.recv() => aside,
+            };
+            let reason = match aside {
+                Aside::Restart(safe_mode) => {
+                    let mut asked = self.returning.iter().map(|r| r.asked);
+                    if asked.any(|at| at.elapsed() < ANSWER_LIMIT) {
+                        continue;
+                    }
+                    let events = asker.remote.agents.subscribe();
+                    match asker.order_restart(safe_mode).await {
+                        Ok(restart) => {
+                            self.returning = Some(Returning {
+                                safe_mode,
+                                asked: Instant::now(),
+                                by: None,
+                                events,
+                            });
+                            let _ = for_device.send(frame(restart));
+                            continue;
+                        }
+                        Err(reason) => reason,
+                    }
+                }
+                Aside::Refused(reason) => {
+                    if self.returning.take().is_none() {
+                        continue;
+                    }
+                    reason
+                }
+            };
+            let _ = for_viewer.send(frame(RestartRefused { reason }));
         }
     }
 
@@ -486,9 +630,12 @@ impl Session {
         inbox: &mut mpsc::UnboundedReceiver<Event>,
         until: Instant,
     ) -> Parted {
+        let returning = self.returning.as_mut().filter(|r| r.by.is_some());
         let waiting = match (&self.viewer, &self.on_device) {
+            _ if returning.is_some() => "the device did not return",
             (None, _) if self.viewer_key.is_empty() => "the viewer did not connect",
             (_, None) if self.device_key.is_none() => "the device did not answer",
+            (None, None) => "both sides were gone",
             (Some(_), None) => "the device was gone for 30 seconds",
             _ => "the viewer was gone for 30 seconds",
         };
@@ -526,22 +673,120 @@ impl Session {
                 Some(event) => Parted::Event(event),
                 None => Parted::Over("it was given up".to_owned()),
             },
-            // Losing the other as well does not give the first more time.
-            parted = listen => match parted {
-                Parted::Lost(who) => {
-                    match who {
-                        Who::Viewer => self.viewer = None,
-                        Who::Device => self.on_device = None,
-                    }
-                    self.note_viewer();
-                    match timeout_at(until, inbox.recv()).await {
-                        Ok(Some(event)) => Parted::Event(event),
-                        _ => Parted::Over("both sides were gone".to_owned()),
-                    }
-                }
-                other => other,
-            },
+            parted = listen => parted,
+            () = is_back(returning, &self.remote.agents, self.device) => Parted::Returned,
             () = sleep_until(until) => Parted::Over(waiting.to_owned()),
+        }
+    }
+}
+
+/// Whoever sits at the viewer, asking for a restart.
+struct Asker {
+    remote: Remote,
+    id: RemoteSessionId,
+    device: DeviceId,
+    company: CompanyId,
+    user: UserId,
+    ip: Option<IpAddr>,
+}
+
+impl Asker {
+    /// Whether the user may restart this device now.
+    async fn may_restart(&self) -> Result<bool, db::Error> {
+        let mut conn = self.remote.pool.acquire().await?;
+        let Some((user, access)) = db::users::access(&mut conn, self.user).await? else {
+            return Ok(false);
+        };
+        let actor = Actor {
+            user_id: user.id,
+            role: user.role,
+            access: &access,
+        };
+        let company = Resource::Company(self.company);
+        Ok([Action::RemoteConnect, Action::DeviceRestart]
+            .into_iter()
+            .all(|action| authz::authorize(&actor, action, company).is_ok()))
+    }
+
+    /// The order to restart; why there is none, for people.
+    async fn order_restart(&self, safe_mode: bool) -> Result<Restart, String> {
+        let failed = |e: &dyn std::fmt::Display| {
+            tracing::error!(error = %e, "a device cannot be restarted");
+            "the server failed".to_owned()
+        };
+        if !self.may_restart().await.map_err(|e| failed(&e))? {
+            return Err("you do not have the permission to restart devices".to_owned());
+        }
+        let expires_at = self
+            .remote
+            .agents
+            .until(self.device, AgentKind::Remote, COMMAND_GOOD_FOR)
+            .ok_or("it is offline")?;
+        let id = secret().map_err(|e| failed(&e))?;
+        // As ids are: short, and of letters that a file name may have.
+        let id = signing::sha256(id.as_bytes())[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let order = RestartOrder {
+            id: id.clone(),
+            session_id: self.id.to_string(),
+            safe_mode,
+        }
+        .encode_to_vec();
+        let signature = self.remote.command_keys.sign(&Command {
+            purpose: Purpose::Restart,
+            device_id: &self.device.to_string(),
+            id: &id,
+            expires_at,
+            content: &order,
+        });
+        let detail = json!({ "session": self.id, "safe_mode": safe_mode });
+        let entry = audit(
+            Some(self.user),
+            self.company,
+            self.ip,
+            "remote.restart",
+            self.device,
+            detail,
+        );
+        db::audit::record(&self.remote.pool, &entry)
+            .await
+            .map_err(|e| failed(&e))?;
+        Ok(Restart {
+            expires_at,
+            signature,
+            order,
+        })
+    }
+}
+
+/// Resolves when a device that restarts has its remote agent online again;
+/// never if there is none.
+async fn is_back(returning: Option<&mut Returning>, agents: &Agents, device: DeviceId) {
+    let Some(returning) = returning else {
+        return std::future::pending().await;
+    };
+    loop {
+        match returning.events.recv().await {
+            Ok(e) if e.device_id == device => {
+                if let DeviceChange::Status {
+                    agent: AgentKind::Remote,
+                    online: true,
+                    ..
+                } = e.change
+                {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            // It may have been among what was missed.
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                if agents.is_online(device, AgentKind::Remote) {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => return std::future::pending().await,
         }
     }
 }
@@ -552,6 +797,22 @@ fn said(reason: &str) -> String {
         "disconnected".to_owned()
     } else {
         reason
+    }
+}
+
+/// Whether a message is about a restart, before it is done.
+fn aside(who: Who, message: Option<&Result<Message, axum::Error>>) -> Option<Aside> {
+    let Some(Ok(Message::Binary(frame))) = message else {
+        return None;
+    };
+    match (who, Frame::read(frame.clone())) {
+        (Who::Viewer, Ok(Some(Frame::Relay(relay::Body::RestartWanted(r))))) => {
+            Some(Aside::Restart(r.safe_mode))
+        }
+        (Who::Device, Ok(Some(Frame::Relay(relay::Body::RestartRefused(r))))) => {
+            Some(Aside::Refused(short(&r.reason, 300)))
+        }
+        _ => None,
     }
 }
 
@@ -572,6 +833,9 @@ fn heard(
             let _ = notes.try_send(Note::About(a));
             None
         }
+        Ok(Some(Frame::Relay(relay::Body::Restarting(_)))) if who == Who::Device => {
+            Some(Parted::Restarting)
+        }
         Ok(Some(Frame::Relay(relay::Body::Happened(h)))) => {
             if let Some(what) = named(who, h.what()) {
                 let _ = notes.try_send(Note::Happened(what, h.on));
@@ -587,15 +851,29 @@ fn heard(
     }
 }
 
+/// One direction of a session whose sides are joined.
+struct Way<'a> {
+    from: Who,
+    epoch: u32,
+    count: &'a AtomicU64,
+    asides: &'a mpsc::UnboundedSender<Aside>,
+    notes: &'a mpsc::Sender<Note>,
+}
+
 /// Passes one side's sealed frames on to the other until either is lost.
 async fn pass_on(
-    who: Who,
+    way: Way<'_>,
     from: &mut SplitStream<WebSocket>,
     to: &mut SplitSink<WebSocket, Message>,
-    epoch: u32,
-    count: &AtomicU64,
-    notes: &mpsc::Sender<Note>,
+    ours: &mut mpsc::UnboundedReceiver<Message>,
 ) -> Parted {
+    let Way {
+        from: who,
+        epoch,
+        count,
+        asides,
+        notes,
+    } = way;
     let other = match who {
         Who::Viewer => Who::Device,
         Who::Device => Who::Viewer,
@@ -614,7 +892,9 @@ async fn pass_on(
                         Message::Binary(f)
                     }
                     message => {
-                        if let Some(parted) = heard(who, message, notes) {
+                        if let Some(aside) = aside(who, message.as_ref()) {
+                            let _ = asides.send(aside);
+                        } else if let Some(parted) = heard(who, message, notes) {
                             return parted;
                         }
                         silent = Instant::now() + SILENCE_LIMIT;
@@ -622,6 +902,7 @@ async fn pass_on(
                     }
                 }
             }
+            Some(message) = ours.recv() => message,
             () = sleep_until(ping) => {
                 ping = Instant::now() + HEARTBEAT_EVERY;
                 frame(Ping {})

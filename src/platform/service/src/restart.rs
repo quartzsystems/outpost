@@ -43,10 +43,10 @@ fn failure(program: &str, output: &Output) -> io::Error {
     io::Error::other(format!("{program}: {line}"))
 }
 
-/// Restarts, now, whatever is open.
+/// Restarts in a moment, whatever is open: there is time to say so.
 pub fn restart() -> io::Result<()> {
     // "Other, planned".
-    let output = run("shutdown.exe", &["/r", "/f", "/t", "0", "/d", "p:0:0"])?;
+    let output = run("shutdown.exe", &["/r", "/f", "/t", "3", "/d", "p:0:0"])?;
     if output.status.success() {
         Ok(())
     } else {
