@@ -77,8 +77,10 @@ pub enum Happened {
     #[cfg(windows)]
     Copied(input::clipboard::Copied),
     /// These were picked on this computer, to be sent.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Picked(Vec<PathBuf>),
     /// Into this folder here goes what is received.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Placed(Vec<String>, PathBuf),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),

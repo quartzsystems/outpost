@@ -299,11 +299,21 @@ impl Real {
             .unwrap()
     }
 
-    pub async fn is_waited_for(&self) -> bool {
-        sqlx::query_scalar("select waiting_since is not null from remote_sessions")
-            .fetch_one(&self.bed.app.pool)
-            .await
-            .unwrap()
+    /// Whether the server's record comes to say, soon, that the device is
+    /// waited for, or is not.
+    pub async fn is_waited_for(&self, waited: bool) -> bool {
+        for _ in 0..400 {
+            let is: bool =
+                sqlx::query_scalar("select waiting_since is not null from remote_sessions")
+                    .fetch_one(&self.bed.app.pool)
+                    .await
+                    .unwrap();
+            if is == waited {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
     }
 
     /// Starts a session, for a viewer that connects to `server`.

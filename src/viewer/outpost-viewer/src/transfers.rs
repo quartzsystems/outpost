@@ -115,8 +115,10 @@ pub enum Next {
     PickFiles,
     PickFolder,
     /// Ask for a folder here to put these into.
+    #[cfg_attr(not(windows), allow(dead_code))]
     PickPlace(Vec<String>),
     /// This is on this computer.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Reveal(String),
     /// Files were sent into this folder on the device.
     Remember(String),

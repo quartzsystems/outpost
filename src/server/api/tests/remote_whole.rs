@@ -1446,13 +1446,13 @@ async fn a_device_that_restarts_comes_back_to_the_picture(pool: PgPool) {
     // The viewer may be lost as well meanwhile.
     line.cut();
     hears(&heard, Heard::Restarting, LIMIT).await;
-    assert!(real.is_waited_for().await);
+    assert!(real.is_waited_for(true).await);
     real.comes_up().await;
     hears(&heard, Heard::Stream(1, 320, 180), LIMIT).await;
     pictures.more(1).await;
     // As after any start: only the clipboard is shared.
     assert_eq!(is_on(&real.input, &real.held), [false; 3]);
-    assert!(!real.is_waited_for().await);
+    assert!(real.is_waited_for(false).await);
     let events = real.events().await;
     let restart = events.iter().position(|w| w == "restart_safe_mode");
     let returned = events.iter().position(|w| w == "returned");
@@ -1489,7 +1489,7 @@ async fn a_device_that_does_not_return_ends_the_session(pool: PgPool) {
     assert_eq!(viewer.await.unwrap().ended, why);
     assert!(since.elapsed() > Duration::from_secs(4));
     assert_eq!(real.reason().await, why);
-    assert!(!real.is_waited_for().await);
+    assert!(real.is_waited_for(false).await);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
