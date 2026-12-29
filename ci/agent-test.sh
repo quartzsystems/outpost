@@ -5,8 +5,9 @@
 
 # End-to-end test of the agents on the system this runs on: installs them as
 # real services, compares what they report with what the system says, fills a
-# volume with and without a connection, runs tasks and opens a terminal, updates
-# them, breaks an update and removes them again.
+# volume with and without a connection, runs tasks and opens a terminal, has
+# Windows' updates assessed and its settings changed and put back, updates the
+# agents, breaks an update and removes them again.
 #
 #   sudo ci/agent-test.sh BIN AGENTS AGENTS_NEXT
 #
@@ -668,6 +669,219 @@ tasks() {
   [ "$kb" -lt $((60 * 1024)) ] || fail "it uses 60 MB or more"
 }
 
+# Everything Windows' policy for its updater says, whoever wrote it.
+windows_update() {
+  # shellcheck disable=SC2016
+  powershell.exe -NoProfile -Command '
+    $top = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"
+    foreach ($path in $top, "$top\AU") {
+      $key = Get-Item $path -ErrorAction SilentlyContinue
+      if ($null -eq $key) { "no $path"; continue }
+      "$path"
+      $key.GetValueNames() | Sort-Object | ForEach-Object {
+        "  $_ = $($key.GetValueKind($_)) $($key.GetValue($_))" }
+    }' | tr -d '\r'
+}
+
+# Those Outpost sets, or - where there is none: whether Windows installs nothing
+# by itself, how it does otherwise, whether it leaves people alone, and whether
+# they are kept from its page.
+outposts_settings() {
+  local all name value
+  all="$(windows_update)"
+  for name in NoAutoUpdate AUOptions NoAutoRebootWithLoggedOnUsers SetDisableUXWUAccess; do
+    value="$(sed -n "s/^  $name = DWord //p" <<< "$all")"
+    echo "${value:--}"
+  done | xargs
+}
+
+# Waits until these four are $1.
+taken_over() {
+  local began=$SECONDS now
+  wait_for 60 "/rmm/devices/$id/updates" '.applied and .automation and .settings_problem == "" and .held == []' \
+    "$2: Outpost has taken over"
+  while now="$(outposts_settings)"; [ "$now" != "$1" ]; do
+    [ $((SECONDS - began)) -lt 60 ] || fail "$2: the settings are $now, not $1"
+    sleep 1
+  done
+  echo "ok: $2: the settings are $1"
+}
+
+# Waits until everything is as it was in $before.
+given_back() {
+  local began=$SECONDS now
+  while now="$(windows_update)"; [ "$now" != "$before" ]; do
+    if [ $((SECONDS - began)) -ge 60 ]; then
+      diff <(echo "$before") <(echo "$now") >&2 || true
+      fail "$1: Windows Update's settings are not what they were"
+    fi
+    sleep 1
+  done
+  echo "ok: $1: Windows Update's settings are what they were (after $((SECONDS - began)) s)"
+}
+
+# Changes the update policy, whose settings $1, a jq filter, makes of those
+# that let Outpost do nothing but look. Every span is hours away, so nothing is
+# downloaded, installed or restarted here.
+update_policy() {
+  local body
+  body="$(jq -nc --arg from "$(date -d '+8 hours' +%H:%M)" --arg to "$(date -d '+9 hours' +%H:%M)" '
+    { repeat: { kind: "daily" }, from: $from, to: $to } as $later |
+    { kind: "server_updates", name: "Updates", description: "", updates: ({ format: 1, automation: true,
+      system: { user_can_check: true, auto_update: false, auto_reboot: false },
+      rules: (["security_updates", "critical_updates", "updates", "drivers", "feature_packs",
+        "update_rollups", "tools", "feature_updates"] | map({ classification: ., mode: "assessment_only",
+        schedule: (if . == "feature_updates" then $later else null end) })),
+      download: $later, install: $later,
+      reboot: { schedule: $later, skip_while_signed_in: true } } | '"$1"') }')"
+  if [ -z "${updates_policy:-}" ]; then
+    updates_policy="$(call POST /rmm/policies "$body" | jq -r .id | tr -d '\r')"
+  else
+    call PUT "/rmm/policies/$updates_policy" "$body" > /dev/null
+  fi
+}
+
+# Has the package of the site patch servers by that policy, or with null not.
+patch_servers() {
+  local body
+  body="$(jq -nc --argjson policy "$1" '{ name: "With updates", description: "", endpoint_policy_id: null,
+    desktop_policy_id: null, server_policy_id: $policy }')"
+  if [ -z "${updates_package:-}" ]; then
+    updates_package="$(call POST /rmm/packages "$body" | jq .id | tr -d '\r')"
+  else
+    call PUT "/rmm/packages/$(jq -r . <<< "$updates_package" | tr -d '\r')" "$body" > /dev/null
+  fi
+}
+
+# Outpost's own settings, each in turn, and every way back.
+windows_settings() {
+  local was elsewhere usual="1 - 1 -"
+  jq -e '.device_type == "server"' "$work/facts.json" > /dev/null || fail "this test is for a server"
+  # The runners' images switch it off.
+  powershell.exe -NoProfile -Command 'Set-Service wuauserv -StartupType Manual'
+  update_policy '.automation = false'
+  patch_servers "\"$updates_policy\""
+  use_package "$updates_package"
+  wait_for 60 "/rmm/devices/$id/updates" '.available and .applied and (.automation | not)' \
+    "the device has an update policy that is off"
+
+  for was in nothing others; do
+    say "Windows Update's settings where there were $was"
+    # shellcheck disable=SC2016
+    powershell.exe -NoProfile -Command '
+      $top = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate"
+      Remove-Item -Recurse -Force $top -ErrorAction SilentlyContinue
+      if ("'"$was"'" -eq "others") {
+        New-Item -Force "$top\AU" | Out-Null
+        Set-ItemProperty "$top\AU" NoAutoUpdate 0 -Type DWord
+        Set-ItemProperty "$top\AU" AUOptions 3 -Type DWord
+        Set-ItemProperty "$top\AU" ScheduledInstallDay 5 -Type DWord
+        Set-ItemProperty $top SetDisableUXWUAccess 0 -Type DWord
+        Set-ItemProperty $top TargetGroup "Somebody else" -Type String
+      }
+      exit 0'
+    before="$(windows_update)"
+    echo "$before"
+    update_policy .
+    taken_over "$usual" "as a new policy has it"
+    update_policy '.system = { user_can_check: false, auto_update: true, auto_reboot: false }'
+    taken_over "0 4 1 1" "Windows updates too, but never restarts, and nobody can check"
+    update_policy '.system = { user_can_check: true, auto_update: true, auto_reboot: true }'
+    taken_over "- - - -" "Windows may do all by itself"
+    update_policy '.automation = false'
+    given_back "with automation off"
+    wait_for 15 "/rmm/devices/$id/updates" '(.automation | not) and .restored_at != null' "the server knows since when"
+  done
+
+  say "every way in which an update policy stops applying"
+  update_policy .
+  taken_over "$usual" "with automation on again"
+  patch_servers null
+  given_back "with the package's slot empty"
+  patch_servers "\"$updates_policy\""
+  taken_over "$usual" "with the slot filled"
+  use_package null
+  given_back "with another package for the site"
+  use_package "$updates_package"
+  taken_over "$usual" "with the package again"
+  elsewhere="$(call POST "/companies/$company/sites" '{"name":"Branch","address_1":"2 Main St"}' | jq .id)"
+  call PATCH "/rmm/devices/$id" "{\"site_id\":$elsewhere}" > /dev/null
+  given_back "at another site"
+  call PATCH "/rmm/devices/$id" "{\"site_id\":\"$site\"}" > /dev/null
+  taken_over "$usual" "back at its site"
+}
+
+# How the update $2 of the classification $1 stands on the device, as the jq
+# filter $3 on the list of its statuses wants it.
+stands() {
+  wait_for 60 "/rmm/updates?device_id=$id&classification=$1&limit=200" \
+    "[.items[] | select(.id == \"$2\") | .status] | $3" "$4"
+}
+
+windows_assessment() {
+  local one classification update kb exclusion
+  say "a real assessment"
+  call POST /rmm/patching/jobs "{\"action\":\"assess\",\"device_ids\":[\"$id\"]}" > /dev/null
+  wait_for 1200 "/rmm/devices/$id/updates" '.orders[0].kind == "assess" and .orders[0].finished_at != null' "it is over"
+  wait_for 30 "/rmm/devices/$id/updates" '.assessed_at != null and .assessment_failed_at == null and
+    .orders[0].status == "succeeded" and ([.updates[]] | add) > 0' "it found something"
+  call GET "/rmm/devices/$id/updates" | jq -c '{ assessed_at, restart_pending_since, updates, compliance }'
+  # What Windows itself has to say, from what it found just now.
+  # shellcheck disable=SC2016
+  powershell.exe -NoProfile -Command '
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+    $searcher.Online = $false
+    $searcher.Search("(IsInstalled=0 and IsHidden=0) or IsInstalled=1").Updates |
+      ForEach-Object { "$(-not $_.IsInstalled)|$($_.Title)" }' |
+    tr -d '\r' | sed -E 's/[[:space:]]+/ /g; s/ $//' | LC_ALL=C sort -u > "$work/windows"
+  call GET "/rmm/updates?device_id=$id&limit=200" |
+    jq -r '.items[] | "\(if .installable then "True" else "False" end)|\(.title)"' | tr -d '\r' |
+    LC_ALL=C sort -u > "$work/reported"
+  echo "updates: $(wc -l < "$work/windows") by Windows, $(wc -l < "$work/reported") reported"
+  cat "$work/reported"
+  LC_ALL=C comm -13 "$work/windows" "$work/reported" > "$work/invented"
+  [ -s "$work/reported" ] && [ ! -s "$work/invented" ] || {
+    cat "$work/windows" "$work/invented"
+    fail "Windows knows nothing of some of them"
+  }
+
+  say "each mode, and an exclusion"
+  one="$(call GET "/rmm/updates?device_id=$id&status=not_deployed&limit=200" |
+    jq -c '[.items[] | select(.kb != null)][0] // empty' | tr -d '\r')"
+  if [ -z "$one" ]; then
+    echo "skipped: this machine needs no update"
+    return
+  fi
+  read -r classification update kb <<< "$(jq -r '"\(.classification) \(.id) \(.kb)"' <<< "$one" | tr -d '\r')"
+  echo "with KB$kb, of $classification"
+  update_policy '(.rules[] | select(.classification == "'"$classification"'") | .mode) = "deploy"'
+  stands "$classification" "$update" '. == ["pending"]' "on Deploy it is pending"
+  exclusion="$(call POST /rmm/exclusions "$(jq -nc --arg id "$id" --arg kb "KB$kb" '{ name: "Not this one",
+    note: "", kbs: [$kb], everywhere: false, assignments: [{ kind: "device", id: $id }] }')" | jq .id | tr -d '\r')"
+  stands "$classification" "$update" '. == ["excluded"]' "with an exclusion it is excluded"
+  call POST /rmm/exclusions/delete "{\"ids\":[$exclusion]}" > /dev/null
+  stands "$classification" "$update" '. == ["pending"]' "without the exclusion it is pending again"
+  update_policy '(.rules[] | select(.classification == "'"$classification"'") | .mode) = "do_not_deploy"'
+  stands "$classification" "$update" '. == []' "on Do Not Deploy it is not listed"
+  update_policy .
+  stands "$classification" "$update" '. == ["not_deployed"]' "on Assessment Only it is left to a person"
+}
+
+updates() {
+  if [ "$system" = windows ]; then
+    windows_settings
+    windows_assessment
+    return
+  fi
+  say "patching is not available here"
+  wait_for 30 "/rmm/devices/$id/updates" '.available == false and .automation == false and .assessed_at == null' \
+    "the agent says so"
+  call POST /rmm/patching/jobs "{\"action\":\"assess\",\"device_ids\":[\"$id\"]}" |
+    jq -e '.runs == 0 and .skipped == 1' > /dev/null || fail "it is to assess nevertheless"
+  echo "ok: it is asked for nothing"
+}
+
 # A new token for the site.
 new_token() {
   call POST /rmm/enrollment-tokens \
@@ -763,6 +977,7 @@ main() {
 
   monitoring
   tasks
+  updates
 
   say "a service that is stopped shows as offline"
   service stop remote-agent
@@ -789,7 +1004,19 @@ main() {
     macos) installed=/Library/Outpost/outpost-setup ;;
     windows) installed="/c/Program Files/Outpost/outpost-setup.exe" ;;
   esac
+  if [ "$system" = windows ]; then
+    # Nobody can help the uninstaller.
+    taken_over "1 - 1 -" "since before the agents' updates"
+    service stop agent
+    service stop remote-agent
+    kill "$proxy"
+    wait "$proxy" 2>/dev/null || true
+  fi
   "$installed" uninstall --silent
+  if [ "$system" = windows ]; then
+    given_back "uninstalled without its service and without a connection"
+    start_proxy
+  fi
   expect_nothing_left "after uninstalling"
   wait_for 5 /rmm/devices '.items[0].agents | (.rmm.online or .remote.online) | not' "the device is offline"
 
@@ -806,6 +1033,25 @@ main() {
   fi
   online 5 "$current"
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "the same machine became another device"
+  if [ "$system" = windows ]; then
+    taken_over "1 - 1 -" "with the agents back"
+    # As Installed apps does it.
+    # shellcheck disable=SC2016
+    powershell.exe -NoProfile -Command '
+      $entry = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Outpost"
+      cmd.exe /d /s /c "`"$((Get-ItemProperty $entry).QuietUninstallString)`""
+      exit $LASTEXITCODE'
+    given_back "uninstalled from Installed apps"
+    expect_nothing_left "after uninstalling from Installed apps"
+
+    say "archived"
+    new_token
+    "$setup" install --silent --url "$URL" --token "$token"
+    online 5 "$current"
+    taken_over "1 - 1 -" "with the agents back"
+    call POST "/rmm/devices/$id/archive" > /dev/null
+    given_back "archived"
+  fi
   "$installed" uninstall --silent
   expect_nothing_left "at the end"
 
