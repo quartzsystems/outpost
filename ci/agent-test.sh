@@ -818,6 +818,11 @@ stands() {
     "[.items[] | select(.id == \"$2\") | .status] | $3" "$4"
 }
 
+# Sorted, and with every kind of space, some titles have odd ones, as one.
+titles() {
+  tr -d '\r' | LC_ALL=C sed -E $'s/\xc2\xa0/ /g; s/[[:space:]]+/ /g; s/ $//' | LC_ALL=C sort -u
+}
+
 windows_assessment() {
   local one classification update kb exclusion
   say "a real assessment"
@@ -834,10 +839,10 @@ windows_assessment() {
     $searcher.Online = $false
     $searcher.Search("(IsInstalled=0 and IsHidden=0) or IsInstalled=1").Updates |
       ForEach-Object { "$(-not $_.IsInstalled)|$($_.Title)" }' |
-    tr -d '\r' | sed -E 's/[[:space:]]+/ /g; s/ $//' | LC_ALL=C sort -u > "$work/windows"
+    titles > "$work/windows"
   call GET "/rmm/updates?device_id=$id&limit=200" |
-    jq -r '.items[] | "\(if .installable then "True" else "False" end)|\(.title)"' | tr -d '\r' |
-    LC_ALL=C sort -u > "$work/reported"
+    jq -r '.items[] | "\(if .installable then "True" else "False" end)|\(.title)"' |
+    titles > "$work/reported"
   echo "updates: $(wc -l < "$work/windows") by Windows, $(wc -l < "$work/reported") reported"
   cat "$work/reported"
   LC_ALL=C comm -13 "$work/windows" "$work/reported" > "$work/invented"
@@ -877,8 +882,11 @@ updates() {
   say "patching is not available here"
   wait_for 30 "/rmm/devices/$id/updates" '.available == false and .automation == false and .assessed_at == null' \
     "the agent says so"
-  call POST /rmm/patching/jobs "{\"action\":\"assess\",\"device_ids\":[\"$id\"]}" |
-    jq -e '.runs == 0 and .skipped == 1' > /dev/null || fail "it is to assess nevertheless"
+  local code
+  code="$(curl -sS -o "$work/refused" -w '%{http_code}' -b "$cookie" -H "x-csrf-token: $csrf" \
+    -H "content-type: application/json" --data "{\"action\":\"assess\",\"device_ids\":[\"$id\"]}" \
+    "$API/rmm/patching/jobs")"
+  [ "$code" = 422 ] || fail "it is to assess nevertheless: $code $(cat "$work/refused")"
   echo "ok: it is asked for nothing"
 }
 
