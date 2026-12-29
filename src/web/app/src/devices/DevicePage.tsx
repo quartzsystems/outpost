@@ -35,6 +35,7 @@ import { groupsOfDeviceQueryOptions } from "../groups/queries";
 import { DevicePatching } from "../patching/DevicePatching";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
+import { RemoteSessions } from "../remote/RemoteSessions";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
 import { useCurrentDevice } from "./currentDevice";
 import { DeviceCharts } from "./DeviceCharts";
@@ -44,7 +45,7 @@ import { InventoryTab, SoftwareTab } from "./Inventory";
 import { OsIcon } from "./OsIcon";
 import { useUpdateDevice, type DeviceView } from "./queries";
 import { RemoteMenu } from "./RemoteMenu";
-import { StatusDot } from "./StatusDot";
+import { Connected, StatusDot } from "./StatusDot";
 import { useDeviceEvents } from "./useDeviceEvents";
 import { clockText, dateTime, deviceType, osText, statusText } from "./words";
 
@@ -102,6 +103,7 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
       <Group justify="space-between">
         <Group gap="sm" wrap="nowrap" miw={0}>
           <StatusDot agent={device.agents.rmm} alerts={device.alerts.open} />
+          <Connected user={device.remote_user} />
           <Title order={1} style={{ overflowWrap: "anywhere" }}>
             {device.name}
           </Title>
@@ -140,6 +142,7 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
           </Tabs.Tab>
           <Tabs.Tab value="patching">Patching</Tabs.Tab>
           <Tabs.Tab value="tasks">Tasks</Tabs.Tab>
+          <Tabs.Tab value="remote-sessions">Remote Sessions</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="overview" pt="md">
           <Overview device={device} started={started} canManage={canManage} />
@@ -158,6 +161,9 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
         </Tabs.Panel>
         <Tabs.Panel value="tasks" pt="md">
           <DeviceTasks device={device} />
+        </Tabs.Panel>
+        <Tabs.Panel value="remote-sessions" pt="md">
+          <RemoteSessions device={device} />
         </Tabs.Panel>
       </Tabs>
 

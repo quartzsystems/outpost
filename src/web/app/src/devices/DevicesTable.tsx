@@ -11,7 +11,7 @@ import { FriendlyName } from "./FriendlyName";
 import { OsIcon } from "./OsIcon";
 import type { DeviceView } from "./queries";
 import { RemoteMenu } from "./RemoteMenu";
-import { StatusDot } from "./StatusDot";
+import { Connected, StatusDot } from "./StatusDot";
 import { dateTime, deviceType, osText } from "./words";
 
 function None() {
@@ -138,9 +138,14 @@ export function DevicesTable({
       key: "status",
       header: "Status",
       headerContent: "",
-      width: "2.5rem",
+      width: "3.5rem",
       resizable: false,
-      render: (d) => <StatusDot agent={d.agents.rmm} alerts={d.alerts.open} />,
+      render: (d) => (
+        <Group gap="0.25rem" wrap="nowrap">
+          <StatusDot agent={d.agents.rmm} alerts={d.alerts.open} />
+          <Connected user={d.remote_user} />
+        </Group>
+      ),
     },
     {
       key: "name",

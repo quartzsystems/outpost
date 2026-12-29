@@ -1,0 +1,94 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+import { Alert, Button, Stack, Text } from "@mantine/core";
+import { IconAlertCircle } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
+import { useCan } from "../auth/guards";
+import { DataTable, type Column } from "../components/DataTable";
+import { Pending } from "../components/States";
+import { useNow } from "../components/useNow";
+import type { DeviceView } from "../devices/queries";
+import { dateTime } from "../devices/words";
+import { tookText } from "../jobs/words";
+import { remoteSessionsQueryOptions, useEndRemoteSession, type RemoteSessionView } from "./queries";
+
+/** "The viewer was closed", from the server's own words for it. */
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Who had a remote desktop session with a device. */
+export function RemoteSessions({ device }: { device: DeviceView }) {
+  const mayEnd = useCan("remote.connect");
+  const sessions = useQuery(remoteSessionsQueryOptions(device.id));
+  const end = useEndRemoteSession();
+  const now = useNow(sessions.data?.some((s) => s.ended_at === null) ?? false);
+  const columns: Column<RemoteSessionView>[] = [
+    { key: "who", header: "User", render: (s) => s.user.name },
+    {
+      key: "started",
+      header: "Started",
+      width: "12rem",
+      render: (s) => dateTime(s.started_at ?? s.created_at),
+    },
+    {
+      key: "duration",
+      header: "Duration",
+      width: "8rem",
+      render: (s) => tookText(s.started_at, s.ended_at, now),
+    },
+    {
+      key: "ended",
+      header: "Ended",
+      render: (s) => {
+        if (s.ended_at !== null) return sentence(s.end_reason ?? "it ended");
+        return s.started_at === null ? "Waiting for the viewer" : "Running";
+      },
+    },
+    {
+      key: "end",
+      header: "",
+      width: "9rem",
+      render: (s) =>
+        mayEnd &&
+        s.ended_at === null && (
+          <Button
+            variant="default"
+            size="compact-sm"
+            aria-label={`End the session of ${s.user.name}`}
+            loading={end.isPending && end.variables === s.id}
+            onClick={() => {
+              end.mutate(s.id);
+            }}
+          >
+            End Session
+          </Button>
+        ),
+    },
+  ];
+  if (sessions.data === undefined) return <Pending what="The list" error={sessions.error} />;
+  if (sessions.data.length === 0) {
+    return (
+      <Text size="sm" c="dimmed">
+        Nobody has had a remote desktop session with it yet.
+      </Text>
+    );
+  }
+  return (
+    <Stack gap="md">
+      {end.error !== null && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle aria-hidden />}>
+          {end.error.message}
+        </Alert>
+      )}
+      <DataTable
+        id="remote-sessions"
+        label="Remote Sessions"
+        columns={columns}
+        rows={sessions.data}
+        rowKey={(s) => s.id}
+        minWidth="50rem"
+      />
+    </Stack>
+  );
+}

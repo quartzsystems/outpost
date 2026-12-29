@@ -67,6 +67,8 @@ export const queryKeys = {
   runDetails: ["runs", "detail"],
   /** What runs printed, by run id. */
   runOutput: ["run-output"],
+  /** Remote desktop sessions: the prefix of a device's, by its id, and of single ones. */
+  remoteSessions: ["remote-sessions"],
   scheduledTasks: ["scheduled-tasks"],
   /** Settings' Activity Logs: a page of them by filter, and the kinds of action. */
   activityLog: ["activity-log"],

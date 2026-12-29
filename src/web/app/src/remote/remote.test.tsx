@@ -1,0 +1,241 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ServerPermission } from "../auth/permissions";
+import { resetApi, respond, respondWith, result } from "../test/apiMock";
+import { ACME, OFFICE, device, site, type Device } from "../test/devices";
+import { sendEvent } from "../test/events";
+import { ADA, GRACE, companyPage, renderApp, signIn } from "../test/render";
+import { openViewer } from "./open";
+import type { RemoteSessionView } from "./queries";
+
+// The page's charts and terminal take long to load on a busy machine.
+beforeAll(async () => {
+  await import("../devices/DevicePage");
+}, 60_000);
+
+vi.mock("../api/client", () => import("../test/apiMock"));
+vi.mock("./open", () => ({ openViewer: vi.fn() }));
+
+const LINK = "outpost://session?server=rmm.example.com&ticket=abc";
+const AGENTS = device(1, "").agents;
+const READY = { ...AGENTS, remote: { ...AGENTS.remote, online: true } };
+const FRONT = device(1, "FRONT-DESK", { agents: READY });
+
+function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
+  return {
+    id: "0192f0c4-0000-7000-8000-0000000000e1",
+    device_id: FRONT.id,
+    user: { id: GRACE.id, name: "Grace Hopper" },
+    ip: "203.0.113.9",
+    created_at: "2026-03-04T05:06:00Z",
+    started_at: null,
+    ended_at: null,
+    end_reason: null,
+    bytes_to_viewer: 0,
+    bytes_to_device: 0,
+    path: "relay",
+    encoder: "",
+    capture: "",
+    ...over,
+  };
+}
+
+let shown: Device;
+let latest: RemoteSessionView;
+let started: number;
+
+beforeEach(() => {
+  resetApi();
+  vi.mocked(openViewer).mockClear();
+  signIn(ADA);
+  shown = FRONT;
+  latest = session();
+  started = 0;
+  respondWith("GET", "/api/v1/rmm/devices", () =>
+    result(200, { items: [shown], matching: 1, total: 1 }),
+  );
+  respondWith("GET", "/api/v1/rmm/devices/{id}", () => result(200, shown));
+  respond("GET", "/api/v1/rmm/groups", 200, { items: [] });
+  respond("GET", "/api/v1/rmm/devices/{id}/groups", 200, { items: [] });
+  respond("GET", "/api/v1/companies", 200, companyPage([ACME]));
+  respond("GET", "/api/v1/companies/{id}/sites", 200, [site(OFFICE)]);
+  respondWith("POST", "/api/v1/remote/devices/{id}/sessions", () => {
+    started += 1;
+    return result(201, {
+      id: latest.id,
+      link: LINK,
+      expires_at: "2099-01-01T00:00:00Z",
+    });
+  });
+  respondWith("GET", "/api/v1/remote/sessions/{id}", () => result(200, latest));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function openMenu() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  renderApp("/devices");
+  await user.click(await screen.findByRole("button", { name: "Remote for FRONT-DESK" }));
+  const item = await screen.findByRole<HTMLButtonElement>("menuitem", {
+    name: "Remote Desktop",
+  });
+  return { user, item };
+}
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+describe("Remote Desktop", () => {
+  it("opens the viewer, and says nothing more once it has joined", async () => {
+    const { user, item } = await openMenu();
+    await user.click(item);
+    await waitFor(() => {
+      expect(openViewer).toHaveBeenCalledWith(LINK);
+    });
+    latest = session({ started_at: "2026-03-04T05:06:02Z" });
+    await pass(20_000);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(started).toBe(1);
+  });
+
+  it("offers the viewer when none answers, and tries again", async () => {
+    const { user, item } = await openMenu();
+    await user.click(item);
+    await waitFor(() => {
+      expect(openViewer).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await pass(6000);
+    const dialog = within(await screen.findByRole("dialog", { name: "Remote Desktop" }));
+    expect(dialog.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
+      "/download/viewer/windows",
+    );
+    await user.click(dialog.getByRole("button", { name: "Try Again" }));
+    await waitFor(() => {
+      expect(openViewer).toHaveBeenCalledTimes(2);
+    });
+    expect(started).toBe(2);
+    latest = session({ started_at: "2026-03-04T05:06:30Z" });
+    await pass(20_000);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says why the server starts none", async () => {
+    respond("POST", "/api/v1/remote/devices/{id}/sessions", 409, {
+      code: "in_use",
+      status: 409,
+      title: "Conflict",
+      detail: "Grace Hopper has a session with this device.",
+    });
+    const { user, item } = await openMenu();
+    await user.click(item);
+    const dialog = within(await screen.findByRole("dialog", { name: "Remote Desktop" }));
+    expect(dialog.getByText("Grace Hopper has a session with this device.")).toBeTruthy();
+    expect(dialog.queryByRole("link", { name: "Download" })).toBeNull();
+    expect(openViewer).not.toHaveBeenCalled();
+  });
+
+  const without: ServerPermission[] = ["terminal.connect"];
+  it.each<[string, Partial<Device>, ServerPermission[] | undefined]>([
+    ["Arrives in a later release", { os_family: "macos" }, undefined],
+    ["You do not have the permission to connect", {}, without],
+    [
+      "The policy Default has Remote Access off",
+      { policy: { ...FRONT.policy, remote_access: false } },
+      undefined,
+    ],
+    ["The device's remote agent is offline", { agents: AGENTS }, undefined],
+  ])("is off with the reason: %s", async (why, over, permissions) => {
+    signIn(ADA, permissions);
+    shown = device(1, "FRONT-DESK", { agents: READY, ...over });
+    const { user, item } = await openMenu();
+    expect(item.disabled).toBe(true);
+    await user.hover(item.parentElement as HTMLElement);
+    expect(await screen.findByText(why)).toBeTruthy();
+  });
+
+  it("marks a device somebody is connected to, as it happens", async () => {
+    renderApp("/devices");
+    await screen.findByRole("table", { name: "Devices" });
+    expect(screen.queryByRole("img", { name: "Grace Hopper is connected" })).toBeNull();
+    const remote_user = {
+      session_id: latest.id,
+      user_id: GRACE.id,
+      user_name: "Grace Hopper",
+    };
+    sendEvent({ type: "remote_session", device_id: FRONT.id, remote_user });
+    expect(await screen.findByRole("img", { name: "Grace Hopper is connected" })).toBeTruthy();
+    sendEvent({
+      type: "remote_session",
+      device_id: FRONT.id,
+      remote_user: null,
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("img", { name: "Grace Hopper is connected" })).toBeNull();
+    });
+  });
+});
+
+describe("Remote Sessions", () => {
+  const OVER = session({
+    id: "0192f0c4-0000-7000-8000-0000000000e2",
+    user: { id: ADA.id, name: "Ada Lovelace" },
+    started_at: "2026-03-03T05:06:00Z",
+    ended_at: "2026-03-03T05:08:05Z",
+    end_reason: "the viewer was closed",
+  });
+  let all: RemoteSessionView[];
+
+  beforeEach(() => {
+    all = [session({ started_at: "2026-03-04T05:06:00Z" }), OVER];
+    respondWith("GET", "/api/v1/remote/devices/{id}/sessions", () => result(200, { items: all }));
+  });
+
+  async function openTab() {
+    const user = userEvent.setup();
+    renderApp(`/devices/${String(FRONT.short_id)}`);
+    await user.click(await screen.findByRole("tab", { name: "Remote Sessions" }));
+    const table = within(await screen.findByRole("table", { name: "Remote Sessions" }));
+    return { user, table };
+  }
+
+  it("lists who, how long and how it ended, and ends one that runs", async () => {
+    const ended: unknown[] = [];
+    respondWith("DELETE", "/api/v1/remote/sessions/{id}", (_body, request) => {
+      ended.push(request.params?.path?.id);
+      all = [
+        session({
+          started_at: "2026-03-04T05:06:00Z",
+          ended_at: "2026-03-04T05:07:00Z",
+          end_reason: "Ada Lovelace ended it",
+        }),
+        OVER,
+      ];
+      return result(204);
+    });
+    const { user, table } = await openTab();
+    const past = within(table.getByText("Ada Lovelace").closest("tr") as HTMLElement);
+    expect(past.getByText("2 min 5 s")).toBeTruthy();
+    expect(past.getByText("The viewer was closed")).toBeTruthy();
+    expect(past.queryByRole("button")).toBeNull();
+    expect(table.getByText("Running")).toBeTruthy();
+    await user.click(table.getByRole("button", { name: "End the session of Grace Hopper" }));
+    expect(await table.findByText("Ada Lovelace ended it")).toBeTruthy();
+    expect(ended).toEqual([latest.id]);
+    expect(table.queryByRole("button", { name: /^End the session/ })).toBeNull();
+  });
+
+  it("offers no End Session to who may not connect", async () => {
+    signIn(GRACE);
+    const { table } = await openTab();
+    expect(table.getByText("Running")).toBeTruthy();
+    expect(table.queryByRole("button", { name: /^End the session/ })).toBeNull();
+  });
+});

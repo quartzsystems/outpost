@@ -125,6 +125,7 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.remoteSessions });
         onStart();
         break;
       case "alert":
@@ -154,6 +155,13 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
           patchDevice(queryClient, device_id, (d) => ({ ...d, patching }));
         }
         reloadUpdatesSoon();
+        break;
+      case "remote_session":
+        patchDevice(queryClient, event.device_id, (d) => ({
+          ...d,
+          remote_user: event.remote_user,
+        }));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.remoteSessions });
         break;
       case "removed":
         reloadSoon();

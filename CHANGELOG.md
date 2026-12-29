@@ -53,7 +53,8 @@ All notable changes to Outpost are recorded here. Add entries under
 - Remote desktop (first version): see and use the screen of a Windows device in Outpost
   Viewer, a program for Windows that needs no installer and updates itself. It shows the
   sign-in screen and elevation prompts, sends Ctrl+Alt+Del, comes back after a lost
-  connection and is encrypted between viewer and device. Every session is on record.
+  connection and is encrypted between viewer and device. Every session is on record, on the
+  device's Remote Sessions tab.
 - The server may hold up to 65,536 open files, for the agents' connections.
 - A server short of memory no longer calls a right password wrong when signing in; it
   answers with an error.

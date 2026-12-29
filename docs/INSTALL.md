@@ -296,8 +296,10 @@ cannot send pictures. Add it once, with administrator rights, and restart if it 
 Install-WindowsFeature Server-Media-Foundation
 ```
 
-The first time on your own computer, download **Outpost Viewer** from
-`https://your-outpost/download/viewer/windows` and open it. It stores itself for your user,
+Start a session with **Remote > Remote Desktop**, on the Devices page or the device's own.
+The first time on your own computer there is no **Outpost Viewer** yet to answer: after a few
+seconds the page offers it for download, also at
+`https://your-outpost/download/viewer/windows`. Open it once and try again. It stores itself for your user,
 needs no administrator, and from then on opens by itself when you start a session. It
 updates itself with the server. It is **not yet signed** by Microsoft, so Windows
 SmartScreen warns about the download (More info, Run anyway).
@@ -305,7 +307,9 @@ SmartScreen warns about the download (More info, Run anyway).
 - A session shows the device's primary screen as somebody sitting there sees it, also the
   sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
   somebody is connected, for now.
-- One person at a time can be connected to a device. A session whose connection is lost
+- One person at a time can be connected to a device. The Devices page marks a device that
+  somebody is connected to, and its **Remote Sessions** tab says who was, when and how it
+  ended, and can end one that runs. A session whose connection is lost
   goes on if it is back within 30 seconds.
 - Keys such as Alt+Tab and the Windows key go to the device while its window is in front.
   Ctrl+Alt+Shift+Q gives them back to your computer; clicking the picture passes them on
