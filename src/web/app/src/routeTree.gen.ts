@@ -25,14 +25,16 @@ import { Route as AppClientsRouteImport } from './routes/_app/clients'
 import { Route as AppCompaniesRouteRouteImport } from './routes/_app/companies/route'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDevicesRouteRouteImport } from './routes/_app/devices/route'
+import { Route as AppExclusionsRouteImport } from './routes/_app/exclusions'
 import { Route as AppGroupsRouteRouteImport } from './routes/_app/groups/route'
 import { Route as AppPackagesRouteRouteImport } from './routes/_app/packages/route'
-import { Route as AppPatchingRouteImport } from './routes/_app/patching'
 import { Route as AppPoliciesRouteRouteImport } from './routes/_app/policies/route'
 import { Route as AppScheduledTasksRouteRouteImport } from './routes/_app/scheduled-tasks/route'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTaskHistoryRouteRouteImport } from './routes/_app/task-history/route'
 import { Route as AppTasksRouteRouteImport } from './routes/_app/tasks/route'
+import { Route as AppUpdateHistoryRouteImport } from './routes/_app/update-history'
+import { Route as AppUpdatesRouteImport } from './routes/_app/updates'
 import { Route as AppCompaniesIndexRouteImport } from './routes/_app/companies/index'
 import { Route as AppCompaniesShortIdRouteRouteImport } from './routes/_app/companies/$shortId/route'
 import { Route as AppCompaniesNewRouteImport } from './routes/_app/companies/new'
@@ -144,6 +146,11 @@ const AppDevicesRouteRoute = AppDevicesRouteRouteImport.update({
   path: '/devices',
   getParentRoute: () => AppRoute,
 } as any)
+const AppExclusionsRoute = AppExclusionsRouteImport.update({
+  id: '/exclusions',
+  path: '/exclusions',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppGroupsRouteRoute = AppGroupsRouteRouteImport.update({
   id: '/groups',
   path: '/groups',
@@ -152,11 +159,6 @@ const AppGroupsRouteRoute = AppGroupsRouteRouteImport.update({
 const AppPackagesRouteRoute = AppPackagesRouteRouteImport.update({
   id: '/packages',
   path: '/packages',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPatchingRoute = AppPatchingRouteImport.update({
-  id: '/patching',
-  path: '/patching',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPoliciesRouteRoute = AppPoliciesRouteRouteImport.update({
@@ -182,6 +184,16 @@ const AppTaskHistoryRouteRoute = AppTaskHistoryRouteRouteImport.update({
 const AppTasksRouteRoute = AppTasksRouteRouteImport.update({
   id: '/tasks',
   path: '/tasks',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppUpdateHistoryRoute = AppUpdateHistoryRouteImport.update({
+  id: '/update-history',
+  path: '/update-history',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppUpdatesRoute = AppUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCompaniesIndexRoute = AppCompaniesIndexRouteImport.update({
@@ -475,8 +487,10 @@ export interface FileRoutesByFullPath {
   '/alerts': typeof AppAlertsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/patching': typeof AppPatchingRoute
+  '/exclusions': typeof AppExclusionsRoute
   '/settings': typeof AppSettingsRouteWithChildren
+  '/update-history': typeof AppUpdateHistoryRoute
+  '/updates': typeof AppUpdatesRoute
   '/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
   '/settings/groups': typeof AppSettingsGroupsRouteRouteWithChildren
   '/settings/roles': typeof AppSettingsRolesRouteRouteWithChildren
@@ -539,7 +553,9 @@ export interface FileRoutesByTo {
   '/alerts': typeof AppAlertsRoute
   '/clients': typeof AppClientsRoute
   '/dashboard': typeof AppDashboardRoute
-  '/patching': typeof AppPatchingRoute
+  '/exclusions': typeof AppExclusionsRoute
+  '/update-history': typeof AppUpdateHistoryRoute
+  '/updates': typeof AppUpdatesRoute
   '/companies/new': typeof AppCompaniesNewRoute
   '/devices/$shortId': typeof AppDevicesShortIdRoute
   '/groups/$shortId': typeof AppGroupsShortIdRoute
@@ -607,8 +623,10 @@ export interface FileRoutesById {
   '/_app/alerts': typeof AppAlertsRoute
   '/_app/clients': typeof AppClientsRoute
   '/_app/dashboard': typeof AppDashboardRoute
-  '/_app/patching': typeof AppPatchingRoute
+  '/_app/exclusions': typeof AppExclusionsRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
+  '/_app/update-history': typeof AppUpdateHistoryRoute
+  '/_app/updates': typeof AppUpdatesRoute
   '/_app/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
   '/_app/settings/groups': typeof AppSettingsGroupsRouteRouteWithChildren
   '/_app/settings/roles': typeof AppSettingsRolesRouteRouteWithChildren
@@ -681,8 +699,10 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/clients'
     | '/dashboard'
-    | '/patching'
+    | '/exclusions'
     | '/settings'
+    | '/update-history'
+    | '/updates'
     | '/companies/$shortId'
     | '/settings/groups'
     | '/settings/roles'
@@ -745,7 +765,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/clients'
     | '/dashboard'
-    | '/patching'
+    | '/exclusions'
+    | '/update-history'
+    | '/updates'
     | '/companies/new'
     | '/devices/$shortId'
     | '/groups/$shortId'
@@ -812,8 +834,10 @@ export interface FileRouteTypes {
     | '/_app/alerts'
     | '/_app/clients'
     | '/_app/dashboard'
-    | '/_app/patching'
+    | '/_app/exclusions'
     | '/_app/settings'
+    | '/_app/update-history'
+    | '/_app/updates'
     | '/_app/companies/$shortId'
     | '/_app/settings/groups'
     | '/_app/settings/roles'
@@ -962,6 +986,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDevicesRouteRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/exclusions': {
+      id: '/_app/exclusions'
+      path: '/exclusions'
+      fullPath: '/exclusions'
+      preLoaderRoute: typeof AppExclusionsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/groups': {
       id: '/_app/groups'
       path: '/groups'
@@ -974,13 +1005,6 @@ declare module '@tanstack/react-router' {
       path: '/packages'
       fullPath: '/packages'
       preLoaderRoute: typeof AppPackagesRouteRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/patching': {
-      id: '/_app/patching'
-      path: '/patching'
-      fullPath: '/patching'
-      preLoaderRoute: typeof AppPatchingRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/policies': {
@@ -1016,6 +1040,20 @@ declare module '@tanstack/react-router' {
       path: '/tasks'
       fullPath: '/tasks'
       preLoaderRoute: typeof AppTasksRouteRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/update-history': {
+      id: '/_app/update-history'
+      path: '/update-history'
+      fullPath: '/update-history'
+      preLoaderRoute: typeof AppUpdateHistoryRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/updates': {
+      id: '/_app/updates'
+      path: '/updates'
+      fullPath: '/updates'
+      preLoaderRoute: typeof AppUpdatesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/companies/': {
@@ -1638,8 +1676,10 @@ interface AppRouteChildren {
   AppAlertsRoute: typeof AppAlertsRoute
   AppClientsRoute: typeof AppClientsRoute
   AppDashboardRoute: typeof AppDashboardRoute
-  AppPatchingRoute: typeof AppPatchingRoute
+  AppExclusionsRoute: typeof AppExclusionsRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
+  AppUpdateHistoryRoute: typeof AppUpdateHistoryRoute
+  AppUpdatesRoute: typeof AppUpdatesRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1656,8 +1696,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppAlertsRoute: AppAlertsRoute,
   AppClientsRoute: AppClientsRoute,
   AppDashboardRoute: AppDashboardRoute,
-  AppPatchingRoute: AppPatchingRoute,
+  AppExclusionsRoute: AppExclusionsRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
+  AppUpdateHistoryRoute: AppUpdateHistoryRoute,
+  AppUpdatesRoute: AppUpdatesRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

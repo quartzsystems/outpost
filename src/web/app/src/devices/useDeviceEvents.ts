@@ -92,6 +92,10 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
     }
     if (event.type === "runs") {
       if (patchRuns(queryClient, event.runs)) reloadJobsSoon();
+      // One may be what a person asked of a device whose updates are shown.
+      const shown = (id: string) =>
+        queryClient.getQueryData([...queryKeys.deviceUpdates, id]) !== undefined;
+      if (event.runs.some((r) => shown(r.device_id))) reloadUpdatesSoon();
       return;
     }
     if (event.type === "job_counts") {

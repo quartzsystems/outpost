@@ -53,6 +53,11 @@ const WHOLE: Record<string, ActionWords> = {
   "data.import": { verb: "imported data" },
   "job.create": { verb: "ran", noun: "the task" },
   "job.cancel": { verb: "stopped", noun: "the task" },
+  "patching.assess": { verb: "ran an assessment, on", noun: "devices" },
+  "patching.install_all": { verb: "had updates installed at once, on", noun: "devices" },
+  "patching.install": { verb: "had chosen updates installed, on", noun: "devices" },
+  "patching.cancel": { verb: "called off a patching job, on", noun: "the device" },
+  "device.restart": { verb: "restarted", noun: "devices" },
   "scheduled_task.pause": { verb: "paused", noun: "the scheduled task" },
   "scheduled_task.resume": { verb: "resumed", noun: "the scheduled task" },
   "terminal.open": { verb: "opened a terminal on", noun: "the device" },
@@ -80,6 +85,7 @@ const NOUNS: Record<string, string> = {
   task: "the task",
   scheduled_task: "the scheduled task",
   enrollment_token: "an enrollment token",
+  update_exclusion: "the exclusion",
 };
 
 /** The words for an audit action, or the action itself for one not known here. */
@@ -106,6 +112,8 @@ export function categoryLabel(category: string): string {
     device: "Devices",
     enrollment_token: "Enrollment tokens",
     task: "Tasks",
+    patching: "Patching",
+    update_exclusion: "Exclusions",
     job: "Task runs",
     scheduled_task: "Scheduled tasks",
     terminal: "Terminals",

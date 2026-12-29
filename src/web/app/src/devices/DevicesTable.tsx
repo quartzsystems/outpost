@@ -2,10 +2,11 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Anchor, Checkbox, Group, Text } from "@mantine/core";
+import { Anchor, Badge, Checkbox, Group, Text } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { AlertCount } from "../alerts/Severity";
 import { DataTable, type Column, type SortState } from "../components/DataTable";
+import { PolicyLink } from "../policies/PolicyLink";
 import { FriendlyName } from "./FriendlyName";
 import { OsIcon } from "./OsIcon";
 import type { DeviceView } from "./queries";
@@ -21,7 +22,22 @@ function None() {
   );
 }
 
+/** Which columns are shown. */
+export type DeviceColumns = "general" | "patching";
+
+/** As the worst of the updates that count. */
+function Compliance({ device: { patching: p } }: { device: DeviceView }) {
+  if (p.compliance === null) return <None />;
+  const color = p.missing > 0 ? "red" : p.pending > 0 ? "yellow" : "green";
+  return (
+    <Badge variant="light" color={color}>
+      {p.compliance}%
+    </Badge>
+  );
+}
+
 interface Props {
+  show?: DeviceColumns;
   devices: readonly DeviceView[];
   /** Whether to name each device's company. */
   showCompany: boolean;
@@ -33,6 +49,7 @@ interface Props {
 
 /** A page of devices. */
 export function DevicesTable({
+  show = "general",
   devices,
   showCompany,
   sort,
@@ -71,7 +88,27 @@ export function DevicesTable({
     ),
   };
 
-  const columns: Column<DeviceView>[] = [
+  const os: Column<DeviceView> = {
+    key: "os",
+    header: "OS",
+    sortable: true,
+    render: (d) => (
+      <Group gap="xs" wrap="nowrap">
+        <OsIcon family={d.os_family} />
+        <Text size="sm" truncate>
+          {osText(d)}
+        </Text>
+      </Group>
+    ),
+  };
+  const site: Column<DeviceView> = {
+    key: "site",
+    header: "Site",
+    sortable: true,
+    render: (d) => d.site.name,
+  };
+
+  const first: Column<DeviceView>[] = [
     {
       key: "select",
       header: "Select",
@@ -130,10 +167,12 @@ export function DevicesTable({
       sortable: true,
       render: (d) => <FriendlyName device={d} />,
     },
+  ];
+  const general: Column<DeviceView>[] = [
     { key: "remote", header: "Remote", render: (d) => <RemoteMenu device={d} /> },
     { key: "device_type", header: "Device Type", sortable: true, render: deviceType },
     ...(showCompany ? [company] : []),
-    { key: "site", header: "Site", sortable: true, render: (d) => d.site.name },
+    site,
     {
       key: "last_user",
       header: "Last User",
@@ -146,19 +185,7 @@ export function DevicesTable({
       sortable: true,
       render: (d) => dateTime(d.last_restart) ?? <None />,
     },
-    {
-      key: "os",
-      header: "OS",
-      sortable: true,
-      render: (d) => (
-        <Group gap="xs" wrap="nowrap">
-          <OsIcon family={d.os_family} />
-          <Text size="sm" truncate>
-            {osText(d)}
-          </Text>
-        </Group>
-      ),
-    },
+    os,
     {
       key: "alerts",
       header: "Alerts",
@@ -166,18 +193,70 @@ export function DevicesTable({
       render: (d) => <AlertCount alerts={d.alerts} />,
     },
   ];
+  // Zeros of a device whose updates nobody looks after say nothing.
+  const counted = (d: DeviceView, n: number) => (d.patching.assessed_at === null ? <None /> : n);
+  const patching: Column<DeviceView>[] = [
+    ...(showCompany ? [company] : []),
+    site,
+    os,
+    {
+      key: "compliance",
+      header: "Compliance",
+      width: "8rem",
+      sortable: true,
+      render: (d) => <Compliance device={d} />,
+    },
+    {
+      key: "pending",
+      header: "Pending",
+      width: "7rem",
+      sortable: true,
+      render: (d) => counted(d, d.patching.pending),
+    },
+    {
+      key: "missing",
+      header: "Missing",
+      width: "7rem",
+      sortable: true,
+      render: (d) => counted(d, d.patching.missing),
+    },
+    {
+      key: "restart_pending",
+      header: "Restart Pending",
+      sortable: true,
+      render: (d) =>
+        d.patching.restart_pending_since === null ? (
+          <None />
+        ) : (
+          `Since ${dateTime(d.patching.restart_pending_since) ?? ""}`
+        ),
+    },
+    {
+      key: "last_assessed",
+      header: "Last Assessed",
+      sortable: true,
+      render: (d) => dateTime(d.patching.assessed_at) ?? <None />,
+    },
+    {
+      key: "update_policy",
+      header: "Update Policy",
+      sortable: true,
+      render: (d) =>
+        d.policy.updates === null ? <None /> : <PolicyLink policy={d.policy.updates} />,
+    },
+  ];
 
   return (
     <DataTable
-      // The two tables have different columns, so widths of their own.
-      id={showCompany ? "devices" : "company-devices"}
+      // These tables have different columns, so widths of their own.
+      id={`${showCompany ? "devices" : "company-devices"}${show === "patching" ? "-patching" : ""}`}
       label="Devices"
-      columns={columns}
+      columns={[...first, ...(show === "patching" ? patching : general)]}
       rows={devices}
       rowKey={(d) => d.id}
       sort={sort}
       onSortChange={onSortChange}
-      minWidth="90rem"
+      minWidth={show === "patching" ? "100rem" : "90rem"}
     />
   );
 }

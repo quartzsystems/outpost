@@ -32,6 +32,7 @@ import { usePageTitle } from "../components/usePageTitle";
 import { DeviceTasks } from "../jobs/DeviceTasks";
 import { GroupLink } from "../groups/GroupLink";
 import { groupsOfDeviceQueryOptions } from "../groups/queries";
+import { DevicePatching } from "../patching/DevicePatching";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
@@ -137,6 +138,7 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
           >
             Alerts
           </Tabs.Tab>
+          <Tabs.Tab value="patching">Patching</Tabs.Tab>
           <Tabs.Tab value="tasks">Tasks</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="overview" pt="md">
@@ -150,6 +152,9 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
         </Tabs.Panel>
         <Tabs.Panel value="alerts" pt="md">
           <AlertList deviceId={device.id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="patching" pt="md">
+          <DevicePatching device={device} started={started} />
         </Tabs.Panel>
         <Tabs.Panel value="tasks" pt="md">
           <DeviceTasks device={device} />

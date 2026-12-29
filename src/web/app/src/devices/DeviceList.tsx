@@ -25,6 +25,9 @@ import {
   IconFolderPlus,
   IconListCheck,
   IconPlus,
+  IconRefresh,
+  IconRefreshDot,
+  IconRotateClockwise,
   IconSearch,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -36,7 +39,10 @@ import { AddDevices, MembersModal } from "../groups/MembersModal";
 import { useCanManageGroups, useChangeMembers, type DeviceGroup } from "../groups/queries";
 import { GroupFilter } from "./GroupFilter";
 import { RunModal } from "../jobs/RunModal";
-import { DevicesTable } from "./DevicesTable";
+import { PatchJobModal } from "../patching/PatchJobModal";
+import type { PatchAction } from "../patching/queries";
+import { ACTION } from "../patching/words";
+import { DevicesTable, type DeviceColumns } from "./DevicesTable";
 import { DownloadAgentModal } from "./DownloadAgentModal";
 import { devicePageQueryOptions, type DeviceSort } from "./queries";
 import { useDeviceEvents } from "./useDeviceEvents";
@@ -63,6 +69,7 @@ export function DeviceList({
   useDeviceEvents();
   const canManage = useCan("devices.manage");
   const canRun = useCan("scripts.run");
+  const canPatch = useCan("patching.manage");
   const canGroup = useCanManageGroups();
   const canChange = useCanManageGroups(of?.scope) && of?.kind === "static";
   const leave = useChangeMembers();
@@ -73,6 +80,8 @@ export function DeviceList({
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
+  const [show, setShow] = useState<DeviceColumns>("general");
+  const [patching, setPatching] = useState<PatchAction | null>(null);
   const [running, setRunning] = useState(false);
   const [grouping, setGrouping] = useState<"add" | "remove" | null>(null);
   const [adding, setAdding] = useState(false);
@@ -97,6 +106,18 @@ export function DeviceList({
   const reset = () => {
     setSelected(new Set());
   };
+
+  const patch = (action: PatchAction, Icon: typeof IconRefresh) => (
+    <Menu.Item
+      leftSection={<Icon aria-hidden size="1rem" stroke={1.75} />}
+      disabled={chosen.length === 0}
+      onClick={() => {
+        setPatching(action);
+      }}
+    >
+      {ACTION[action]}
+    </Menu.Item>
+  );
 
   return (
     <Stack gap="md">
@@ -162,7 +183,7 @@ export function DeviceList({
             </Button>
           </>
         )}
-        {of === undefined && (canManage || canGroup) && (
+        {((of === undefined && canGroup) || canManage || canPatch) && (
           <Menu position="bottom-start">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
@@ -170,7 +191,14 @@ export function DeviceList({
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              {canManage && (
+              {canPatch && (
+                <>
+                  {patch("assess", IconRefresh)}
+                  {patch("install_all", IconRefreshDot)}
+                </>
+              )}
+              {canManage && patch("restart", IconRotateClockwise)}
+              {of === undefined && canManage && (
                 <Menu.Item
                   leftSection={<IconDownload aria-hidden size="1rem" stroke={1.75} />}
                   onClick={() => {
@@ -180,7 +208,7 @@ export function DeviceList({
                   Download Agent
                 </Menu.Item>
               )}
-              {canGroup && (
+              {of === undefined && canGroup && (
                 <>
                   <Menu.Item
                     leftSection={<IconFolderPlus aria-hidden size="1rem" stroke={1.75} />}
@@ -232,9 +260,21 @@ export function DeviceList({
             }}
           />
         )}
-        <Tabs value="general" ml="auto">
+        <Tabs
+          value={show}
+          ml="auto"
+          onChange={(next) => {
+            if (next !== "general" && next !== "patching") return;
+            setShow(next);
+            // The order may be by a column that is no longer there.
+            setSort({ key: "name", direction: "asc" });
+            setPage(1);
+            reset();
+          }}
+        >
           <Tabs.List aria-label="Columns">
             <Tabs.Tab value="general">General</Tabs.Tab>
+            <Tabs.Tab value="patching">Patching</Tabs.Tab>
           </Tabs.List>
         </Tabs>
       </Group>
@@ -264,6 +304,7 @@ export function DeviceList({
       )}
       {items.length > 0 && (
         <DevicesTable
+          show={show}
           devices={items}
           showCompany={companyId === undefined}
           sort={sort}
@@ -305,6 +346,13 @@ export function DeviceList({
         to={adding && of !== undefined ? of : null}
         onClose={() => {
           setAdding(false);
+        }}
+      />
+      <PatchJobModal
+        action={patching}
+        devices={chosen}
+        onClose={() => {
+          setPatching(null);
         }}
       />
       <RunModal

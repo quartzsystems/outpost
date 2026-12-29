@@ -186,6 +186,12 @@ function Rules({
   );
 }
 
+const USER_KIND = {
+  group: "Rule of a group",
+  exclusion: "Exclusion",
+  scheduled_task: "Scheduled task",
+} as const;
+
 function UsedBy({ id }: { id: string }) {
   const users = useQuery(groupUsersQueryOptions(id));
   if (users.data === undefined) return <Pending what="What uses the group" error={users.error} />;
@@ -210,6 +216,10 @@ function UsedBy({ id }: { id: string }) {
           render: (u) =>
             u.kind === "group" ? (
               <GroupLink of={u} />
+            ) : u.kind === "exclusion" ? (
+              <Anchor size="sm" renderRoot={(props) => <Link to="/exclusions" {...props} />}>
+                {u.name}
+              </Anchor>
             ) : (
               <Anchor
                 size="sm"
@@ -229,7 +239,7 @@ function UsedBy({ id }: { id: string }) {
           key: "kind",
           header: "Type",
           sortValue: (u) => u.kind,
-          render: (u) => (u.kind === "group" ? "Rule of a group" : "Scheduled task"),
+          render: (u) => USER_KIND[u.kind],
         },
       ]}
     />

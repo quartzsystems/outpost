@@ -3,9 +3,28 @@
 // root directory of this project.
 
 import { createFileRoute } from "@tanstack/react-router";
-import { CompanyPlaceholder } from "../../../../companies/CompanyPage";
+import { useCompanyPageTitle, useCurrentCompany } from "../../../../companies/CompanyPage";
+import { updateSearch } from "../../../../patching/search";
+import { UpdateList } from "../../../../patching/UpdateList";
 
 export const Route = createFileRoute("/_app/companies/$shortId/patching")({
   staticData: { crumb: "Patching" },
-  component: () => <CompanyPlaceholder title="Patching" />,
+  validateSearch: updateSearch,
+  component: CompanyPatchingPage,
 });
+
+function CompanyPatchingPage() {
+  useCompanyPageTitle("Patching");
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const company = useCurrentCompany().data;
+  return company === undefined ? null : (
+    <UpdateList
+      companyId={company.id}
+      search={search}
+      onSearch={(change) => {
+        void navigate({ search: (prev) => ({ ...prev, ...change }), replace: true });
+      }}
+    />
+  );
+}

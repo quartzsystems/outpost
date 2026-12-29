@@ -28,7 +28,13 @@ export type DeviceSort =
   | "site"
   | "last_user"
   | "last_restart"
-  | "os";
+  | "os"
+  | "compliance"
+  | "pending"
+  | "missing"
+  | "restart_pending"
+  | "last_assessed"
+  | "update_policy";
 
 export interface DeviceListParams {
   /** Only this company's devices. */

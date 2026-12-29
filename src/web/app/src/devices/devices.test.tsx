@@ -121,7 +121,7 @@ describe("Devices", () => {
   it("offers Run, Manage and the filters, and says why there is no terminal", async () => {
     const { user, table } = await openDevices();
     expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["General"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["General", "Patching"]);
     await user.click(screen.getByRole("button", { name: "Run" }));
     // For the selected devices, of which there are none.
     const task = await screen.findByRole<HTMLButtonElement>("menuitem", { name: "Task" });

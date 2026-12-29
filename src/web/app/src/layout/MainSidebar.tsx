@@ -3,12 +3,14 @@
 // root directory of this project.
 
 import {
+  IconBan,
   IconBell,
   IconBuilding,
   IconBuildingCommunity,
   IconCalendarTime,
   IconDeviceDesktop,
   IconDevices,
+  IconDownload,
   IconHistory,
   IconLayoutDashboard,
   IconListCheck,
@@ -29,7 +31,7 @@ import { SidebarLink } from "./SidebarLink";
 
 /**
  * The navigation outside a company: seven items, of which Clients, Endpoints,
- * Automations and Settings hold pages. Settings is there for users who may open any of it.
+ * Automations, Patching and Settings hold pages. Settings is there for users who may open any of it.
  */
 export function MainSidebar() {
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -60,7 +62,11 @@ export function MainSidebar() {
         {page("Scheduled Tasks", "/scheduled-tasks", IconCalendarTime)}
         {page("Task History", "/task-history", IconHistory)}
       </SidebarDropdown>
-      {page("Patching", "/patching", IconRefresh)}
+      <SidebarDropdown id="main.patching" label="Patching" icon={IconRefresh}>
+        {page("Updates", "/updates", IconDownload)}
+        {page("Update History", "/update-history", IconHistory)}
+        {page("Exclusions", "/exclusions", IconBan)}
+      </SidebarDropdown>
       {hasSettings && (
         <SidebarDropdown id="main.settings" label="Settings" icon={IconSettings}>
           {page("Settings", "/settings", IconTool)}

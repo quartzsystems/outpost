@@ -71,6 +71,7 @@ export const queryKeys = {
   /** Updates on devices: the prefix of the pages, and of how one device stands, by its id. */
   updates: ["updates"],
   deviceUpdates: ["updates", "device"],
+  exclusions: ["exclusions"],
   /** Runs: the prefix of a job's, a device's and single ones. */
   runs: ["runs"],
   runDetails: ["runs", "detail"],

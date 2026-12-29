@@ -67,7 +67,7 @@ describe("header", () => {
         .getAllByRole("button", { expanded: true })
         .map((b) => b.textContent)
         .filter((name) => name !== ""),
-    ).toEqual(["Clients", "Endpoints", "Automations", "Settings"]);
+    ).toEqual(["Clients", "Endpoints", "Automations", "Patching", "Settings"]);
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Dashboard", "/dashboard"],
       ["Clients", "/clients"],
@@ -79,7 +79,9 @@ describe("header", () => {
       ["Tasks", "/tasks"],
       ["Scheduled Tasks", "/scheduled-tasks"],
       ["Task History", "/task-history"],
-      ["Patching", "/patching"],
+      ["Updates", "/updates"],
+      ["Update History", "/update-history"],
+      ["Exclusions", "/exclusions"],
       ["Settings", "/settings"],
     ]);
   });
@@ -112,7 +114,9 @@ describe("header", () => {
       "Tasks",
       "Scheduled Tasks",
       "Task History",
-      "Patching",
+      "Updates",
+      "Update History",
+      "Exclusions",
     ]);
     expect(nav.queryByRole("button", { name: "Settings" })).toBeNull();
   });
@@ -423,7 +427,9 @@ describe("pages", () => {
     ["/dashboard", "Dashboard"],
     ["/groups", "Groups"],
     ["/alerts", "Alerts"],
-    ["/patching", "Patching"],
+    ["/updates", "Updates"],
+    ["/update-history", "Update History"],
+    ["/exclusions", "Exclusions"],
   ])("%s shows its title and nothing more", async (path, title) => {
     signIn(GRACE);
     renderApp(path);
