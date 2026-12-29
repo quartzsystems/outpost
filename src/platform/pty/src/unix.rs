@@ -19,7 +19,7 @@ use rustix::{
     io::{FdFlags, fcntl_setfd},
     process::{Pid, Signal, getuid, ioctl_tiocsctty, kill_process, setsid},
     pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt},
-    termios::{Winsize, tcsetwinsize},
+    termios::{Winsize, tcgetwinsize, tcsetwinsize},
 };
 use tokio::{process::Command, sync::watch};
 
@@ -44,7 +44,12 @@ pub struct Terminal {
     slave: Option<OwnedFd>,
     ended: watch::Receiver<bool>,
     group: Option<Group>,
+    /// The size it was given last.
+    size: watch::Sender<Size>,
 }
+
+/// A shell has long set the size by then, if it does.
+const SET_AGAIN_AFTER: [Duration; 2] = [Duration::from_millis(50), Duration::from_millis(250)];
 
 fn size_of(size: Size) -> Winsize {
     Winsize {
@@ -139,12 +144,32 @@ impl Terminal {
             slave: Some(slave),
             ended,
             group: Some(group),
+            size: watch::Sender::new(size),
         };
         Ok((terminal, reader, writer))
     }
 
+    /// A shell that is about to ask for a line reads the size and sets it
+    /// again. If this comes in between, it is undone: so it is looked at once
+    /// more.
     pub fn resize(&self, size: Size) -> io::Result<()> {
-        Ok(tcsetwinsize(&self.master, size_of(size))?)
+        tcsetwinsize(&self.master, size_of(size))?;
+        self.size.send_replace(size);
+        let (master, wanted) = (self.master.try_clone()?, self.size.subscribe());
+        tokio::spawn(async move {
+            for after in SET_AGAIN_AFTER {
+                tokio::time::sleep(after).await;
+                // Another one looks after itself.
+                if wanted.has_changed().unwrap_or(true) {
+                    return;
+                }
+                let is = tcgetwinsize(&master);
+                if is.is_ok_and(|is| (is.ws_row, is.ws_col) != (size.rows, size.columns)) {
+                    let _ = tcsetwinsize(&master, size_of(size));
+                }
+            }
+        });
+        Ok(())
     }
 
     pub async fn wait(&mut self) {

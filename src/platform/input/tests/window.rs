@@ -254,7 +254,10 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
         panic!("it is no picture");
     };
     assert_eq!(capture::Bitmap::from_png(&png).unwrap(), bitmap);
-    while theirs.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    // It may be put there twice: once by that program, and to outlive it.
+    for hears in [&theirs, &ours] {
+        while hears.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    }
     // As password managers do it.
     let marked = "Add-Type -AssemblyName System.Windows.Forms;\
         $d = New-Object System.Windows.Forms.DataObject;\
