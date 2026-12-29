@@ -1,0 +1,136 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Pictures made small, and pictures again.
+//!
+//! H.264 through the system's own codecs: on Windows Media Foundation, with
+//! the graphics adapter's encoders and decoders first and Microsoft's own
+//! after them. Outpost brings no codec. [`Plain`] leaves pictures as they are,
+//! for tests on every system.
+
+use std::sync::Arc;
+
+use capture::{Bitmap, Picture, Pixels};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Codec {
+    H264,
+    Plain,
+}
+
+/// What to encode for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub width: u32,
+    pub height: u32,
+    pub bits_per_second: u32,
+    pub frames_per_second: u32,
+}
+
+/// An encoded picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Packet {
+    pub data: Vec<u8>,
+    /// It can be decoded without any before it.
+    pub key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+
+/// One picture in, one out: nothing is held back to make others smaller.
+pub trait Encoder {
+    fn codec(&self) -> Codec;
+    /// For people.
+    fn name(&self) -> String;
+    fn hardware(&self) -> bool;
+    /// From the next picture on.
+    fn set_rate(&mut self, bits_per_second: u32, frames_per_second: u32);
+    fn encode(&mut self, picture: &Picture, key: bool) -> Result<Packet, Error>;
+}
+
+pub trait Decoder {
+    fn name(&self) -> String;
+    fn hardware(&self) -> bool;
+    /// The picture, if this was enough for one.
+    fn decode(&mut self, data: &[u8]) -> Result<Option<Pixels>, Error>;
+}
+
+/// Neither makes anything smaller nor loses anything.
+pub struct Plain {
+    width: u32,
+    height: u32,
+}
+
+impl Plain {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+}
+
+impl Encoder for Plain {
+    fn codec(&self) -> Codec {
+        Codec::Plain
+    }
+
+    fn name(&self) -> String {
+        "None".into()
+    }
+
+    fn hardware(&self) -> bool {
+        false
+    }
+
+    fn set_rate(&mut self, _: u32, _: u32) {}
+
+    fn encode(&mut self, picture: &Picture, _key: bool) -> Result<Packet, Error> {
+        let bitmap = picture
+            .pixels
+            .to_memory()
+            .map_err(|e| Error(e.to_string()))?;
+        Ok(Packet {
+            data: bitmap.data.clone(),
+            key: true,
+        })
+    }
+}
+
+impl Decoder for Plain {
+    fn name(&self) -> String {
+        "None".into()
+    }
+
+    fn hardware(&self) -> bool {
+        false
+    }
+
+    fn decode(&mut self, data: &[u8]) -> Result<Option<Pixels>, Error> {
+        if data.len() != self.width as usize * self.height as usize * 4 {
+            return Err(Error("a picture of another size".into()));
+        }
+        Ok(Some(Pixels::Memory(Arc::new(Bitmap {
+            width: self.width,
+            height: self.height,
+            data: data.to_vec(),
+        }))))
+    }
+}
+
+/// The best encoder of H.264 there is, except those that failed.
+pub fn encoder(
+    _: Settings,
+    _software: bool,
+    _failed: &[String],
+) -> Result<Box<dyn Encoder>, Error> {
+    Err(Error("not on this system yet".into()))
+}
+
+/// A decoder for pictures of this size.
+pub fn decoder(codec: Codec, width: u32, height: u32) -> Result<Box<dyn Decoder>, Error> {
+    match codec {
+        Codec::Plain => Ok(Box::new(Plain::new(width, height))),
+        Codec::H264 => Err(Error("not on this system yet".into())),
+    }
+}

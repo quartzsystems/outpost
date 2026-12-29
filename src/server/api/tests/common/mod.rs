@@ -291,6 +291,10 @@ impl TestApp {
     pub async fn serve(&self) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        // As the server itself does.
+        let listener = axum::serve::ListenerExt::tap_io(listener, |connection| {
+            connection.set_nodelay(true).unwrap();
+        });
         let app = self
             .router
             .clone()

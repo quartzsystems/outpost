@@ -14,6 +14,8 @@ fn main() -> ExitCode {
         facts: Some(facts::look),
         monitor: Some(monitor::monitor),
         commands: &[tasks::tasks, terminals::terminals],
+        sessions: None,
+        helper: None,
     }
     .main()
 }

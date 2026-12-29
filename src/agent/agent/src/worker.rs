@@ -28,7 +28,7 @@ use wire::{
 };
 
 use crate::{
-    Agent, Commands, Monitoring, News,
+    Agent, Commands, Monitoring, News, Sessions,
     supervisor::{CONNECTED, UPDATE},
 };
 
@@ -158,6 +158,21 @@ impl Worker<'_> {
                 revoked: self.revoked.subscribe(),
                 messages,
                 patched: patched.clone(),
+                busy: busy[busy.len() - 1].clone(),
+            })));
+        }
+        if let Some(sessions) = self.agent.sessions {
+            let (said, messages) = mpsc::unbounded_channel();
+            command.push(said);
+            busy.push(watch::Sender::new(false));
+            work.push(tokio::spawn(sessions(Sessions {
+                outbox: self.outbox.clone(),
+                state: self.places.state.clone(),
+                identity: self.places.identity(),
+                version: self.updater.version.to_string(),
+                policy: self.policy.subscribe(),
+                revoked: self.revoked.subscribe(),
+                messages,
                 busy: busy[busy.len() - 1].clone(),
             })));
         }

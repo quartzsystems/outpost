@@ -35,6 +35,11 @@ pub struct Agent {
     pub monitor: Option<fn(Monitoring) -> Monitor>,
     /// Do what the server asks for, for as long as the worker runs.
     pub commands: &'static [fn(Commands) -> Monitor],
+    /// Has remote desktop sessions, if it does, for as long as the worker runs.
+    pub sessions: Option<fn(Sessions) -> Monitor>,
+    /// What the program does when it is started as `helper`, with the rest of
+    /// its arguments.
+    pub helper: Option<fn(&[String]) -> ExitCode>,
 }
 
 pub type Monitor = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -87,6 +92,25 @@ pub struct Commands {
     pub busy: watch::Sender<bool>,
 }
 
+/// What remote desktop sessions work with. Not [`Commands`]: the queues in
+/// the state directory are the other agent's.
+pub struct Sessions {
+    pub outbox: Outbox,
+    /// The directory for what it has to remember.
+    pub state: PathBuf,
+    /// `device.toml`: who may command this device.
+    pub identity: PathBuf,
+    /// This agent's version.
+    pub version: String,
+    /// The policy that applies, `None` until there was one.
+    pub policy: watch::Receiver<Option<Policy>>,
+    /// The device was archived in Outpost.
+    pub revoked: watch::Receiver<bool>,
+    pub messages: mpsc::UnboundedReceiver<server_message::Body>,
+    /// Whether anybody is connected: an update waits until nobody is.
+    pub busy: watch::Sender<bool>,
+}
+
 /// What happens to the connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
@@ -121,6 +145,11 @@ impl Agent {
                         ExitCode::FAILURE
                     }
                 }
+            }
+            ["helper", ..] if self.helper.is_some() => {
+                log::to_stderr();
+                self.helper
+                    .map_or(ExitCode::FAILURE, |help| help(&arguments[1..]))
             }
             ["--version"] => {
                 println!("{} {}", self.service.program, release::LONG_VERSION);

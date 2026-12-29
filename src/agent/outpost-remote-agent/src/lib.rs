@@ -1,0 +1,29 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! The agent behind remote desktop.
+//!
+//! It is two processes. The service ([`orders`], [`session`]) speaks with the
+//! server: it takes orders the server has signed, and holds a session's
+//! connection and its keys. On Windows a service has no screen, so for each
+//! session it starts the same program again as a **helper** ([`helper`]) in
+//! the session that has the console. The helper captures, encodes, and does
+//! what the viewer's mouse and keyboard do; it speaks with the service only,
+//! through its standard input and output, and ends when that does.
+//!
+//! Where a helper runs is a [`Stage`], and what it works with a [`Kit`]: the
+//! real ones, or for tests ones without a screen.
+
+#[cfg(windows)]
+mod console;
+pub mod helper;
+mod kit;
+mod orders;
+mod pipe;
+mod session;
+mod stage;
+
+pub use kit::{Kit, Pretend};
+pub use orders::{sessions, sessions_on};
+pub use stage::{Helper, InProcess, Stage};

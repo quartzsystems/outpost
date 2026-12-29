@@ -9,8 +9,8 @@
 #   - rmm and remote never depend on each other
 #   - http, which both use, depends on neither of them
 #   - nothing in core/ or security/ depends on db, http, api or axum
-#   - the agent side (agent/, platform/) never depends on the server side: db,
-#     http, api, rmm, remote, axum or sqlx
+#   - the agent side (agent/, platform/) and the viewer (viewer/) never depend on
+#     the server side: db, http, api, rmm, remote, axum or sqlx
 #   - remote/session, which the server, the agent and the viewer share, depends on
 #     nothing of the server side either, nor on the platform or agents
 #   - wire and signing depend on nothing in the workspace but release
@@ -67,7 +67,7 @@ for (const id of meta.workspace_members) {
     banned.push(ours("db", "http", "remote", "link", "agent"), theirs("axum", "sqlx", "tokio"));
   }
   if (/^src\/(core|security)\//.test(dir)) banned.push(ours("db", "http", "api"), theirs("axum"));
-  if (/^src\/(agent|platform)\//.test(dir)) {
+  if (/^src\/(agent|platform|viewer)\//.test(dir)) {
     banned.push(ours("db", "http", "api", "rmm", "remote"), theirs("axum", "sqlx"));
   }
   if (/^src\/(protocol\/wire|security\/signing)\//.test(dir)) {

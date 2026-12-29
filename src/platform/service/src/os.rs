@@ -32,14 +32,16 @@ use windows_sys::Win32::{
     },
 };
 
-/// The account name of the user signed in at the console, if there is one.
-pub fn console_user() -> Option<String> {
+/// The session that has the console. `None` while it changes hands.
+pub fn console_session() -> Option<u32> {
     // SAFETY: takes nothing and returns a number.
     let session = unsafe { WTSGetActiveConsoleSessionId() };
-    if session == u32::MAX {
-        return None;
-    }
-    user_of(session)
+    (session != u32::MAX).then_some(session)
+}
+
+/// The account name of the user signed in at the console, if there is one.
+pub fn console_user() -> Option<String> {
+    user_of(console_session()?)
 }
 
 /// Whether anybody is signed in, in whatever session, seen or not.

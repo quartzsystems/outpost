@@ -17,6 +17,7 @@ mod identity;
 pub mod net;
 mod outbox;
 mod queue;
+pub mod remote;
 mod session;
 pub mod terminal;
 

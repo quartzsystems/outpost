@@ -169,6 +169,7 @@ impl Link {
                             | Body::CancelRun(_)
                             | Body::WatchRuns(_)
                             | Body::OpenTerminal(_)
+                            | Body::OpenRemoteSession(_)
                             | Body::UpdatePolicy(_)
                             | Body::UpdateReportWanted(_)),
                         ) => {

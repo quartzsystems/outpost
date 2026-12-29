@@ -137,12 +137,15 @@ dependencies = [
  "authn",
  "authz",
  "axum",
+ "client",
  "db",
  "futures-util",
  "http 0.1.0",
  "http-body-util",
+ "input",
  "link",
  "model",
+ "outpost-remote-agent",
  "patching",
  "release",
  "remote",
@@ -159,6 +162,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "tower",
  "tracing",
  "utoipa",
@@ -456,6 +460,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "capture"
+version = "0.1.0"
+dependencies = [
+ "service",
+ "thiserror",
+ "windows",
+]
+
+[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -545,6 +558,19 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "client"
+version = "0.1.0"
+dependencies = [
+ "capture",
+ "link",
+ "session",
+ "signing",
+ "tokio",
+ "video",
+ "wire",
+]
 
 [[package]]
 name = "cmov"
@@ -1422,6 +1448,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "input"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2006,8 +2039,17 @@ name = "outpost-remote-agent"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "capture",
+ "input",
+ "link",
+ "serde_json",
  "service",
+ "session",
  "signing",
+ "tokio",
+ "tracing",
+ "video",
+ "wire",
 ]
 
 [[package]]
@@ -2843,6 +2885,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "windows-link 0.101.0",
  "windows-service",
  "windows-sys 0.61.2",
 ]
@@ -3909,6 +3952,14 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "video"
+version = "0.1.0"
+dependencies = [
+ "capture",
+ "thiserror",
+]
 
 [[package]]
 name = "walkdir"

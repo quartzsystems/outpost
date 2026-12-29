@@ -1,0 +1,463 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! One session on the service's side: its connection, its keys, and the helper
+//! that does the work.
+
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc as blocking,
+    },
+    thread,
+    time::Duration,
+};
+
+use link::{
+    Identity,
+    remote::{Receiver, Sender, connect_device},
+};
+use session::{
+    channel::{Agreed, Half, Opener, Sealer, Side},
+    timing::now_us,
+};
+use signing::SessionKey;
+use tokio::{
+    sync::{mpsc, watch},
+    time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout},
+};
+use wire::{
+    HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
+    remote::{
+        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, Notice, Ping, Relay,
+        SessionOrder, StartStream, Time, ViewerMessage, device_message, relay, viewer_message,
+    },
+};
+
+use crate::{
+    orders::allowed,
+    pipe,
+    stage::{Helper, Stage},
+};
+
+pub const TURNED_OFF: &str = "this device's policy has Remote Access off";
+/// How often the console is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// Before a helper that ended is started again.
+const HELP_AGAIN: Duration = Duration::from_millis(300);
+/// Between tries to connect again.
+const TRY_EVERY: Duration = Duration::from_secs(1);
+const GOODBYE: Duration = Duration::from_secs(2);
+
+pub struct Session {
+    pub identity: PathBuf,
+    pub version: String,
+    pub policy: watch::Receiver<Option<Policy>>,
+    pub revoked: watch::Receiver<bool>,
+    /// Another session takes its place.
+    pub stopped: watch::Receiver<bool>,
+    pub stage: Arc<dyn Stage>,
+    pub ticket: RemoteTicket,
+    pub order: SessionOrder,
+}
+
+/// What the connection's writing half is told.
+enum Say {
+    /// The two are joined: seal with this from now on.
+    Joined(Sealer),
+    /// The other side is gone for now.
+    Apart,
+    /// Sealed, before any picture.
+    Now(DeviceMessage),
+}
+
+/// How a connection ended.
+enum End {
+    Lost,
+    /// With a reason if the server does not know yet.
+    Over(Option<String>),
+}
+
+impl Session {
+    pub async fn run(self) {
+        let id = self.ticket.session_id.clone();
+        tracing::info!(id, "a remote session begins");
+        let (policy, mut revoked, mut stopped) = (
+            self.policy.clone(),
+            self.revoked.clone(),
+            self.stopped.clone(),
+        );
+        if let Err(error) = self.hold(policy, &mut revoked, &mut stopped).await {
+            tracing::warn!(id, error, "a remote session failed");
+        }
+        tracing::info!(id, "a remote session ended");
+    }
+
+    async fn hold(
+        self,
+        mut policy: watch::Receiver<Option<Policy>>,
+        revoked: &mut watch::Receiver<bool>,
+        stopped: &mut watch::Receiver<bool>,
+    ) -> Result<(), String> {
+        let identity = Identity::load(&self.identity).map_err(|e| e.to_string())?;
+        let half = Half::generate().map_err(|e| e.to_string())?;
+        let public = half.public();
+        let mut agreed = half
+            .agree(
+                Side::Device,
+                &self.ticket.session_id,
+                &self.order.viewer_key,
+            )
+            .map_err(|e| e.to_string())?;
+        let key = DeviceKey {
+            key: public.to_vec(),
+            signature: SessionKey {
+                session_id: &self.ticket.session_id,
+                viewer: &self.order.viewer_key,
+                device: &public,
+            }
+            .sign(&identity.key)
+            .to_vec(),
+        };
+        drop(identity);
+
+        let (output, mut shown) = mpsc::channel(8);
+        let helpers = Helpers::new(self.stage.clone(), output);
+        let helpers = &helpers;
+        let connected = async {
+            let mut until = Instant::now() + AWAY_LIMIT;
+            loop {
+                let connecting = connect_device(&self.identity, &self.version, self.ticket.clone());
+                match connecting.await {
+                    Ok((mut to, from)) => {
+                        if to.send(Relay::from(key.clone()).to_frame()).await.is_ok() {
+                            let ended =
+                                talk(helpers, &mut agreed, &mut shown, to, from, &mut policy);
+                            if let End::Over(_) = ended.await {
+                                return;
+                            }
+                            until = Instant::now() + AWAY_LIMIT;
+                        }
+                        helpers.pause();
+                    }
+                    Err(e) => tracing::warn!(error = %e, "cannot connect for a session"),
+                }
+                if Instant::now() > until {
+                    return;
+                }
+                sleep(TRY_EVERY).await;
+            }
+        };
+        tokio::select! {
+            () = connected => {}
+            () = helpers.keep_one() => {}
+            Ok(_) = revoked.wait_for(|r| *r) => {}
+            Ok(_) = stopped.wait_for(|s| *s) => {}
+        }
+        Ok(())
+    }
+}
+
+/// Carries both directions until the connection is lost or the session over.
+async fn talk(
+    helpers: &Helpers,
+    agreed: &mut Agreed,
+    shown: &mut mpsc::Receiver<DeviceMessage>,
+    mut to: Sender,
+    mut from: Receiver,
+    policy: &mut watch::Receiver<Option<Policy>>,
+) -> End {
+    let (say, mut said) = mpsc::unbounded_channel();
+    let write = async {
+        let mut sealer: Option<Sealer> = None;
+        let mut ping = Instant::now() + HEARTBEAT_EVERY;
+        loop {
+            let frame = tokio::select! {
+                biased;
+                next = said.recv() => match next {
+                    Some(Say::Joined(s)) => {
+                        // What was meant for before is of no use now.
+                        while shown.try_recv().is_ok() {}
+                        sealer = Some(s);
+                        continue;
+                    }
+                    Some(Say::Apart) => {
+                        sealer = None;
+                        continue;
+                    }
+                    Some(Say::Now(message)) => match sealer.as_mut().map(|s| s.seal(&message)) {
+                        Some(Ok(frame)) => frame,
+                        Some(Err(e)) => return End::Over(Some(e.to_string())),
+                        None => continue,
+                    },
+                    None => return End::Lost,
+                },
+                Some(mut message) = shown.recv() => {
+                    if let Some(device_message::Body::StreamStarted(s)) = &message.body {
+                        let about = About {
+                            encoder: s.encoder.clone(),
+                            capture: s.capture.clone(),
+                        };
+                        if to.send(Relay::from(about).to_frame()).await.is_err() {
+                            return End::Lost;
+                        }
+                    }
+                    helpers.passed(&mut message);
+                    match sealer.as_mut().map(|s| s.seal(&message)) {
+                        Some(Ok(frame)) => frame,
+                        Some(Err(e)) => return End::Over(Some(e.to_string())),
+                        None => continue,
+                    }
+                }
+                () = sleep_until(ping) => {
+                    ping = Instant::now() + HEARTBEAT_EVERY;
+                    Relay::from(Ping {}).to_frame()
+                }
+            };
+            if to.send(frame).await.is_err() {
+                return End::Lost;
+            }
+        }
+    };
+    let read = async {
+        let mut opener: Option<Opener> = None;
+        loop {
+            let Ok(frame) = from.next().await else {
+                return End::Lost;
+            };
+            match Frame::read(frame) {
+                Ok(Some(Frame::Relay(body))) => match body {
+                    relay::Body::Joined(j) => match agreed.enter(j.epoch) {
+                        Ok((sealer, o)) => {
+                            opener = Some(o);
+                            let _ = say.send(Say::Joined(sealer));
+                        }
+                        Err(e) => return End::Over(Some(e.to_string())),
+                    },
+                    relay::Body::Apart(_) => {
+                        opener = None;
+                        let _ = say.send(Say::Apart);
+                        helpers.pause();
+                    }
+                    relay::Body::Ended(e) => {
+                        tracing::info!(reason = e.reason, "the server ended the session");
+                        return End::Over(None);
+                    }
+                    _ => {}
+                },
+                Ok(Some(Frame::Sealed(epoch, sealed))) => {
+                    let Some(opener) = opener.as_mut().filter(|o| o.epoch() == epoch) else {
+                        continue;
+                    };
+                    let opened = opener.open(sealed).map_err(|e| e.to_string());
+                    let message =
+                        opened.and_then(|m| ViewerMessage::decode(m).map_err(|e| e.to_string()));
+                    match message {
+                        Ok(message) => heard(helpers, message, &say),
+                        Err(e) => return End::Over(Some(e)),
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => return End::Over(Some("the server said something odd".into())),
+            }
+        }
+    };
+    let end = tokio::select! {
+        end = write => end,
+        end = read => end,
+        Ok(_) = policy.wait_for(|p| !allowed(p.as_ref())) => End::Over(Some(TURNED_OFF.into())),
+    };
+    if let End::Over(Some(reason)) = &end {
+        let ended = Ended {
+            reason: reason.clone(),
+        };
+        let _ = timeout(GOODBYE, to.send(Relay::from(ended).to_frame())).await;
+    }
+    to.close().await;
+    if matches!(end, End::Over(_)) {
+        // Closing with something unread would take back what was said last.
+        let _ = timeout(GOODBYE, async { while from.next().await.is_ok() {} }).await;
+    }
+    end
+}
+
+fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<Say>) {
+    use viewer_message::Body;
+    match message.body {
+        Some(Body::TimeAsked(t)) => {
+            let time = Time {
+                asked_us: t.asked_us,
+                answered_us: now_us(),
+            };
+            let _ = say.send(Say::Now(time.into()));
+        }
+        Some(Body::SecureAttention(_)) => {
+            let (stage, say) = (helpers.stage.clone(), say.clone());
+            tokio::task::spawn_blocking(move || {
+                if let Err(reason) = stage.secure_attention() {
+                    tracing::warn!(reason, "Ctrl+Alt+Del was not sent");
+                    let text = format!("Ctrl+Alt+Del was not sent: {reason}.");
+                    let _ = say.send(Say::Now(Notice { text }.into()));
+                }
+            });
+        }
+        // An empty message has a meaning of its own between us and the helper.
+        None => {}
+        Some(body) => {
+            if let Body::StartStream(start) = &body {
+                *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(*start);
+            }
+            helpers.tell(ViewerMessage { body: Some(body) });
+        }
+    }
+}
+
+struct Current {
+    console: u32,
+    tell: blocking::Sender<ViewerMessage>,
+    _guard: Box<dyn Send>,
+}
+
+/// The session's helper: always one, wherever the console is.
+struct Helpers {
+    stage: Arc<dyn Stage>,
+    output: mpsc::Sender<DeviceMessage>,
+    current: Mutex<Option<Current>>,
+    /// What the viewer wants to see, for the next helper.
+    start: Mutex<Option<StartStream>>,
+    /// The number of the last frame of which anything was sent, and how many
+    /// were given up.
+    sent: AtomicU64,
+    dropped: AtomicU64,
+}
+
+impl Helpers {
+    fn new(stage: Arc<dyn Stage>, output: mpsc::Sender<DeviceMessage>) -> Self {
+        Self {
+            stage,
+            output,
+            current: Mutex::new(None),
+            start: Mutex::new(None),
+            sent: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    fn tell(&self, message: ViewerMessage) {
+        let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(helper) = &*current {
+            // One that has ended is replaced soon.
+            let _ = helper.tell.send(message);
+        }
+    }
+
+    /// Nobody is watching for now.
+    fn pause(&self) {
+        *self.start.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.tell(ViewerMessage { body: None });
+    }
+
+    /// Notes what goes to the viewer, and when it did.
+    fn passed(&self, message: &mut DeviceMessage) {
+        if let Some(device_message::Body::FramePart(part)) = &mut message.body {
+            self.sent.store(part.number, Ordering::Relaxed);
+            if let Some(times) = &mut part.times {
+                self.dropped.store(times.dropped, Ordering::Relaxed);
+                times.sent_us = now_us();
+            }
+        }
+    }
+
+    /// Keeps one running, and moves it when the console changes hands.
+    async fn keep_one(&self) {
+        let (ended, mut end) = mpsc::unbounded_channel::<u64>();
+        let mut look = interval(LOOK_EVERY);
+        look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut generation = 0;
+        let mut again = Instant::now();
+        let mut failures = VecDeque::new();
+        loop {
+            tokio::select! {
+                _ = look.tick() => {}
+                Some(which) = end.recv() => {
+                    if which != generation {
+                        continue;
+                    }
+                    tracing::info!("the helper has ended");
+                    self.current.lock().unwrap_or_else(|p| p.into_inner()).take();
+                    again = Instant::now() + HELP_AGAIN;
+                    // One that keeps failing is not started all the time.
+                    failures.push_back(Instant::now());
+                    failures.retain(|f| f.elapsed() < Duration::from_secs(20));
+                    if failures.len() > 8 {
+                        again += Duration::from_secs(3);
+                    }
+                }
+            }
+            let Some(console) = self.stage.console() else {
+                continue;
+            };
+            let running = {
+                let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
+                current.as_ref().map(|c| c.console)
+            };
+            if running == Some(console) || Instant::now() < again {
+                continue;
+            }
+            if running.is_some() {
+                tracing::info!(console, "the console has changed hands");
+            }
+            generation += 1;
+            let (sent, dropped) = (
+                self.sent.load(Ordering::Relaxed),
+                self.dropped.load(Ordering::Relaxed),
+            );
+            match self.stage.start(sent, dropped) {
+                Ok(helper) => self.take(helper, console, generation, ended.clone()),
+                Err(error) => {
+                    tracing::warn!(%error, "cannot start a helper");
+                    again = Instant::now() + HELP_AGAIN;
+                }
+            }
+        }
+    }
+
+    fn take(
+        &self,
+        mut helper: Helper,
+        console: u32,
+        generation: u64,
+        ended: mpsc::UnboundedSender<u64>,
+    ) {
+        let (tell, told) = blocking::channel::<ViewerMessage>();
+        thread::spawn(move || {
+            while let Ok(message) = told.recv() {
+                if pipe::write(&mut helper.to, &message).is_err() {
+                    return;
+                }
+            }
+        });
+        let output = self.output.clone();
+        thread::spawn(move || {
+            while let Ok(message) = pipe::read::<DeviceMessage>(&mut helper.from) {
+                if output.blocking_send(message).is_err() {
+                    return;
+                }
+            }
+            let _ = ended.send(generation);
+        });
+        let start = *self.start.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(start) = start {
+            let _ = tell.send(start.into());
+        }
+        *self.current.lock().unwrap_or_else(|p| p.into_inner()) = Some(Current {
+            console,
+            tell,
+            _guard: helper.guard,
+        });
+    }
+}

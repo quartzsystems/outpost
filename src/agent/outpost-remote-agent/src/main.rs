@@ -2,8 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! `outpost-remote-agent`: the agent behind remote desktop. So far it only
-//! stays connected and keeps itself up to date.
+//! `outpost-remote-agent`: the agent behind remote desktop.
 
 use std::process::ExitCode;
 
@@ -14,6 +13,8 @@ fn main() -> ExitCode {
         facts: None,
         monitor: None,
         commands: &[],
+        sessions: Some(outpost_remote_agent::sessions),
+        helper: Some(outpost_remote_agent::helper::main),
     }
     .main()
 }

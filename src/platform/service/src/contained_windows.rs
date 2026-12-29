@@ -7,12 +7,12 @@
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString, c_void},
-    fs::File,
-    io::{self, PipeWriter},
+    fs::{File, OpenOptions},
+    io::{self, PipeReader, PipeWriter},
     mem::{size_of, zeroed},
     os::windows::{
         ffi::OsStrExt,
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr, thread,
     time::Duration,
@@ -21,6 +21,10 @@ use std::{
 use tokio::sync::watch;
 use windows_sys::Win32::{
     Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation},
+    Security::{
+        DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TOKEN_ALL_ACCESS,
+        TOKEN_DUPLICATE, TokenPrimary, TokenSessionId,
+    },
     System::{
         Console::HPCON,
         JobObjects::{
@@ -29,13 +33,15 @@ use windows_sys::Win32::{
             JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
             QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
         },
+        RemoteDesktop::ProcessIdToSessionId,
         Threading::{
-            CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
-            INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-            STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+            CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
+            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+            GetCurrentProcessId, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
+            LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+            PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+            WaitForSingleObject,
         },
     },
 };
@@ -55,7 +61,11 @@ pub type Running = Started;
 /// What a process reads and writes.
 #[derive(Clone, Copy)]
 enum Streams {
-    Handles { input: HANDLE, output: HANDLE },
+    Handles {
+        input: HANDLE,
+        output: HANDLE,
+        error: HANDLE,
+    },
     Console(HPCON),
 }
 
@@ -69,8 +79,109 @@ pub fn start(program: &Program, output: PipeWriter) -> io::Result<Running> {
             return Err(io::Error::last_os_error());
         }
     }
+    let streams = Streams::Handles {
+        input,
+        output,
+        error: output,
+    };
     // SAFETY: both handles stay open until this returns.
-    unsafe { create(program, Streams::Handles { input, output }) }
+    unsafe { create(program, streams, None) }
+}
+
+/// Starts a program that speaks through these, on the desktop of another
+/// session of this system, with the rights this process has there. Only the
+/// system account may do that, except in this process's own session.
+pub fn start_in_session(
+    program: &Program,
+    session: u32,
+    input: PipeReader,
+    output: PipeWriter,
+) -> io::Result<Started> {
+    // What it has to say goes where ours goes.
+    let error = io::stderr()
+        .as_handle()
+        .try_clone_to_owned()
+        .or_else(|_| OpenOptions::new().write(true).open("NUL").map(Into::into))?;
+    let (input, output) = (OwnedHandle::from(input), OwnedHandle::from(output));
+    for handle in [&input, &output, &error] {
+        // SAFETY: the handle is open: its owner is alive in this function.
+        let set = unsafe {
+            SetHandleInformation(
+                handle.as_raw_handle(),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            )
+        };
+        if set == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let token = if own_session()? == session {
+        None
+    } else {
+        Some(token_for(session)?)
+    };
+    let streams = Streams::Handles {
+        input: input.as_raw_handle(),
+        output: output.as_raw_handle(),
+        error: error.as_raw_handle(),
+    };
+    // SAFETY: the handles stay open until this returns.
+    unsafe { create(program, streams, token.as_ref()) }
+}
+
+fn own_session() -> io::Result<u32> {
+    let mut session = 0;
+    // SAFETY: the first call only returns a number, and the out-pointer is to
+    // a live variable of the type the second writes.
+    let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &raw mut session) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(session)
+}
+
+/// This process's own token, moved to another session.
+fn token_for(session: u32) -> io::Result<OwnedHandle> {
+    let mut own = ptr::null_mut();
+    // SAFETY: the pseudo handle needs no closing, and the out-pointer is to a
+    // live variable of the type the call writes.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE, &raw mut own) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: an open handle that belongs to nothing else.
+    let own = unsafe { OwnedHandle::from_raw_handle(own) };
+    let mut token = ptr::null_mut();
+    // SAFETY: `own` is open; no attributes are passed; the out-pointer is to
+    // a live variable of the type the call writes.
+    let ok = unsafe {
+        DuplicateTokenEx(
+            own.as_raw_handle(),
+            TOKEN_ALL_ACCESS,
+            ptr::null(),
+            SecurityImpersonation,
+            TokenPrimary,
+            &raw mut token,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: an open handle that belongs to nothing else.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    // SAFETY: the token is open, and this kind of information is one number.
+    let ok = unsafe {
+        SetTokenInformation(
+            token.as_raw_handle(),
+            TokenSessionId,
+            (&raw const session).cast(),
+            4,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(token)
 }
 
 /// Starts a program in a pseudo console.
@@ -80,7 +191,7 @@ pub fn start(program: &Program, output: PipeWriter) -> io::Result<Running> {
 /// `console` must be one that is open until this returns.
 pub unsafe fn start_in_console(program: &Program, console: HPCON) -> io::Result<Started> {
     // SAFETY: the caller keeps it open.
-    unsafe { create(program, Streams::Console(console)) }
+    unsafe { create(program, Streams::Console(console), None) }
 }
 
 fn wide(text: &OsStr) -> Vec<u16> {
@@ -204,7 +315,11 @@ impl Drop for Attributes {
 /// # Safety
 ///
 /// The handles in `streams` must be open until this returns.
-unsafe fn create(program: &Program, streams: Streams) -> io::Result<Started> {
+unsafe fn create(
+    program: &Program,
+    streams: Streams,
+    token: Option<&OwnedHandle>,
+) -> io::Result<Started> {
     let job = new_job()?;
     let jobs = [job.as_raw_handle()];
     let mut attributes = Attributes::new(2)?;
@@ -225,18 +340,24 @@ unsafe fn create(program: &Program, streams: Streams) -> io::Result<Started> {
     let mut inherit = 0;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     match streams {
-        Streams::Handles { input, output } => {
+        Streams::Handles {
+            input,
+            output,
+            error,
+        } => {
             startup.StartupInfo.hStdInput = input;
             startup.StartupInfo.hStdOutput = output;
-            startup.StartupInfo.hStdError = output;
-            handles = [input, output];
+            startup.StartupInfo.hStdError = error;
+            handles = [input, output, error];
+            // One that is there twice may be named once only.
+            let count = if error == output { 2 } else { 3 };
             // SAFETY: a list of handles that may be inherited; `handles`
             // outlives the last use of `attributes` below.
             unsafe {
                 attributes.set(
                     PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                     handles.as_ptr().cast(),
-                    size_of_val(&handles),
+                    count * size_of::<HANDLE>(),
                 )?;
             }
             inherit = 1;
@@ -258,6 +379,12 @@ unsafe fn create(program: &Program, streams: Streams) -> io::Result<Started> {
     }
     startup.lpAttributeList = attributes.pointer();
 
+    // Where people work, sign in and are asked for permission. The program
+    // finds out which of these has the input.
+    let mut desktop = wide(OsStr::new("winsta0\\default"));
+    if token.is_some() {
+        startup.StartupInfo.lpDesktop = desktop.as_mut_ptr();
+    }
     let path = wide(program.program.as_os_str());
     let mut line = wide(command_line(program).as_ref());
     let environment = environment(&program.environment);
@@ -268,18 +395,33 @@ unsafe fn create(program: &Program, streams: Streams) -> io::Result<Started> {
     // all of them, the attributes and the handles live until this returns.
     // The command line is ours to be changed.
     let ok = unsafe {
-        CreateProcessW(
-            path.as_ptr(),
-            line.as_mut_ptr(),
-            ptr::null(),
-            ptr::null(),
-            inherit,
-            flags,
-            environment.as_ptr().cast(),
-            directory.as_ptr(),
-            (&raw const startup).cast(),
-            &raw mut process,
-        )
+        match token {
+            Some(token) => CreateProcessAsUserW(
+                token.as_raw_handle(),
+                path.as_ptr(),
+                line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                inherit,
+                flags,
+                environment.as_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast(),
+                &raw mut process,
+            ),
+            None => CreateProcessW(
+                path.as_ptr(),
+                line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                inherit,
+                flags,
+                environment.as_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast(),
+                &raw mut process,
+            ),
+        }
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());

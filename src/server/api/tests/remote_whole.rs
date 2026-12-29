@@ -1,0 +1,351 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Whole remote desktop sessions: the server, the real agent with a test
+//! pattern for a screen, and a viewer without a window.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::http::{Method, StatusCode};
+use client::{Command, Event, Options, State, headless};
+use common::{TestApp, bed::Bed};
+use input::{Act, Button, Recorder};
+use outpost_remote_agent::{InProcess, Pretend, sessions_on};
+use sim::{Device, Machine};
+use sqlx::PgPool;
+use tokio::{
+    io::copy_bidirectional,
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, watch},
+};
+use wire::remote::{
+    InputTag, KeyChanged, PointerButton, PointerMoved, StartStream, pointer_button,
+};
+
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// A device whose remote agent is the real one.
+struct Real {
+    bed: Bed,
+    device: String,
+    input: Recorder,
+    policy: watch::Sender<Option<wire::Policy>>,
+    busy: watch::Sender<bool>,
+    _dir: tempfile::TempDir,
+}
+
+/// Between a side and the server, to be cut.
+struct Line {
+    address: String,
+    cut: watch::Sender<u32>,
+    /// Everything that went through, both ways.
+    heard: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Line {
+    async fn to(server: &str) -> Self {
+        let to = server.replacen("http://", "", 1);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let cut = watch::Sender::new(0);
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let (cuts, hears) = (cut.clone(), heard.clone());
+        tokio::spawn(async move {
+            while let Ok((mut from, _)) = listener.accept().await {
+                let mut cut = cuts.subscribe();
+                cut.mark_unchanged();
+                let (to, hears) = (to.clone(), hears.clone());
+                tokio::spawn(async move {
+                    let to = TcpStream::connect(to).await.unwrap();
+                    from.set_nodelay(true).unwrap();
+                    to.set_nodelay(true).unwrap();
+                    let mut to = tokio_util::io::InspectReader::new(to, |b: &[u8]| {
+                        hears.lock().unwrap().extend_from_slice(b);
+                    });
+                    tokio::select! {
+                        _ = copy_bidirectional(&mut from, &mut to) => {}
+                        _ = cut.changed() => {}
+                    }
+                });
+            }
+        });
+        Self {
+            address,
+            cut,
+            heard,
+        }
+    }
+
+    fn cut(&self) {
+        self.cut.send_modify(|c| *c += 1);
+    }
+}
+
+impl Real {
+    async fn new(pool: PgPool) -> Self {
+        let app = TestApp::with_state(pool, |mut s| {
+            s.remote = s.remote.with_limits(remote::Limits {
+                ticket: Duration::from_secs(10),
+                away: Duration::from_secs(4),
+            });
+            s
+        });
+        let bed = Bed::with(app).await;
+        let device = Device::enroll(&bed.server, &bed.token().await, &Machine::windows(1))
+            .await
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let identity = dir.path().join("device.toml");
+        link::Identity {
+            server_url: bed.server.clone(),
+            device_id: device.id.clone(),
+            key: signing::Key::from_base64(&device.key.to_base64()).unwrap(),
+            command_key: Some(device.command_key),
+        }
+        .save(&identity)
+        .unwrap();
+        let policy = watch::Sender::new(Some(wire::Policy {
+            remote_access: true,
+            ..wire::Policy::default()
+        }));
+        let (say, messages) = mpsc::unbounded_channel();
+        let busy = watch::Sender::new(false);
+        let input = Recorder::default();
+        let stage = InProcess(Arc::new(Pretend {
+            width: 320,
+            height: 180,
+            input: input.clone(),
+        }));
+        tokio::spawn(sessions_on(
+            agent::Sessions {
+                outbox: link::Outbox::default(),
+                state: dir.path().to_owned(),
+                identity,
+                version: "1.0.0".into(),
+                policy: policy.subscribe(),
+                revoked: watch::Sender::new(false).subscribe(),
+                messages,
+                busy: busy.clone(),
+            },
+            Arc::new(stage),
+        ));
+        // The standing connection is a simulated one that passes orders on.
+        let mut standing = device.connect(signing::Role::Remote).await.unwrap();
+        // It connects by another name than a simulated one signs.
+        sqlx::query("update rmm_devices set server_host = $1")
+            .bind(bed.server.replacen("http://", "", 1))
+            .execute(&bed.app.pool)
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            while let Ok(body) = standing.next().await {
+                let _ = say.send(body);
+            }
+        });
+        bed.until(&device.id, "online", |v| {
+            v["agents"]["remote"]["online"] == true
+        })
+        .await;
+        Self {
+            device: device.id,
+            bed,
+            input,
+            policy,
+            busy,
+            _dir: dir,
+        }
+    }
+
+    /// Starts a session, for a viewer that connects to `server`.
+    async fn start(&self, server: &str) -> Options {
+        let uri = format!("/api/v1/remote/devices/{}/sessions", self.device);
+        let admin = &self.bed.admin;
+        let res = self.bed.app.send(Method::POST, &uri, None, admin).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.json());
+        let link = res.json()["link"].as_str().unwrap().to_owned();
+        Options {
+            server_url: server.to_owned(),
+            ticket: client::link::Link::parse(&link).unwrap().ticket,
+            version: "0.1.0".into(),
+            start: StartStream::default(),
+        }
+    }
+
+    /// The reason of the latest session, once it has ended.
+    async fn reason(&self) -> String {
+        for _ in 0..400 {
+            let reason: Option<String> = sqlx::query_scalar(
+                "select end_reason from remote_sessions order by created_at desc limit 1",
+            )
+            .fetch_one(&self.bed.app.pool)
+            .await
+            .unwrap();
+            if let Some(reason) = reason {
+                return reason;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the session does not end");
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn pictures_arrive_as_they_were_captured(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let report = headless::view(options, 60, LIMIT).await;
+    println!("{report}");
+    assert_eq!(report.pictures, 60);
+    assert_eq!((report.wrong, report.lost), (0, 0));
+    assert_eq!(report.skipped, report.dropped);
+    assert!(report.notices.is_empty(), "{:?}", report.notices);
+    assert_eq!(report.stream.as_ref().unwrap().width, 320);
+    assert_eq!(real.reason().await, "it has seen enough");
+    // Every stage of every picture is known once the clocks are compared.
+    assert!(report.summary.stages().iter().all(Option::is_some));
+    // The agent is done as well.
+    let mut busy = real.busy.subscribe();
+    let idle = busy.wait_for(|b| !b);
+    tokio::time::timeout(LIMIT, idle).await.unwrap().unwrap();
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn input_is_done_in_order_and_nothing_stays_held(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, commands) = mpsc::unbounded_channel();
+    let tell = say.clone();
+    let done = Mutex::new(Vec::new());
+    let report = headless::view_with(options, 1000, LIMIT, say, commands, |event| match event {
+        Event::State(State::Joined) => {
+            for n in 1..=200u64 {
+                let tag = Some(InputTag {
+                    number: n,
+                    at_us: 0,
+                });
+                let x = u32::try_from(n).unwrap();
+                let message = PointerMoved {
+                    display: 1,
+                    x,
+                    y: 7,
+                    tag,
+                };
+                tell.send(Command::Say(message.into())).unwrap();
+            }
+            let key = KeyChanged {
+                display: 1,
+                scan_code: 0x5b,
+                extended: true,
+                down: true,
+                tag: None,
+            };
+            tell.send(Command::Say(key.into())).unwrap();
+            let button = PointerButton {
+                display: 1,
+                button: pointer_button::Button::Left.into(),
+                down: true,
+                x: 5,
+                y: 6,
+                tag: Some(InputTag {
+                    number: 201,
+                    at_us: 0,
+                }),
+            };
+            tell.send(Command::Say(button.into())).unwrap();
+        }
+        Event::InputDone(number, _) => {
+            done.lock().unwrap().push(*number);
+            if *number == 201 {
+                tell.send(Command::End("done".into())).unwrap();
+            }
+        }
+        _ => {}
+    })
+    .await;
+    assert_eq!(report.ended, "done");
+    assert_eq!(*done.lock().unwrap(), (1..=201).collect::<Vec<_>>());
+    assert_eq!(real.reason().await, "done");
+    let (extended, code, button) = (true, 0x5b, Button::Left);
+    let mut expected: Vec<Act> = (1..=200).map(|x| Act::Move { x, y: 7 }).collect();
+    expected.extend([
+        Act::Key {
+            code,
+            extended,
+            down: true,
+        },
+        Act::Move { x: 5, y: 6 },
+        Act::Button { button, down: true },
+        // Nobody let go of these.
+        Act::Button {
+            button,
+            down: false,
+        },
+        Act::Key {
+            code,
+            extended,
+            down: false,
+        },
+    ]);
+    for _ in 0..100 {
+        if real.input.acts().len() >= expected.len() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(*real.input.acts(), expected);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_lost_viewer_comes_back_to_the_picture(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let options = real.start(&line.address).await;
+    let (say, commands) = mpsc::unbounded_channel();
+    let (seen, joined) = (Mutex::new(0u32), Mutex::new(0u32));
+    let report = headless::view_with(options, 120, LIMIT, say, commands, |event| match event {
+        Event::State(State::Joined) => *joined.lock().unwrap() += 1,
+        Event::Picture(_) => {
+            let mut seen = seen.lock().unwrap();
+            *seen += 1;
+            if *seen == 40 || *seen == 80 {
+                line.cut();
+            }
+        }
+        _ => {}
+    })
+    .await;
+    println!("{report}");
+    assert_eq!(*joined.lock().unwrap(), 3);
+    assert_eq!((report.pictures, report.wrong), (120, 0));
+    assert_eq!(real.reason().await, "it has seen enough");
+    // Whoever listens on the way, TLS or not, finds nothing to look at: not
+    // what is shown, not even that it is a picture.
+    let heard = line.heard.lock().unwrap();
+    assert!(heard.len() > 100 * 320 * 180 * 4);
+    let white = heard.windows(64).any(|w| w == [0xff; 64]);
+    assert!(!white, "pixels can be read on the way");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_policy_ends_it_at_the_device_too(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, commands) = mpsc::unbounded_channel();
+    let report = headless::view_with(options, 1000, LIMIT, say, commands, |event| {
+        if matches!(event, Event::Picture(p) if p.frame.number == 5) {
+            real.policy.send_replace(Some(wire::Policy::default()));
+        }
+    })
+    .await;
+    let reason = "this device's policy has Remote Access off";
+    assert_eq!(report.ended, reason);
+    assert_eq!(real.reason().await, reason);
+}

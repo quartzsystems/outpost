@@ -20,7 +20,10 @@ members = [
     "src/remote/session",
     "src/platform/service",
     "src/platform/updates",
+    "src/platform/video",
+    "src/platform/capture",
     "src/platform/facts",
+    "src/platform/input",
     "src/platform/pty",
     "src/agent/link",
     "src/agent/update",
@@ -33,6 +36,7 @@ members = [
     "src/agent/outpost-remote-agent",
     "src/agent/outpost-setup",
     "src/agent/sim",
+    "src/viewer/client",
     "src/server/http",
     "src/server/api",
     "src/server/outpost",
@@ -57,4 +61,15 @@ strip = true
 
 # Password hashing is slow unoptimized; keep debug builds and tests usable.
 [profile.dev.package.argon2]
+opt-level = 3
+
+# Sessions are encrypted in tests and debug builds as well, where these are
+# slower than any network otherwise.
+[profile.dev.package.chacha20]
+opt-level = 3
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.dev.package.poly1305]
 opt-level = 3

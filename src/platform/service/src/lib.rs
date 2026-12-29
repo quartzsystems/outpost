@@ -23,7 +23,12 @@ pub mod os;
 #[cfg(unix)]
 mod unix;
 
+#[cfg(windows)]
+pub mod attention;
 pub mod contained;
+#[cfg(windows)]
+pub mod desktop;
+pub mod usage;
 
 use std::path::{Path, PathBuf};
 
