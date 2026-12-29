@@ -11,11 +11,11 @@ use egui::{ClippedPrimitive, TextureId, TexturesDelta};
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
 use wgpu::{
     Backends, Color, CommandEncoderDescriptor, CompositeAlphaMode, CurrentSurfaceTexture, Device,
-    DeviceDescriptor, Extent3d, FilterMode, Instance, InstanceDescriptor, LoadOp, Operations,
-    PowerPreference, PresentMode, Queue, RenderPassColorAttachment, RenderPassDescriptor,
-    RequestAdapterOptions, StoreOp, Surface, SurfaceColorSpace, SurfaceConfiguration,
-    TexelCopyBufferLayout, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
-    TextureViewDescriptor,
+    DeviceDescriptor, Extent3d, FilterMode, Instance, InstanceDescriptor, InstanceFlags, LoadOp,
+    Operations, PowerPreference, PresentMode, Queue, RenderPassColorAttachment,
+    RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceColorSpace,
+    SurfaceConfiguration, TexelCopyBufferLayout, TextureDescriptor, TextureDimension,
+    TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 use winit::window::Window;
 
@@ -23,6 +23,10 @@ use crate::decode::{Bench, Decoded, Memory};
 
 /// The colors are what they are: no format here changes them.
 const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
+/// So many textures and buffers may be in use at once. Room for all of them is
+/// set aside at the start: the default of a million took 175 MB, for the few
+/// dozen a viewer has.
+const BINDINGS: u32 = 4096;
 
 pub struct Canvas {
     surface: Surface<'static>,
@@ -66,6 +70,9 @@ impl Canvas {
         let size = window.inner_size();
         let mut about = InstanceDescriptor {
             backends: Backends::PRIMARY,
+            // No checks by Direct3D, nor extra shaders of wgpu's: they take
+            // 50 MB, and only what is built for debugging would have them.
+            flags: InstanceFlags::empty(),
             ..InstanceDescriptor::new_without_display_handle()
         };
         // A picture is drawn when it is there, not when the display has shown
@@ -88,16 +95,23 @@ impl Canvas {
             label: Some("viewer"),
             // There is little to draw: no large reserves for it.
             memory_hints: wgpu::MemoryHints::MemoryUsage,
-            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            required_limits: wgpu::Limits {
+                max_non_sampler_bindings: BINDINGS,
+                ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+            },
             ..DeviceDescriptor::default()
         }))
         .map_err(|e| format!("The graphics adapter cannot be used: {e}."))?;
         let can = surface.get_capabilities(&adapter);
-        let present_mode = if can.present_modes.contains(&PresentMode::Mailbox) {
+        let (present_mode, in_flight) = if can.present_modes.contains(&PresentMode::Mailbox) {
             // The newest picture at the next refresh, and never half of one.
-            PresentMode::Mailbox
+            // With fewer in flight they wait for each other, for which the
+            // driver sets memory aside: 20 MB more with two, and with one
+            // without end.
+            (PresentMode::Mailbox, 3)
         } else {
-            PresentMode::Fifo
+            // Here each is shown, so each more is a refresh later.
+            (PresentMode::Fifo, 2)
         };
         let config = SurfaceConfiguration {
             usage: TextureUsages::RENDER_ATTACHMENT,
@@ -106,7 +120,7 @@ impl Canvas {
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode,
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: in_flight,
             alpha_mode: CompositeAlphaMode::Auto,
             view_formats: Vec::new(),
         };
