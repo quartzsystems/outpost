@@ -33,7 +33,7 @@ const EFFORT: u8 = 2;
 const TILES: usize = 40;
 /// Of what may be sent, as much can be saved up while nothing changes, in
 /// seconds.
-const SAVED: f32 = 0.4;
+pub const SAVED: f32 = 0.4;
 
 /// What a tile is sent as: one color, a list of them, or waves of a level.
 const ONE: u8 = 0;

@@ -13,7 +13,11 @@ use std::{
 };
 
 use capture::{Change, Device, Display, Picture, Source, pattern::Pattern};
-use session::{frames::Frame, rate::most, timing::now_us};
+use session::{
+    frames::Frame,
+    rate::{Target, most},
+    timing::now_us,
+};
 use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
     Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, Side, StartStream,
@@ -340,6 +344,37 @@ const ALL_FAILED: u32 = 2;
 /// What happened longer ago has nothing to do with it.
 const ANOTHER_TIME: Duration = Duration::from_secs(10);
 
+/// Screens are not in step with us: a little early will do.
+const EARLY_US: i64 = 3_000;
+/// Of our own codec, pictures may be ahead of the line by so much: by more
+/// than the codec saves up, or it would go on spending what it takes for left
+/// over, on a few fine pictures in place of many.
+const AHEAD_US: i64 = (video::tiles::SAVED * 1_250_000.0) as i64;
+
+/// When the next picture may be made, so that there are not more of them than
+/// there may be, nor larger ones than the line is to carry.
+#[derive(Default)]
+struct Pace {
+    due: i64,
+    /// Until when the line is taken by what was sent.
+    taken: i64,
+}
+
+impl Pace {
+    fn is_due(&self, now: i64) -> bool {
+        now >= self.due - EARLY_US && now >= self.taken - AHEAD_US
+    }
+
+    /// One was sent. `bytes` are 0 if its encoder keeps to the rate by itself.
+    fn sent(&mut self, now: i64, bytes: usize, target: Target) {
+        // On the average, and not from one to the next.
+        let each = 1_000_000 / i64::from(target.frames_per_second.max(1));
+        self.due = self.due.max(now - each) + each;
+        let takes = bytes as i64 * 8_000_000 / i64::from(target.bits_per_second.max(1));
+        self.taken = self.taken.max(now) + takes;
+    }
+}
+
 /// Captures, encodes and sends one display.
 struct Show {
     kit: Arc<dyn Kit>,
@@ -436,6 +471,10 @@ impl Show {
         let mut dropped = 0;
         let mut refined = REFINE;
         let mut last_sent = 0;
+        let mut pace = Pace::default();
+        // Where our own codec cannot make pictures small enough, there are
+        // fewer of them.
+        let is_own = encoder.codec() == video::Codec::Tiles;
         loop {
             loop {
                 match self.told.try_recv() {
@@ -466,9 +505,7 @@ impl Show {
             if !(fresh || key || refine) {
                 continue;
             }
-            let pace = 1_000_000 / i64::from(target.frames_per_second);
-            // Screens are not in step with us: a little early will do.
-            if now - last_sent < pace - 3_000 {
+            if !pace.is_due(now) {
                 continue;
             }
             if !self.out.may_send(id, now) {
@@ -485,11 +522,15 @@ impl Show {
                 None => picture,
                 Some(Err(e)) => return Over::Again(Some(e.to_string())),
             };
-            if let Err(e) = self.send(picture, &mut *encoder, key, fresh, dropped) {
-                failed.names.push(encoder.name());
-                tracing::warn!(error = %e, encoder = encoder.name(), "an encoder failed");
-                return Over::Again(None);
-            }
+            let bytes = match self.send(picture, &mut *encoder, key, fresh, dropped) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    failed.names.push(encoder.name());
+                    tracing::warn!(error = %e, encoder = encoder.name(), "an encoder failed");
+                    return Over::Again(None);
+                }
+            };
+            pace.sent(now, if is_own { bytes } else { 0 }, target);
             *trouble = Trouble::default();
             if !fresh {
                 refined += 1;
@@ -573,6 +614,7 @@ impl Show {
         change.picture
     }
 
+    /// How many bytes it was.
     fn send(
         &self,
         picture: &Picture,
@@ -580,8 +622,9 @@ impl Show {
         key: bool,
         fresh: bool,
         dropped: u64,
-    ) -> Result<(), video::Error> {
+    ) -> Result<usize, video::Error> {
         let packet = encoder.encode(picture, key)?;
+        let bytes = packet.data.len();
         let frame = Frame {
             display: self.display.id,
             number: 0,
@@ -597,7 +640,7 @@ impl Show {
             },
         };
         self.out.frame(frame, dropped);
-        Ok(())
+        Ok(bytes)
     }
 }
 
@@ -634,5 +677,51 @@ impl Usages {
                 * 100.0,
             memory_bytes: used.memory,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many pictures of this size go out in ten seconds of a screen that
+    /// changes this often.
+    fn in_ten_seconds(every_us: i64, bytes: usize, target: Target) -> i64 {
+        let (mut pace, mut sent) = (Pace::default(), 0);
+        let mut now = 1_000_000;
+        while now < 11_000_000 {
+            if pace.is_due(now) {
+                pace.sent(now, bytes, target);
+                sent += 1;
+            }
+            now += every_us;
+        }
+        sent
+    }
+
+    #[test]
+    fn there_are_no_more_pictures_than_there_may_be() {
+        for (quality, frames) in [
+            (Quality::Low, 150),
+            (Quality::Medium, 300),
+            (Quality::High, 600),
+        ] {
+            // Screens of 60 Hz, a little more, and 144.
+            for every in [16_667, 15_600, 6_944] {
+                let sent = in_ten_seconds(every, 0, most(quality));
+                assert!((frames - 4..=frames + 2).contains(&sent), "{sent}");
+            }
+        }
+    }
+
+    #[test]
+    fn large_pictures_are_fewer() {
+        for quality in [Quality::Low, Quality::Medium] {
+            let most = most(quality);
+            let bits = in_ten_seconds(16_667, 54_000, most) * 54_000 * 8;
+            let may = i64::from(most.bits_per_second) * 10;
+            // And what may be ahead.
+            assert!((may * 95 / 100..may * 109 / 100).contains(&bits), "{bits}");
+        }
     }
 }

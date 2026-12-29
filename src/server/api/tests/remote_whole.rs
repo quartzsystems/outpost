@@ -1526,9 +1526,12 @@ impl Kit for ThisScreen {
 async fn measure_qualities(pool: PgPool) {
     let input = Recorder::default();
     let real = Real::with(pool, ThisScreen(input.clone()), input).await;
+    real.goes_down().await;
     for (pattern, seconds) in [(true, 6), (false, 6)] {
         for quality in [Quality::Low, Quality::Medium, Quality::High] {
             for codec in [Codec::H264, Codec::Tiles] {
+                // A pretended agent stays only so long.
+                real.comes_up().await;
                 let mut options = real.start(&real.bed.server).await;
                 options.start = StartStream {
                     pattern,
@@ -1543,6 +1546,7 @@ async fn measure_qualities(pool: PgPool) {
                 let what = if pattern { "pattern" } else { "screen" };
                 println!("\n== {what}, {quality:?}, {codec:?}\n{report}");
                 real.reason().await;
+                real.goes_down().await;
             }
         }
     }
