@@ -28,3 +28,9 @@ time = "0.3.55"
 thiserror = "2.0.26"
 lettre = { version = "0.11.27", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "rustls-native-certs", "builder", "hostname"] }
 vault = { version = "0.1.0", path = "../../security/vault" }
+uuid = "1.30.0"
+base64 = "0.23.1"
+tokio-util = { version = "0.7.20", features = ["io"] }
+
+[dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into rmm_command_keys (id, public_key, sealed) values ($1, $2, $3)",
+  "query": "insert into command_keys (id, public_key, sealed) values ($1, $2, $3)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -12,5 +12,5 @@
     },
     "nullable": []
   },
-  "hash": "0c37347fdb1c3332cff61bdfc5aa00c1b0ef100e8cc2aa0c3b6f41abe3446991"
+  "hash": "cc85b6a22581d635d8f03e35e3f8c78c48604f03bf38fa4af36c113884215f0f"
 }

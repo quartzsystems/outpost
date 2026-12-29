@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, sealed from rmm_command_keys for update",
+  "query": "select id, sealed from command_keys for update",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "rmm_command_keys",
+            "table": "command_keys",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Bytea",
         "origin": {
           "Table": {
-            "table": "rmm_command_keys",
+            "table": "command_keys",
             "name": "sealed"
           }
         }
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "3e7c8581ac53bf4bf93fedbd8ad60298e9b25a416ffbef73d7c6c7a2015f914b"
+  "hash": "3b773baae6cc4b431ea76c78411ccf3289eeafea2a471dbe666bc68a98bb973a"
 }

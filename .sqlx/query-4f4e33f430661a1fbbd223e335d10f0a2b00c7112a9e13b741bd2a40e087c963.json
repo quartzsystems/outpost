@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into command_keys (id, public_key, sealed) values ($1, $2, $3)\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f4e33f430661a1fbbd223e335d10f0a2b00c7112a9e13b741bd2a40e087c963"
+}

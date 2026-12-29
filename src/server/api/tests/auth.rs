@@ -460,6 +460,9 @@ async fn every_protected_route_requires_a_session(pool: PgPool) {
         "/api/v1/rmm/agent",
         "/api/v1/rmm/agent/terminal",
         "/api/v1/remote/agent",
+        // Nor have viewers, only a ticket; remote.rs covers them.
+        "/api/v1/remote/agent/session",
+        "/api/v1/remote/viewer",
     ];
     let mut checked = 0;
     for (path, item) in doc["paths"].as_object().unwrap() {

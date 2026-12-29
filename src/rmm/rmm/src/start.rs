@@ -17,7 +17,9 @@ use task::Parameter;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{CommandKeys, Rmm};
+use http::commands::CommandKeys;
+
+use crate::Rmm;
 
 /// How long a run waits for its device unless told otherwise, in seconds.
 pub const DEFAULT_WAIT: u32 = 24 * 60 * 60;

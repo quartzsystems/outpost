@@ -46,10 +46,9 @@ mod updates;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{DefaultBodyLimit, FromRef};
-pub use commands::{CommandKeys, KeyError};
-pub use downloads::{AgentFiles, downloads};
+pub use downloads::downloads;
 use futures_util::{FutureExt, future::join_all};
-use http::{agents::Agents, rate_limit::FailureLimiter};
+use http::{agents::Agents, commands::CommandKeys, files::AgentFiles, rate_limit::FailureLimiter};
 pub use mail::Mailing;
 use tokio::sync::{Notify, broadcast, mpsc};
 use utoipa_axum::{router::OpenApiRouter, routes};

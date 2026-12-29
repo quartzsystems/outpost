@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions set started_at = coalesce(started_at, now()) where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e1ea7c80de0591d0d0ee52ea1be9ee442e4e4fe5a82110a251d4a079b5992f1"
+}

@@ -17,6 +17,7 @@ members = [
     "src/database/db",
     "src/rmm/rmm",
     "src/remote/remote",
+    "src/remote/session",
     "src/platform/service",
     "src/platform/updates",
     "src/platform/facts",

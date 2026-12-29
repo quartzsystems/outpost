@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into remote_sessions (id, device_id, company_id, user_id, ip)\n         values ($1, $2, $3, $4, $5::text::inet)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7fa4553dd2d80e82ababa8b316fbf60395f3d4991391a4ef902d490ca86fbb82"
+}

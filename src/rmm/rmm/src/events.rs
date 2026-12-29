@@ -37,7 +37,7 @@ use uuid::Uuid;
 use crate::{
     Rmm,
     alerts::AlertView,
-    devices::{AgentView, DevicePatchingView, DeviceView},
+    devices::{AgentView, DevicePatchingView, DeviceView, RemoteUserView},
     jobs::{OutputPiece, RunCountsView, RunStatusView},
     live::SampleView,
     patching::UpdateProgressView,
@@ -102,6 +102,13 @@ pub enum DeviceStreamEvent {
     Updated { device: Box<DeviceView> },
     /// A device was archived.
     Removed { device_id: Uuid },
+    /// A remote desktop session with a device started or ended.
+    RemoteSession {
+        device_id: Uuid,
+        /// Null when it ended.
+        #[schema(required = true)]
+        remote_user: Option<RemoteUserView>,
+    },
     /// What a device you watch measured, oldest first. The first after
     /// watching are of the last two minutes, and may repeat some.
     Samples {
@@ -201,6 +208,10 @@ impl Watcher {
                 device: Box::new(DeviceView::new((*device).clone(), &self.rmm.agents)),
             },
             DeviceChange::Removed => DeviceStreamEvent::Removed { device_id },
+            DeviceChange::RemoteSession(user) => DeviceStreamEvent::RemoteSession {
+                device_id,
+                remote_user: user.map(Into::into),
+            },
         })
     }
 

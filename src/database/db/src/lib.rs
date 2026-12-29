@@ -30,6 +30,7 @@ pub mod migrate;
 pub mod packages;
 pub mod password_resets;
 pub mod policies;
+pub mod remote_sessions;
 pub mod roles;
 pub mod rotation;
 pub mod scheduled_tasks;

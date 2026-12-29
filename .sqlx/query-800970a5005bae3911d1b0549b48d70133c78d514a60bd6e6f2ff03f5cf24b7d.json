@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, public_key, sealed, retired_at is not null as \"retired!\"\n           from rmm_command_keys order by retired_at desc nulls first",
+  "query": "select id, public_key, sealed, retired_at is not null as \"retired!\"\n           from command_keys order by retired_at desc nulls first",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "rmm_command_keys",
+            "table": "command_keys",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Bytea",
         "origin": {
           "Table": {
-            "table": "rmm_command_keys",
+            "table": "command_keys",
             "name": "public_key"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Bytea",
         "origin": {
           "Table": {
-            "table": "rmm_command_keys",
+            "table": "command_keys",
             "name": "sealed"
           }
         }
@@ -53,5 +53,5 @@
       null
     ]
   },
-  "hash": "b7e09740ec6a79287663986975f4616de0e68c76e469dc9b2d960f282281e2dd"
+  "hash": "800970a5005bae3911d1b0549b48d70133c78d514a60bd6e6f2ff03f5cf24b7d"
 }

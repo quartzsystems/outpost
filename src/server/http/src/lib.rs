@@ -4,12 +4,16 @@
 
 //! What `api`, `rmm` and `remote` share as HTTP servers: problem+json errors,
 //! extractors that reject with them, the signed-in session a handler reads,
-//! the client's address, the rate limits and sending e-mail.
+//! the client's address, the rate limits, sending e-mail, the keys that sign
+//! what devices are told, and the programs they download.
 
 pub mod agents;
 pub mod client_ip;
+pub mod commands;
+pub mod devices;
 pub mod error;
 pub mod extract;
+pub mod files;
 pub mod mailer;
 pub mod policies;
 pub mod rate_limit;

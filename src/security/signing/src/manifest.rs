@@ -108,7 +108,7 @@ impl fmt::Display for Version {
 /// One binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binary {
-    /// `outpost-agent`, `outpost-remote-agent` or `outpost-setup`.
+    /// One of [`PROGRAMS`].
     pub program: String,
     pub system: System,
     pub arch: String,
@@ -132,8 +132,13 @@ pub struct Manifest {
     pub binaries: Vec<Binary>,
 }
 
-/// The programs a manifest lists.
-pub const PROGRAMS: [&str; 3] = ["outpost-agent", "outpost-remote-agent", "outpost-setup"];
+/// The programs a manifest lists, those of them that there are.
+pub const PROGRAMS: [&str; 4] = [
+    "outpost-agent",
+    "outpost-remote-agent",
+    "outpost-setup",
+    "outpost-viewer",
+];
 
 /// The file name of `program` for `system`, for example
 /// `outpost-agent-windows-x86_64.exe`.

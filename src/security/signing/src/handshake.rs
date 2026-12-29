@@ -22,6 +22,8 @@ pub enum Role {
     Remote,
     /// `outpost-agent`, on the connection of one terminal.
     Terminal,
+    /// `outpost-remote-agent`, on the connection of one remote session.
+    RemoteSession,
 }
 
 impl Role {
@@ -34,6 +36,7 @@ impl Role {
             Self::Rmm => "/api/v1/rmm/agent",
             Self::Remote => "/api/v1/remote/agent",
             Self::Terminal => "/api/v1/rmm/agent/terminal",
+            Self::RemoteSession => "/api/v1/remote/agent/session",
         }
     }
 
@@ -42,6 +45,7 @@ impl Role {
             Self::Rmm => "rmm",
             Self::Remote => "remote",
             Self::Terminal => "terminal",
+            Self::RemoteSession => "remote session",
         }
     }
 
@@ -49,7 +53,7 @@ impl Role {
     pub const fn program(self) -> &'static str {
         match self {
             Self::Rmm | Self::Terminal => "outpost-agent",
-            Self::Remote => "outpost-remote-agent",
+            Self::Remote | Self::RemoteSession => "outpost-remote-agent",
         }
     }
 }
@@ -100,6 +104,38 @@ impl Handshake<'_> {
             self.device_id.as_bytes(),
             self.role.as_str().as_bytes(),
             self.host.as_bytes(),
+        ])
+    }
+
+    pub fn sign(&self, key: &Key) -> [u8; SIGNATURE_LEN] {
+        key.sign(&self.message())
+    }
+
+    pub fn verify(&self, key: &PublicKey, signature: &[u8]) -> Result<(), Error> {
+        key.verify(&self.message(), signature)
+    }
+}
+
+/// First in what a device signs of its half of a session's key exchange.
+const SESSION_CONTEXT: &str = "outpost remote session key v1";
+
+/// A device's word that a key for one remote session is its own: whoever is in
+/// between cannot put another in its place.
+#[derive(Debug, Clone, Copy)]
+pub struct SessionKey<'a> {
+    pub session_id: &'a str,
+    /// The viewer's half, as the signed order had it.
+    pub viewer: &'a [u8],
+    pub device: &'a [u8],
+}
+
+impl SessionKey<'_> {
+    fn message(&self) -> Vec<u8> {
+        framed(&[
+            SESSION_CONTEXT.as_bytes(),
+            self.session_id.as_bytes(),
+            self.viewer,
+            self.device,
         ])
     }
 

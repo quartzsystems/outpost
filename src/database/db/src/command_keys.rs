@@ -26,7 +26,7 @@ pub struct Stored {
 pub async fn all<'e>(ex: impl PgExecutor<'e>) -> Result<Vec<Stored>, Error> {
     Ok(sqlx::query!(
         r#"select id, public_key, sealed, retired_at is not null as "retired!"
-           from rmm_command_keys order by retired_at desc nulls first"#
+           from command_keys order by retired_at desc nulls first"#
     )
     .fetch_all(ex)
     .await?
@@ -48,7 +48,7 @@ pub async fn create_first(
     sealed: &[u8],
 ) -> Result<(), Error> {
     sqlx::query!(
-        "insert into rmm_command_keys (id, public_key, sealed) values ($1, $2, $3)
+        "insert into command_keys (id, public_key, sealed) values ($1, $2, $3)
          on conflict do nothing",
         id,
         public_key,
@@ -66,11 +66,11 @@ pub async fn replace(
     public_key: &[u8],
     sealed: &[u8],
 ) -> Result<(), Error> {
-    sqlx::query!("update rmm_command_keys set retired_at = now() where retired_at is null")
+    sqlx::query!("update command_keys set retired_at = now() where retired_at is null")
         .execute(&mut *conn)
         .await?;
     sqlx::query!(
-        "insert into rmm_command_keys (id, public_key, sealed) values ($1, $2, $3)",
+        "insert into command_keys (id, public_key, sealed) values ($1, $2, $3)",
         id,
         public_key,
         sealed,
@@ -83,7 +83,7 @@ pub async fn replace(
 /// Deletes the former keys no device trusts any more.
 pub async fn forget_unused(pool: &PgPool) -> Result<u64, Error> {
     Ok(sqlx::query!(
-        "delete from rmm_command_keys k where retired_at is not null
+        "delete from command_keys k where retired_at is not null
          and not exists (select 1 from rmm_devices d
                          where d.command_key = k.public_key and d.archived_at is null)"
     )

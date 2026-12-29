@@ -244,7 +244,7 @@ up an alert.
 ## Tasks
 
 **Signed commands.** TLS may end at a proxy, so a device does nothing merely because it
-arrived over its connection. The server has an Ed25519 command key (`rmm_command_keys`,
+arrived over its connection. The server has an Ed25519 command key (`command_keys`,
 its private half sealed). A device gets the public half when it enrolls and keeps it in
 `device.toml`; one enrolled before there was a key takes the first it is sent. Every job
 and every terminal ticket is signed over its purpose, the device, the run or session, an

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update command_keys set retired_at = now() where retired_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b876ef771beecf6db5b5a0b5f75bf85b4efd2443a6064244cb704c73b8651aae"
+}

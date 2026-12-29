@@ -657,6 +657,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote/agent/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The WebSocket `outpost-remote-agent` opens for a session it was asked for. */
+        get: operations["connectRemoteAgentSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/devices/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who had a remote desktop session with a device, the latest 200, newest
+         *     first.
+         */
+        get: operations["listRemoteSessions"];
+        put?: never;
+        /**
+         * Start a remote desktop session with a Windows device that is online. Open
+         *     the link it answers with to have the viewer join.
+         */
+        post: operations["startRemoteSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one remote desktop session. */
+        get: operations["getRemoteSession"];
+        put?: never;
+        post?: never;
+        /** End a remote desktop session, one's own or somebody else's. */
+        delete: operations["endRemoteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/remote/status": {
         parameters: {
             query?: never;
@@ -666,6 +725,26 @@ export interface paths {
         };
         /** The state of the remote desktop component. */
         get: operations["remoteStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/viewer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The WebSocket of a viewer. Binary messages, as in
+         *     `src/protocol/wire/proto/remote.proto`: the ticket first.
+         */
+        get: operations["connectViewer"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2945,6 +3024,12 @@ export interface components {
         } | {
             /** Format: uuid */
             device_id: string;
+            remote_user: components["schemas"]["RemoteUserView"] | null;
+            /** @enum {string} */
+            type: "remote_session";
+        } | {
+            /** Format: uuid */
+            device_id: string;
             samples: components["schemas"]["SampleView"][];
             /** @enum {string} */
             type: "samples";
@@ -3147,6 +3232,7 @@ export interface components {
             os_version: string;
             patching: components["schemas"]["DevicePatchingView"];
             policy: components["schemas"]["DevicePolicyView"];
+            remote_user: components["schemas"]["RemoteUserView"] | null;
             /**
              * Format: int64
              * @description A shorter id for addresses, such as `/devices/123456789`.
@@ -3799,6 +3885,18 @@ export interface components {
              */
             wait_seconds?: number | null;
         };
+        /** @description What opens the viewer. */
+        NewRemoteSession: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The address that opens the viewer on this session. Good once, for 60
+             *     seconds.
+             */
+            link: string;
+        };
         NewTerminal: {
             /**
              * Format: int32
@@ -4061,12 +4159,58 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        RemoteSessionList: {
+            items: components["schemas"]["RemoteSessionView"][];
+        };
+        /** @description The user of a session. */
+        RemoteSessionUser: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Who had a remote desktop session, and how it ended. */
+        RemoteSessionView: {
+            /** Format: int64 */
+            bytes_to_device: number;
+            /** Format: int64 */
+            bytes_to_viewer: number;
+            capture: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            device_id: string;
+            /** @description What the device encoded and captured with; empty until it has said. */
+            encoder: string;
+            end_reason: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The address it was asked for from. */
+            ip: string | null;
+            /** @description How the two reached each other: `relay`, through this server. */
+            path: string;
+            /**
+             * Format: date-time
+             * @description When viewer and device were first joined; null if they never were.
+             */
+            started_at: string | null;
+            user: components["schemas"]["RemoteSessionUser"];
+        };
         /** @description Whether the remote desktop component is running. */
         RemoteStatus: {
             /** @description Always `remote`. */
             component: string;
             /** @description Always `ok`: a component that is not running does not answer. */
             status: string;
+        };
+        /** @description Who has a remote desktop session with a device now. */
+        RemoteUserView: {
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            user_id: string;
+            user_name: string;
         };
         /** @description The address to send a link to. */
         RequestPasswordReset: {
@@ -7052,6 +7196,195 @@ export interface operations {
             };
         };
     };
+    connectRemoteAgentSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected; the server speaks first */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listRemoteSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteSessionList"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startRemoteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What opens the viewer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewRemoteSession"];
+                };
+            };
+            /** @description Needs remote.connect */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is no Windows device (`not_supported`), its policy has Remote Access off (`remote_access_off`), its remote agent is offline (`offline`), somebody has a session with it (`in_use`), or this server has no https:// site URL (`site_url_required`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRemoteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Remote session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteSessionView"];
+                };
+            };
+            /** @description No such session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endRemoteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Remote session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It ends, or had ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs remote.connect */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     remoteStatus: {
         parameters: {
             query?: never;
@@ -7081,6 +7414,42 @@ export interface operations {
             };
             /** @description The user may not use administration */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectViewer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected; the viewer speaks first */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a WebSocket request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many tickets that were not good */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

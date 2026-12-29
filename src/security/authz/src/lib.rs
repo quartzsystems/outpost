@@ -143,6 +143,10 @@ pub enum Action {
     TerminalOpen,
     /// See who opened terminals on the company's devices.
     TerminalRead,
+    /// Start or end a remote desktop session with a device of the company.
+    RemoteConnect,
+    /// See who had remote desktop sessions with the company's devices.
+    RemoteSessionRead,
     /// See one's own second-factor status.
     MfaRead,
     /// Set up, confirm or turn off one's own second factor, or get new
@@ -290,9 +294,14 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (TaskRun, Resource::Company(company)) => {
             actor.can(P::ScriptsRun) && actor.in_company(company)
         }
-        (JobRead | TerminalRead, Resource::Company(company)) => actor.in_company(company),
+        (JobRead | TerminalRead | RemoteSessionRead, Resource::Company(company)) => {
+            actor.in_company(company)
+        }
         (TerminalOpen, Resource::Company(company)) => {
             actor.can(P::TerminalConnect) && actor.in_company(company)
+        }
+        (RemoteConnect, Resource::Company(company)) => {
+            actor.can(P::RemoteConnect) && actor.in_company(company)
         }
         (MfaRead | MfaManage, Resource::User(user)) => user == actor.user_id,
         (UserMfaReset, Resource::User(_)) => actor.can(P::UsersManage),

@@ -9,7 +9,10 @@ use std::error::Error;
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=proto");
-    let files = protox::compile(["proto/agent.proto"], ["proto"])?;
-    prost_build::Config::new().compile_fds(files)?;
+    let files = protox::compile(["proto/agent.proto", "proto/remote.proto"], ["proto"])?;
+    // Pictures are handed on without being copied.
+    prost_build::Config::new()
+        .bytes([".outpost.remote.v1.FramePart.data"])
+        .compile_fds(files)?;
     Ok(())
 }

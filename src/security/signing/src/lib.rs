@@ -8,8 +8,8 @@
 //!
 //! - A **device key** is made on the device by the installer and never leaves
 //!   it. Both agents sign the server's challenge with it ([`Handshake`]).
-//! - The **command key** is made by the server. It signs every job and every
-//!   terminal a device is to open ([`Command`]).
+//! - The **command key** is made by the server. It signs every job, every
+//!   terminal and every remote session a device is to open ([`Command`]).
 //! - The **agent signing key** is held by the release process, never by a
 //!   server. It signs the [`manifest`] that lists the agent binaries.
 
@@ -19,7 +19,7 @@ mod key;
 pub mod manifest;
 
 pub use command::{Command, Purpose};
-pub use handshake::{CHALLENGE_LEN, Handshake, Role, challenge, host_of};
+pub use handshake::{CHALLENGE_LEN, Handshake, Role, SessionKey, challenge, host_of};
 pub use key::{Key, PUBLIC_KEY_LEN, PublicKey, SIGNATURE_LEN, sha256, sha256_hex};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

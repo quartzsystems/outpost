@@ -100,6 +100,10 @@ id_type!(
     TerminalSessionId
 );
 id_type!(
+    /// Identifies a remote desktop session.
+    RemoteSessionId
+);
+id_type!(
     /// Identifies an update of an operating system.
     UpdateId
 );

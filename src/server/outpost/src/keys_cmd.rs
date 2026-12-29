@@ -228,7 +228,7 @@ mod tests {
         let auth = db::instance_keys::load_or_create(pool, master, db::instance_keys::AUTH)
             .await
             .unwrap();
-        let commands = rmm::CommandKeys::throwaway().unwrap();
+        let commands = http::commands::CommandKeys::throwaway().unwrap();
         api::app(api::AppState::new(pool.clone(), auth, commands))
     }
 

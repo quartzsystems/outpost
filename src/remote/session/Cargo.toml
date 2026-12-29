@@ -1,0 +1,24 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "session"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = "1.12.2"
+chacha20poly1305 = "0.11.0"
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+sha2 = "0.11.3"
+thiserror = "2.0.27"
+wire = { version = "0.1.0", path = "../../protocol/wire" }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize", "static_secrets"] }
+zeroize = "1.9.2"

@@ -18,6 +18,8 @@ pub enum Purpose {
     CommandKey,
     /// Install updates as this policy says, or no longer.
     UpdatePolicy,
+    /// Join a remote desktop session with this viewer.
+    RemoteSession,
 }
 
 impl Purpose {
@@ -27,6 +29,7 @@ impl Purpose {
             Self::Terminal => "terminal",
             Self::CommandKey => "command key",
             Self::UpdatePolicy => "update policy",
+            Self::RemoteSession => "remote session",
         }
     }
 }

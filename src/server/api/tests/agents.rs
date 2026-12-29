@@ -720,14 +720,18 @@ async fn a_token_opens_the_installer_and_its_scripts(pool: PgPool) {
 fn a_damaged_directory_of_agents_is_noticed() {
     let key = Key::generate().unwrap();
     let dir = agents_dir(&key);
-    assert!(rmm::AgentFiles::load(dir.path()).unwrap().is_some());
+    assert!(http::files::AgentFiles::load(dir.path()).unwrap().is_some());
     let file = dir.path().join("outpost-agent-linux-x86_64");
     std::fs::write(&file, "short").unwrap();
-    assert!(rmm::AgentFiles::load(dir.path()).is_err());
+    assert!(http::files::AgentFiles::load(dir.path()).is_err());
     std::fs::remove_file(&file).unwrap();
-    assert!(rmm::AgentFiles::load(dir.path()).is_err());
+    assert!(http::files::AgentFiles::load(dir.path()).is_err());
     let empty = tempfile::tempdir().unwrap();
-    assert!(rmm::AgentFiles::load(empty.path()).unwrap().is_none());
+    assert!(
+        http::files::AgentFiles::load(empty.path())
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]

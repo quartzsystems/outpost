@@ -33,6 +33,7 @@ message ServerMessage {
     TerminalEnd terminal_end = 17;
     UpdatePolicy update_policy = 18;
     UpdateReportWanted update_report_wanted = 19;
+    OpenRemoteSession open_remote_session = 20;
   }
 }
 
@@ -57,6 +58,8 @@ message AgentMessage {
     PatchingState patching_state = 16;
     UpdateReportHash update_report_hash = 17;
     UpdateReportPart update_report_part = 18;
+    // Only on a remote session's own connection, first.
+    RemoteTicket remote_ticket = 19;
   }
 }
 
@@ -119,6 +122,7 @@ message CommandRefused {
     PURPOSE_TERMINAL = 2;
     PURPOSE_COMMAND_KEY = 3;
     PURPOSE_UPDATE_POLICY = 4;
+    PURPOSE_REMOTE_SESSION = 5;
   }
   Purpose purpose = 1;
   // Of the run or the session, or the update policy's version; empty for a
@@ -765,4 +769,20 @@ message UpdateInstall {
   string error = 8;
   // It takes effect with the next restart.
   bool restart_needed = 9;
+}
+
+// Join a remote desktop session: outpost-remote-agent opens a connection for
+// it, and presents the same ticket there.
+message OpenRemoteSession {
+  RemoteTicket ticket = 1;
+}
+
+message RemoteTicket {
+  string session_id = 1;
+  // By the device's clock, in seconds since 1970.
+  int64 expires_at = 2;
+  // By the server's command key; see signing::Command.
+  bytes signature = 3;
+  // An encoded outpost.remote.v1.SessionOrder, exactly as signed.
+  bytes order = 4;
 }

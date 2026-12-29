@@ -44,6 +44,7 @@ patching = { path = "../../core/patching" }
 release = { path = "../../core/release" }
 rmm = { path = "../../rmm/rmm" }
 serde_json = "1.0.157"
+session = { path = "../../remote/session" }
 signing = { path = "../../security/signing" }
 sim = { path = "../../agent/sim" }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }

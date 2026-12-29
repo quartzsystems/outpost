@@ -39,7 +39,7 @@ use http::{
 use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, OsFamily, TerminalSessionId, UserId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use signing::{Command, Purpose};
+use signing::{Command, Purpose, Role};
 use tokio::{
     sync::{mpsc, watch},
     time::{Instant, MissedTickBehavior, interval, sleep_until, timeout},
@@ -653,8 +653,11 @@ pub async fn connect_device(
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
     let terminals = rmm.terminals.clone();
-    rmm.agents
-        .accept_terminal(upgrade, ip, move |device, mut socket| async move {
+    rmm.agents.accept_one(
+        Role::Terminal,
+        upgrade,
+        ip,
+        move |device, mut socket| async move {
             // Which one it is for: with the ticket it was given.
             let ticket = loop {
                 match socket.recv().await {
@@ -678,7 +681,8 @@ pub async fn connect_device(
                 open.signature = vec![0];
                 let _ = open.events.send(Event::Device(Box::new(socket)));
             }
-        })
+        },
+    )
 }
 
 #[derive(Debug, Serialize)]

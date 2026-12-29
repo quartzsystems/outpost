@@ -165,7 +165,7 @@ async fn reseal_command_keys(
     old: &vault::DataKey,
     new: &vault::DataKey,
 ) -> Result<u64, Error> {
-    let keys = sqlx::query!("select id, sealed from rmm_command_keys for update")
+    let keys = sqlx::query!("select id, sealed from command_keys for update")
         .fetch_all(&mut *tx)
         .await?;
     for k in &keys {
@@ -175,7 +175,7 @@ async fn reseal_command_keys(
         let sealed = new.seal(&plain, k.id.as_bytes()).map_err(corrupt)?;
         new.open(&sealed, k.id.as_bytes()).map_err(corrupt)?;
         sqlx::query!(
-            "update rmm_command_keys set sealed = $2 where id = $1",
+            "update command_keys set sealed = $2 where id = $1",
             k.id,
             sealed
         )

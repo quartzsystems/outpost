@@ -1,0 +1,302 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! How much the device sends: what the path carries, and never more, so that a
+//! picture is late by as little as it can be.
+//!
+//! The viewer says when it has a frame. One that took longer than the
+//! quickest lately has waited somewhere. When frames wait, quality goes down
+//! first and then the number of frames; when they do not, the number goes up
+//! first and then quality. While too much is on its way, nothing is encoded at
+//! all: the next frame is made when it can be sent, from what the screen shows
+//! then.
+
+use std::collections::VecDeque;
+
+pub const MOST_BITS: u32 = 30_000_000;
+pub const FEWEST_BITS: u32 = 500_000;
+const FIRST_BITS: u32 = 10_000_000;
+pub const MOST_FRAMES: u32 = 60;
+/// The steps between.
+const FRAMES: [u32; 4] = [60, 30, 20, 10];
+
+/// Frames wait: act.
+const LATE_US: i64 = 40_000;
+/// They do not: more may be tried.
+const PROMPT_US: i64 = 15_000;
+/// Between two steps down, for the first to take effect.
+const SETTLE_US: i64 = 300_000;
+/// It has gone well for this long before a step up.
+const CALM_US: i64 = 1_000_000;
+/// How far back the quickest is looked for. The path may have changed since.
+const BASE_US: i64 = 10_000_000;
+/// Frames that may be on their way beyond what the round trip accounts for.
+const SLACK_US: i64 = 50_000;
+
+/// What to encode with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
+    pub bits_per_second: u32,
+    pub frames_per_second: u32,
+}
+
+struct Sent {
+    number: u64,
+    at: i64,
+    bytes: usize,
+}
+
+pub struct Rate {
+    bits: u32,
+    step: usize,
+    on_the_way: VecDeque<Sent>,
+    /// When frames arrived and how long they took, for the quickest.
+    took: VecDeque<(i64, i64)>,
+    stepped_down: i64,
+    /// Since when nothing has waited.
+    calm_since: i64,
+    /// What was sent lately, to know whether the target is made use of.
+    sent: VecDeque<(i64, usize)>,
+}
+
+impl Default for Rate {
+    fn default() -> Self {
+        Self {
+            bits: FIRST_BITS,
+            step: 0,
+            on_the_way: VecDeque::new(),
+            took: VecDeque::new(),
+            stepped_down: i64::MIN / 2,
+            calm_since: 0,
+            sent: VecDeque::new(),
+        }
+    }
+}
+
+impl Rate {
+    pub fn target(&self) -> Target {
+        Target {
+            bits_per_second: self.bits,
+            frames_per_second: FRAMES[self.step],
+        }
+    }
+
+    fn quickest(&self) -> Option<i64> {
+        self.took.iter().map(|(_, t)| *t).min()
+    }
+
+    /// Whether a frame encoded now would be sent at once.
+    pub fn may_send(&self, now: i64) -> bool {
+        let Some(oldest) = self.on_the_way.front() else {
+            return true;
+        };
+        // Before the first answer nothing is known of the path: a few go out.
+        let Some(quickest) = self.quickest() else {
+            return self.on_the_way.len() < 3;
+        };
+        now - oldest.at < quickest + SLACK_US
+    }
+
+    pub fn sent(&mut self, number: u64, bytes: usize, now: i64) {
+        self.on_the_way.push_back(Sent {
+            number,
+            at: now,
+            bytes,
+        });
+        self.sent.push_back((now, bytes));
+        while self
+            .sent
+            .front()
+            .is_some_and(|(at, _)| now - at > 1_000_000)
+        {
+            self.sent.pop_front();
+        }
+    }
+
+    /// The viewer has this frame, and with it all before.
+    pub fn arrived(&mut self, number: u64, now: i64) {
+        let mut took = None;
+        while self.on_the_way.front().is_some_and(|s| s.number <= number) {
+            if let Some(s) = self.on_the_way.pop_front() {
+                // The time its own bytes need on the way is no waiting.
+                let own = s.bytes as i64 * 8_000_000 / i64::from(self.bits.max(1));
+                took = Some((now - s.at, own.min(LATE_US)));
+            }
+        }
+        let Some((took, own)) = took else { return };
+        self.took.push_back((now, took));
+        while self.took.front().is_some_and(|(at, _)| now - at > BASE_US) {
+            self.took.pop_front();
+        }
+        let waited = took - self.quickest().unwrap_or(took) - own;
+        if waited > LATE_US {
+            self.down(now);
+        } else if waited > PROMPT_US {
+            self.calm_since = now;
+        } else {
+            self.up(now);
+        }
+    }
+
+    /// Called when a frame is held back because of what is still on its way.
+    pub fn held_back(&mut self, now: i64) {
+        if let Some(oldest) = self.on_the_way.front() {
+            let quickest = self.quickest().unwrap_or(LATE_US);
+            if now - oldest.at > quickest + SLACK_US + LATE_US {
+                self.down(now);
+            }
+        }
+    }
+
+    fn down(&mut self, now: i64) {
+        self.calm_since = now;
+        if now - self.stepped_down < SETTLE_US {
+            return;
+        }
+        self.stepped_down = now;
+        // Below this a sharp picture less often is worth more.
+        let enough = 1_500_000;
+        if self.bits > enough {
+            self.bits = (self.bits / 10 * 7).max(enough);
+        } else if self.step + 1 < FRAMES.len() {
+            self.step += 1;
+        } else {
+            self.bits = (self.bits / 10 * 7).max(FEWEST_BITS);
+        }
+    }
+
+    fn up(&mut self, now: i64) {
+        if now - self.calm_since < CALM_US {
+            return;
+        }
+        if self.step > 0 {
+            self.step -= 1;
+            self.calm_since = now;
+        } else if self.bits < MOST_BITS && self.is_used() {
+            self.bits = (self.bits / 100 * 115).min(MOST_BITS);
+            self.calm_since = now;
+        }
+    }
+
+    /// Whether what is sent comes near the target: only then does it say
+    /// that the path would carry more.
+    fn is_used(&self) -> bool {
+        let bytes: usize = self.sent.iter().map(|(_, b)| b).sum();
+        bytes as u64 * 8 > u64::from(self.bits) / 2
+    }
+
+    /// The connection is another one: nothing sent before arrives any more.
+    pub fn reconnected(&mut self) {
+        self.on_the_way.clear();
+        self.took.clear();
+        self.sent.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A screen that always changes, over a line of this many bits a second.
+    /// How long frames took at the end, and the target then.
+    fn over(line: impl Fn(i64) -> i64, delay: i64, seconds: i64) -> (i64, Target, u32) {
+        let mut rate = Rate::default();
+        let (mut free_at, mut number) = (0i64, 0u64);
+        let mut arriving: VecDeque<(i64, u64, i64)> = VecDeque::new();
+        let (mut next, mut worst, mut shown) = (0i64, 0, 0);
+        let end = seconds * 1_000_000;
+        for now in (0..end).step_by(1000) {
+            while arriving.front().is_some_and(|(at, ..)| at + delay <= now) {
+                if let Some((at, n, sent)) = arriving.pop_front() {
+                    rate.arrived(n, now);
+                    if at > end - 2_000_000 {
+                        worst = worst.max(at - sent);
+                        shown += 1;
+                    }
+                }
+            }
+            if now < next {
+                continue;
+            }
+            if !rate.may_send(now) {
+                rate.held_back(now);
+                continue;
+            }
+            let t = rate.target();
+            next = now + 1_000_000 / i64::from(t.frames_per_second);
+            let bits = i64::from(t.bits_per_second / t.frames_per_second);
+            free_at = free_at.max(now) + bits * 1_000_000 / line(now);
+            number += 1;
+            arriving.push_back((free_at + delay, number, now));
+            rate.sent(number, usize::try_from(bits / 8).unwrap_or(0), now);
+        }
+        (worst, rate.target(), shown / 2)
+    }
+
+    #[test]
+    fn a_good_line_is_used_in_full() {
+        let (worst, target, shown) = over(|_| 1_000_000_000, 2_000, 60);
+        assert_eq!(target.bits_per_second, MOST_BITS);
+        assert_eq!(target.frames_per_second, 60);
+        assert!(worst < 10_000, "{worst}");
+        assert!(shown > 55, "{shown}");
+    }
+
+    #[test]
+    fn a_thin_line_gets_less_and_stays_prompt() {
+        for (line, delay) in [
+            (8_000_000, 10_000),
+            (3_000_000, 30_000),
+            (1_000_000, 50_000),
+        ] {
+            let (worst, target, shown) = over(|_| line, delay, 60);
+            assert!(
+                i64::from(target.bits_per_second) <= line * 13 / 10,
+                "{target:?}"
+            );
+            assert!(worst - delay < 250_000, "{line}: {worst} {target:?}");
+            assert!(shown >= 4, "{line}: {shown}");
+        }
+    }
+
+    #[test]
+    fn it_follows_a_line_that_changes() {
+        let line = |now| {
+            if (20_000_000..40_000_000).contains(&now) {
+                2_000_000
+            } else {
+                100_000_000
+            }
+        };
+        let (_, during, _) = over(line, 10_000, 39);
+        assert!(during.bits_per_second < 4_000_000, "{during:?}");
+        let (worst, after, _) = over(line, 10_000, 80);
+        assert!(after.bits_per_second > 15_000_000, "{after:?}");
+        assert!(worst < 60_000, "{worst}");
+    }
+
+    #[test]
+    fn a_still_screen_raises_nothing() {
+        let mut rate = Rate::default();
+        for i in 0..1000 {
+            let now = i64::from(i) * 100_000;
+            rate.sent(i as u64, 200, now);
+            rate.arrived(i as u64, now + 5_000);
+        }
+        assert_eq!(rate.target().bits_per_second, FIRST_BITS);
+        assert!(rate.may_send(0));
+    }
+
+    #[test]
+    fn nothing_is_sent_into_a_line_that_is_stuck() {
+        let mut rate = Rate::default();
+        for n in 0..3 {
+            assert!(rate.may_send(0));
+            rate.sent(n, 1000, 0);
+        }
+        assert!(!rate.may_send(10_000));
+        rate.reconnected();
+        assert!(rate.may_send(10_000));
+    }
+}

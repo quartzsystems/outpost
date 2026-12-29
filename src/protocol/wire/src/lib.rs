@@ -2,8 +2,9 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The messages agents and the server exchange (`proto/agent.proto`), and the
-//! numbers both sides must agree on.
+//! The messages agents and the server exchange (`proto/agent.proto`), those of
+//! remote desktop sessions ([`remote`]), and the numbers both sides must agree
+//! on.
 
 use std::time::Duration;
 
@@ -15,6 +16,8 @@ mod generated {
 }
 
 pub use generated::*;
+
+pub mod remote;
 
 /// Either side sends a heartbeat after saying nothing else for this long.
 pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
@@ -158,10 +161,10 @@ macro_rules! bodies {
 bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
     Policy, Stream, Acknowledge, InventoryWanted, CommandKey, Job, JobPart, CancelRun,
     WatchRuns, OpenTerminal, TerminalData, TerminalSize, TerminalEnd, UpdatePolicy,
-    UpdateReportWanted);
+    UpdateReportWanted, OpenRemoteSession);
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
-    TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart);
+    TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket);
 
 #[cfg(test)]
 mod tests {

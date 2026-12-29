@@ -56,7 +56,7 @@ pub async fn run(config: Config) -> Result<()> {
     let auth_key = instance_key(db::instance_keys::AUTH).await?;
     let seal = instance_key(db::instance_keys::COMMANDS).await?;
     drop(master_key);
-    let command_keys = rmm::CommandKeys::load(&pool, seal)
+    let command_keys = http::commands::CommandKeys::load(&pool, seal)
         .await
         .context("loading the command key")?;
 
@@ -68,6 +68,11 @@ pub async fn run(config: Config) -> Result<()> {
             .with_trusted_proxies(config.trusted_proxies.clone());
     let agents = state.agents.clone();
     tokio::spawn(state.rmm.clone().run());
+    state
+        .remote
+        .tidy()
+        .await
+        .context("ending the remote sessions of before")?;
     let app = router(state);
 
     let listener = tokio::net::TcpListener::bind(config.listen)
@@ -110,7 +115,7 @@ const UPDATE_SPREAD: Duration = Duration::from_secs(600);
 
 /// The agents to offer, and how long updates to them are spread over. Debug
 /// builds take both from the environment, for development and tests.
-fn agent_files() -> Result<(rmm::AgentFiles, Duration)> {
+fn agent_files() -> Result<(http::files::AgentFiles, Duration)> {
     let mut dir = PathBuf::from(AGENTS_DIR);
     let mut spread = UPDATE_SPREAD;
     if cfg!(debug_assertions) {
@@ -122,11 +127,11 @@ fn agent_files() -> Result<(rmm::AgentFiles, Duration)> {
             spread = Duration::from_secs(seconds);
         }
     }
-    let files = rmm::AgentFiles::load(&dir)
+    let files = http::files::AgentFiles::load(&dir)
         .with_context(|| format!("reading the agents in {}", dir.display()))?;
     let Some(files) = files else {
         tracing::warn!(dir = %dir.display(), "there are no agents to install or update");
-        return Ok((rmm::AgentFiles::default(), spread));
+        return Ok((http::files::AgentFiles::default(), spread));
     };
     // A package always brings its own; anything else was put together wrong.
     if !cfg!(debug_assertions) && files.version() != Some(release::VERSION) {
@@ -295,7 +300,7 @@ mod tests {
     #[sqlx::test(migrator = "db::MIGRATOR")]
     async fn every_response_carries_the_security_headers(pool: PgPool) {
         let auth_key = vault::DataKey::generate().unwrap();
-        let command_keys = rmm::CommandKeys::throwaway().unwrap();
+        let command_keys = http::commands::CommandKeys::throwaway().unwrap();
         let state = api::AppState::new(pool.clone(), auth_key, command_keys);
         let app = router(state);
 

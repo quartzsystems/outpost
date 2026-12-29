@@ -123,6 +123,7 @@ impl Rmm {
                 Ok(())
             }
             Body::TerminalTicket(_)
+            | Body::RemoteTicket(_)
             | Body::TerminalData(_)
             | Body::TerminalEnd(_)
             | Body::Hello(_)

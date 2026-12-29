@@ -8,13 +8,15 @@ use authz::{Action, Resource};
 use axum::extract::State;
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
-    agents::{Agents, DeviceChange, DeviceEvent},
+    agents::{Agents, DeviceChange, DeviceEvent, RemoteUser},
     extract::{Json, Path, Query},
 };
 use model::{AgentKind, AgentSeen, CompanyId, Device, DeviceId, OffsetDateTime, SiteId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
+
+pub use http::devices::{authorize_in, missing, no_such_device, readable, resolve};
 
 use crate::{
     Rmm,
@@ -169,6 +171,24 @@ pub struct DeviceAlerts {
     pub worst: Option<SeverityView>,
 }
 
+/// Who has a remote desktop session with a device now.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RemoteUserView {
+    pub session_id: Uuid,
+    pub user_id: Uuid,
+    pub user_name: String,
+}
+
+impl From<RemoteUser> for RemoteUserView {
+    fn from(r: RemoteUser) -> Self {
+        Self {
+            session_id: r.session.as_uuid(),
+            user_id: r.user.as_uuid(),
+            user_name: r.name,
+        }
+    }
+}
+
 /// A managed device.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceView {
@@ -205,6 +225,9 @@ pub struct DeviceView {
     pub policy: DevicePolicyView,
     pub patching: DevicePatchingView,
     pub alerts: DeviceAlerts,
+    /// Null while nobody has a remote desktop session with it.
+    #[schema(required = true)]
+    pub remote_user: Option<RemoteUserView>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -224,6 +247,7 @@ impl DeviceView {
             last_seen_at: seen.last_seen_at,
         };
         Self {
+            remote_user: agents.remote_user(d.id).map(Into::into),
             id: d.id.as_uuid(),
             short_id: d.short_id,
             company: DeviceCompany {
@@ -340,24 +364,6 @@ pub struct DeviceListParams {
     pub limit: Option<u32>,
 }
 
-pub fn no_such_device() -> ApiError {
-    ApiError::not_found("No such device.")
-}
-
-/// Checks `action` on a company: one the actor cannot access does not exist
-/// for them, and nothing in it does.
-pub fn authorize_in(
-    current: &CurrentSession,
-    action: Action,
-    company: CompanyId,
-    missing: impl Fn() -> ApiError,
-) -> ApiResult<()> {
-    current
-        .authorize(Action::CompanyRead, Resource::Company(company))
-        .map_err(|_| missing())?;
-    current.authorize(action, Resource::Company(company))
-}
-
 /// List devices across every company you can access, a page at a time.
 /// Archived ones are left out.
 #[utoipa::path(
@@ -446,41 +452,6 @@ pub async fn list(
         matching: page.matching,
         total: page.total,
     }))
-}
-
-/// Reads a device id from the path: its id or its short id.
-async fn resolve(conn: &mut db::PgConnection, id: &str) -> ApiResult<DeviceId> {
-    if let Ok(uuid) = id.parse::<Uuid>() {
-        return Ok(DeviceId::from_uuid(uuid));
-    }
-    let short_id = id.parse::<i64>().map_err(|_| no_such_device())?;
-    db::devices::id_for_short_id(conn, short_id)
-        .await
-        .map_err(missing)
-}
-
-/// A device the actor may see, by id or short id.
-pub(crate) async fn readable(
-    conn: &mut db::PgConnection,
-    current: &CurrentSession,
-    id: &str,
-) -> ApiResult<Device> {
-    let id = resolve(conn, id).await?;
-    let device = db::devices::get(&mut *conn, id).await.map_err(missing)?;
-    authorize_in(
-        current,
-        Action::DeviceRead,
-        device.company_id,
-        no_such_device,
-    )?;
-    Ok(device)
-}
-
-fn missing(e: db::Error) -> ApiError {
-    match e {
-        db::Error::NotFound => no_such_device(),
-        other => other.into(),
-    }
 }
 
 /// Get one device, by id or short id.

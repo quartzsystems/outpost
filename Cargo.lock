@@ -149,6 +149,7 @@ dependencies = [
  "rmm",
  "serde",
  "serde_json",
+ "session",
  "signing",
  "sim",
  "sqlx",
@@ -1180,17 +1181,21 @@ version = "0.1.0"
 dependencies = [
  "authz",
  "axum",
+ "base64 0.23.1",
  "db",
  "lettre",
  "model",
  "serde",
  "serde_json",
  "signing",
+ "sqlx",
  "thiserror",
  "time",
  "tokio",
+ "tokio-util",
  "tracing",
  "utoipa",
+ "uuid",
  "vault",
  "wire",
 ]
@@ -2466,13 +2471,22 @@ version = "0.1.0"
 dependencies = [
  "authz",
  "axum",
+ "base64 0.23.1",
  "db",
+ "futures-util",
+ "getrandom 0.4.4",
  "http 0.1.0",
  "model",
  "serde",
+ "serde_json",
+ "signing",
+ "thiserror",
+ "time",
+ "tokio",
  "tracing",
  "utoipa",
  "utoipa-axum",
+ "uuid",
  "wire",
 ]
 
@@ -2834,6 +2848,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "session"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "chacha20poly1305",
+ "getrandom 0.4.4",
+ "hkdf",
+ "sha2",
+ "thiserror",
+ "wire",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2919,6 +2948,7 @@ dependencies = [
  "jiff",
  "patching",
  "serde_json",
+ "session",
  "signing",
  "tokio",
  "tokio-rustls",
@@ -4305,6 +4335,17 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "x25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
+dependencies = [
+ "curve25519-dalek",
+ "rand_core 0.10.1",
+ "zeroize",
+]
 
 [[package]]
 name = "x509-parser"

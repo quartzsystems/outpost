@@ -1,0 +1,344 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+// What happens in a remote desktop session. The server introduces a viewer
+// and a device to each other and passes on what they say, which it cannot
+// read: Relay messages are for or from the server, ViewerMessage and
+// DeviceMessage travel sealed (see remote/session). As in agent.proto, both
+// sides ignore what they do not know: add fields and messages freely, and
+// never reuse or renumber one.
+
+syntax = "proto3";
+
+package outpost.remote.v1;
+
+// ---------------------------------------------------------------------------
+// With the server.
+
+// What a session order says, signed as signing::Command with the purpose
+// "remote session".
+message SessionOrder {
+  // X25519, made by the viewer for this session.
+  bytes viewer_key = 1;
+}
+
+// From the viewer to the server, first on every connection.
+message ViewerHello {
+  oneof who {
+    // From the link that opened the viewer. Good once.
+    string ticket = 1;
+    // A viewer whose connection was lost.
+    Resume resume = 2;
+  }
+  // X25519, for this session. The same when it resumes.
+  bytes key = 3;
+  // MAJOR.MINOR.PATCH.
+  string version = 4;
+  // It was told of a newer version, and goes on without.
+  bool not_now = 5;
+}
+
+message Resume {
+  string session_id = 1;
+  bytes secret = 2;
+}
+
+// What the server and either side say to each other beside what it passes on.
+message Relay {
+  oneof body {
+    ViewerHello viewer_hello = 1;
+    ViewerWelcome viewer_welcome = 2;
+    UpdateFirst update_first = 3;
+    DeviceKey device_key = 4;
+    Joined joined = 5;
+    Apart apart = 6;
+    Ended ended = 7;
+    Ping ping = 8;
+    Pong pong = 9;
+    // From the device: how it goes about this session, for the record.
+    About about = 10;
+  }
+}
+
+message ViewerWelcome {
+  string session_id = 1;
+  // For Resume.
+  bytes secret = 2;
+  string device_id = 3;
+  string device_name = 4;
+  // Ed25519, the device's own.
+  bytes device_key = 5;
+}
+
+// The server has a newer viewer. The ticket is still good.
+message UpdateFirst {
+  string version = 1;
+}
+
+// The device's half of the exchange: to the server, and on to the viewer.
+message DeviceKey {
+  // X25519, made by the device for this session.
+  bytes key = 1;
+  // Ed25519 by the device's own key; see signing::SessionKey.
+  bytes signature = 2;
+}
+
+// Both sides are there. What they seal from now on belongs to this epoch;
+// each one is higher than any before.
+message Joined {
+  uint32 epoch = 1;
+}
+
+// The other side is gone for now.
+message Apart {}
+
+message Ended {
+  string reason = 1;
+}
+
+message Ping {}
+message Pong {}
+
+message About {
+  string encoder = 1;
+  string capture = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Sealed, from the viewer to the device.
+//
+// Every message about a picture, the cursor or input names its display.
+// Switches that hold a state on the device (blanking its screen, blocking its
+// input, keeping it awake, sharing the clipboard) will be messages from here
+// whose state the device confirms; numbers 20 to 29 are left for them on both
+// sides. The helper undoes every such state when a session ends.
+
+message ViewerMessage {
+  oneof body {
+    StartStream start_stream = 1;
+    KeyFrameWanted key_frame_wanted = 2;
+    FrameSeen frame_seen = 3;
+    TimeAsked time_asked = 4;
+    PointerMoved pointer_moved = 5;
+    PointerButton pointer_button = 6;
+    PointerWheel pointer_wheel = 7;
+    KeyChanged key_changed = 8;
+    // Let go of everything that is held.
+    ReleaseAll release_all = 9;
+    // Ctrl+Alt+Del.
+    SecureAttention secure_attention = 10;
+  }
+}
+
+enum Quality {
+  QUALITY_AUTOMATIC = 0;
+  QUALITY_LOW = 1;
+  QUALITY_MEDIUM = 2;
+  QUALITY_HIGH = 3;
+}
+
+message StartStream {
+  // 0: the primary display.
+  uint32 display = 1;
+  Quality quality = 2;
+  // The Windows session to show; 0: the one at the console.
+  uint32 windows_session = 3;
+  // A moving pattern that carries its frame number instead of the screen.
+  bool pattern = 4;
+  // The pattern's size.
+  uint32 pattern_width = 5;
+  uint32 pattern_height = 6;
+  // Leave the hardware's encoders alone, to compare.
+  bool software = 7;
+}
+
+message KeyFrameWanted {
+  uint32 display = 1;
+}
+
+// A whole frame has arrived.
+message FrameSeen {
+  uint32 display = 1;
+  uint64 number = 2;
+}
+
+// Answered at once, with Time.
+message TimeAsked {
+  // The viewer's clock, in microseconds.
+  int64 asked_us = 1;
+}
+
+// Coordinates are pixels of the display.
+message PointerMoved {
+  uint32 display = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+  InputTag tag = 4;
+}
+
+message PointerButton {
+  enum Button {
+    BUTTON_UNSPECIFIED = 0;
+    BUTTON_LEFT = 1;
+    BUTTON_RIGHT = 2;
+    BUTTON_MIDDLE = 3;
+    BUTTON_BACK = 4;
+    BUTTON_FORWARD = 5;
+  }
+  uint32 display = 1;
+  Button button = 2;
+  bool down = 3;
+  uint32 x = 4;
+  uint32 y = 5;
+  InputTag tag = 6;
+}
+
+// In 120ths of a notch, as Windows counts.
+message PointerWheel {
+  uint32 display = 1;
+  sint32 vertical = 2;
+  sint32 horizontal = 3;
+  InputTag tag = 4;
+}
+
+// A key by where it is on the keyboard, so that the device's layout decides
+// what it types.
+message KeyChanged {
+  uint32 display = 1;
+  // As the PC's scan code set 1 counts, without a prefix.
+  uint32 scan_code = 2;
+  // It has the prefix E0.
+  bool extended = 3;
+  bool down = 4;
+  InputTag tag = 5;
+}
+
+// Counts input, and says when it was made by the viewer's clock.
+message InputTag {
+  uint64 number = 1;
+  int64 at_us = 2;
+}
+
+message ReleaseAll {}
+message SecureAttention {}
+
+// ---------------------------------------------------------------------------
+// Sealed, from the device to the viewer.
+
+message DeviceMessage {
+  oneof body {
+    Displays displays = 1;
+    StreamStarted stream_started = 2;
+    FramePart frame_part = 3;
+    CursorShape cursor_shape = 4;
+    CursorMoved cursor_moved = 5;
+    Time time = 6;
+    InputDone input_done = 7;
+    // Something did not work, in words for the person at the viewer. The
+    // session goes on.
+    Notice notice = 8;
+    // How much the helper uses of the device, for the statistics.
+    Usage usage = 9;
+  }
+}
+
+message Displays {
+  repeated Display displays = 1;
+}
+
+message Display {
+  uint32 id = 1;
+  string name = 2;
+  sint32 x = 3;
+  sint32 y = 4;
+  uint32 width = 5;
+  uint32 height = 6;
+  bool primary = 7;
+}
+
+enum Codec {
+  CODEC_UNSPECIFIED = 0;
+  CODEC_H264 = 1;
+  // Pixels as they are, for tests.
+  CODEC_PLAIN = 2;
+}
+
+// What follows is another stream: after the start, and whenever the display
+// changes its size or its owner. It begins with a key frame.
+message StreamStarted {
+  uint32 display = 1;
+  Codec codec = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  // As people are told.
+  string encoder = 5;
+  bool hardware = 6;
+  string capture = 7;
+}
+
+// Frames are cut in parts so that nothing waits long behind one.
+message FramePart {
+  uint32 display = 1;
+  // Counts up by one for every frame of the session that is sent.
+  uint64 number = 2;
+  // Where in the frame this part is.
+  uint32 offset = 3;
+  uint32 size = 4;
+  bool key = 5;
+  bytes data = 6;
+  // With the last part. By the device's clock.
+  FrameTimes times = 7;
+}
+
+message FrameTimes {
+  // When the screen changed, as far as the system says.
+  int64 changed_us = 1;
+  int64 captured_us = 2;
+  int64 encoded_us = 3;
+  int64 sent_us = 4;
+  // Frames given up before this one, since the session began.
+  uint64 dropped = 5;
+}
+
+message CursorShape {
+  uint32 display = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  uint32 hot_x = 4;
+  uint32 hot_y = 5;
+  // Four bytes a pixel: red, green, blue and opacity, not multiplied.
+  bytes rgba = 6;
+}
+
+message CursorMoved {
+  uint32 display = 1;
+  // The hot spot, in pixels of the display.
+  sint32 x = 2;
+  sint32 y = 3;
+  bool visible = 4;
+}
+
+message Time {
+  // From the question.
+  int64 asked_us = 1;
+  // The device's clock when it answered.
+  int64 answered_us = 2;
+}
+
+// The device has acted on this input.
+message InputDone {
+  uint64 number = 1;
+  int64 received_us = 2;
+  int64 done_us = 3;
+}
+
+message Notice {
+  string text = 1;
+}
+
+message Usage {
+  // Of one core.
+  float cpu_percent = 1;
+  uint64 memory_bytes = 2;
+}

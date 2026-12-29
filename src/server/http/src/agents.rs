@@ -27,7 +27,7 @@ use axum::{
     },
     response::Response,
 };
-use model::{AgentKind, CompanyId, Device, DeviceId, OffsetDateTime};
+use model::{AgentKind, CompanyId, Device, DeviceId, OffsetDateTime, RemoteSessionId, UserId};
 use signing::{Handshake, PublicKey, Role};
 use tokio::{
     sync::{Mutex as AsyncMutex, broadcast, mpsc, watch},
@@ -77,6 +77,16 @@ pub enum DeviceChange {
     Updated(Arc<Device>),
     /// It was archived.
     Removed,
+    /// A remote desktop session with it started, or ended (`None`).
+    RemoteSession(Option<RemoteUser>),
+}
+
+/// Who has a remote desktop session with a device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteUser {
+    pub session: RemoteSessionId,
+    pub user: UserId,
+    pub name: String,
 }
 
 /// What the server tells an agent once it has proved who it is.
@@ -142,6 +152,8 @@ pub struct Agents(Arc<Inner>);
 struct Inner {
     pool: db::PgPool,
     connections: Mutex<HashMap<Key, Connection>>,
+    /// Known here so that whoever shows a device can say so.
+    remote_users: Mutex<HashMap<DeviceId, RemoteUser>>,
     serial: AtomicU64,
     events: broadcast::Sender<DeviceEvent>,
     failures: FailureLimiter,
@@ -157,6 +169,7 @@ impl Agents {
         Self(Arc::new(Inner {
             pool,
             connections: Mutex::new(HashMap::new()),
+            remote_users: Mutex::new(HashMap::new()),
             serial: AtomicU64::new(0),
             events: broadcast::channel(EVENT_BACKLOG).0,
             failures: FailureLimiter::new(FAILURES),
@@ -247,6 +260,34 @@ impl Agents {
             });
         }
         Ok(())
+    }
+
+    fn remote_users(&self) -> MutexGuard<'_, HashMap<DeviceId, RemoteUser>> {
+        self.0
+            .remote_users
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Who has a remote desktop session with a device now.
+    pub fn remote_user(&self, device: DeviceId) -> Option<RemoteUser> {
+        self.remote_users().get(&device).cloned()
+    }
+
+    /// Notes who has a remote desktop session with a device, or that nobody
+    /// has, and tells whoever is watching.
+    pub fn set_remote_user(&self, device: DeviceId, company: CompanyId, user: Option<RemoteUser>) {
+        let before = match user.clone() {
+            Some(user) => self.remote_users().insert(device, user),
+            None => self.remote_users().remove(&device),
+        };
+        if before != user {
+            self.publish(DeviceEvent {
+                company_id: company,
+                device_id: device,
+                change: DeviceChange::RemoteSession(user),
+            });
+        }
     }
 
     /// Every connected agent.
@@ -343,11 +384,13 @@ impl Agents {
             }))
     }
 
-    /// Answers a WebSocket request of `outpost-agent` that is for one
-    /// terminal. It proves which device it is as ever, but makes that neither
-    /// online nor offline. `on_open` gets the connection.
-    pub fn accept_terminal<F>(
+    /// Answers a WebSocket request of an agent that is for one terminal or
+    /// remote session, as `role` says. It proves which device it is as ever,
+    /// but makes that neither online nor offline. `on_open` gets the
+    /// connection.
+    pub fn accept_one<F>(
         &self,
+        role: Role,
         upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
         ip: Option<IpAddr>,
         on_open: impl FnOnce(DeviceId, WebSocket) -> F + Send + 'static,
@@ -363,14 +406,14 @@ impl Agents {
             .max_frame_size(MAX_MESSAGE_BYTES)
             .on_upgrade(move |mut socket| async move {
                 let opened = timeout(HANDSHAKE_LIMIT, async {
-                    let proved = agents.prove(&mut socket, Role::Terminal).await?;
+                    let proved = agents.prove(&mut socket, role).await?;
                     send(&mut socket, Welcome::default()).await?;
                     Ok(proved.device)
                 });
                 match opened.await.unwrap_or(Err(Refused::Silent)) {
                     Ok(device) => on_open(device, socket).await,
                     Err(refused) => {
-                        tracing::debug!(?ip, %refused, "a terminal's connection refused");
+                        tracing::debug!(?ip, %refused, "a connection for one session refused");
                         if matches!(refused, Refused::Proof) {
                             agents.0.failures.failed(ip);
                         }
@@ -654,6 +697,11 @@ impl Agents {
     }
 }
 
+/// What an agent says, fit to be stored and shown.
+pub fn short(text: &str, max: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
 /// Writes an agent's failed or refused update to the audit log, where people
 /// see it.
 pub async fn record_update_problem(
@@ -661,9 +709,6 @@ pub async fn record_update_problem(
     peer: Peer,
     problem: &wire::UpdateProblem,
 ) -> Result<(), db::Error> {
-    let short = |s: &str, max: usize| -> String {
-        s.chars().filter(|c| !c.is_control()).take(max).collect()
-    };
     let action = match problem.kind() {
         wire::update_problem::Kind::RolledBack => "device.update_rolled_back",
         _ => "device.update_refused",
@@ -681,6 +726,42 @@ pub async fn record_update_problem(
                 "agent": peer.agent.as_str(),
                 "version": short(&problem.version, 32),
                 "reason": short(&problem.reason, 500),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Writes what a device refused to do to the audit log, where people see it.
+pub async fn record_command_refused(
+    pool: &db::PgPool,
+    peer: Peer,
+    refused: &wire::CommandRefused,
+) -> Result<(), db::Error> {
+    use wire::command_refused::Purpose;
+
+    let command = match refused.purpose() {
+        Purpose::Job => "task",
+        Purpose::Terminal => "terminal",
+        Purpose::CommandKey => "command key",
+        Purpose::UpdatePolicy => "update policy",
+        Purpose::RemoteSession => "remote session",
+        Purpose::Unspecified => "unknown",
+    };
+    db::audit::record(
+        pool,
+        &db::audit::Entry {
+            actor_id: None,
+            company_id: Some(peer.company),
+            action: "device.command_refused",
+            resource_type: "device",
+            resource_id: Some(peer.device.as_uuid()),
+            ip: None,
+            detail: serde_json::json!({
+                "command": command,
+                "id": short(&refused.id, 36),
+                "reason": short(&refused.reason, 500),
             }),
         },
     )

@@ -7,6 +7,7 @@
 //! speak plain `http://` only and let their caller see, and break, each step.
 
 pub mod browser;
+pub mod remote;
 
 use std::{fmt, time::Duration};
 

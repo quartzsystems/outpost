@@ -11,6 +11,8 @@
 #   - nothing in core/ or security/ depends on db, http, api or axum
 #   - the agent side (agent/, platform/) never depends on the server side: db,
 #     http, api, rmm, remote, axum or sqlx
+#   - remote/session, which the server, the agent and the viewer share, depends on
+#     nothing of the server side either, nor on the platform or agents
 #   - wire and signing depend on nothing in the workspace but release
 #
 # Reads `cargo metadata`; every kind of dependency counts (normal, build, dev).
@@ -61,6 +63,9 @@ for (const id of meta.workspace_members) {
   if (dir.startsWith("src/rmm/")) banned.push(ours("remote", "api"));
   if (dir.startsWith("src/remote/")) banned.push(ours("rmm", "api"));
   if (dir.startsWith("src/server/http/")) banned.push(ours("rmm", "remote", "api"));
+  if (dir.startsWith("src/remote/session/")) {
+    banned.push(ours("db", "http", "remote", "link", "agent"), theirs("axum", "sqlx", "tokio"));
+  }
   if (/^src\/(core|security)\//.test(dir)) banned.push(ours("db", "http", "api"), theirs("axum"));
   if (/^src\/(agent|platform)\//.test(dir)) {
     banned.push(ours("db", "http", "api", "rmm", "remote"), theirs("axum", "sqlx"));

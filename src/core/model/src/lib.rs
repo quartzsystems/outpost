@@ -40,8 +40,8 @@ pub use error::ValidationError;
 pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
 pub use id::{
     AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, EnrollmentTokenId, ExclusionId,
-    GroupId, InstallId, JobId, PackageId, PolicyId, RoleId, RunId, ScheduledTaskId, SessionId,
-    SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
+    GroupId, InstallId, JobId, PackageId, PolicyId, RemoteSessionId, RoleId, RunId,
+    ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,

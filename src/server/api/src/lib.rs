@@ -48,8 +48,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: db::PgPool, auth_key: vault::DataKey, command_keys: rmm::CommandKeys) -> Self {
-        let files = rmm::AgentFiles::default();
+    pub fn new(
+        pool: db::PgPool,
+        auth_key: vault::DataKey,
+        command_keys: http::commands::CommandKeys,
+    ) -> Self {
+        let files = http::files::AgentFiles::default();
         Self::with_agents(pool, auth_key, command_keys, files, Duration::ZERO)
     }
 
@@ -58,8 +62,8 @@ impl AppState {
     pub fn with_agents(
         pool: db::PgPool,
         auth_key: vault::DataKey,
-        command_keys: rmm::CommandKeys,
-        files: rmm::AgentFiles,
+        command_keys: http::commands::CommandKeys,
+        files: http::files::AgentFiles,
         update_spread: Duration,
     ) -> Self {
         let offer = Offer {
@@ -72,11 +76,11 @@ impl AppState {
             rmm: rmm::Rmm::new(
                 pool.clone(),
                 agents.clone(),
-                files,
+                files.clone(),
                 auth_key.clone(),
-                command_keys,
+                command_keys.clone(),
             ),
-            remote: remote::Remote::new(pool.clone(), agents.clone()),
+            remote: remote::Remote::new(pool.clone(), agents.clone(), files, command_keys),
             agents,
             pool,
             login_limiter: Arc::new(rate_limit::LoginLimiter::new(rate_limit::Limits::default())),
@@ -307,6 +311,7 @@ pub fn app(state: AppState) -> Router {
     let router = router.route("/api/docs", get(swagger_ui));
     router
         .merge(rmm::downloads())
+        .merge(remote::downloads())
         .route("/api", axum::routing::any(error::api_not_found))
         .route("/api/{*rest}", axum::routing::any(error::api_not_found))
         .layer(middleware::from_fn_with_state(
