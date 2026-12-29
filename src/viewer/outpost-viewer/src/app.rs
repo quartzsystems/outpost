@@ -49,6 +49,7 @@ use crate::{
     hearing::Hearing,
     home,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
+    sharing::{self, ShareWish},
     shots::{self, ShotWish, To},
     transfers::{self, Next, Purpose},
     ui::{
@@ -89,6 +90,12 @@ pub enum Happened {
     /// Into this folder here go screenshots, and one is wanted at once.
     #[cfg_attr(not(windows), allow(dead_code))]
     ShotsInto(PathBuf, bool),
+    /// What of this computer can be shown at the device.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Offers(Result<Vec<capture::Offer>, String>),
+    /// Somebody shares from one of the viewers here, or nobody does any more.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Shared(bool),
     /// This computer cannot play what the device does.
     NoSound(String),
     /// A screenshot was saved there, or not.
@@ -183,6 +190,11 @@ pub struct App {
     /// Its name.
     device: String,
     about: Device,
+    sharing: sharing::State,
+    /// This computer can share its screen.
+    can_share: bool,
+    /// The windows here are left out of what is captured.
+    left_out: bool,
     shots: shots::State,
     facts: Facts,
     /// While the device is heard, and how loud that is, in percent.
@@ -252,6 +264,9 @@ impl App {
             shots: shots::State::into(choice::shots_folder()),
             facts: Facts::default(),
             hearing: None,
+            sharing: sharing::State::default(),
+            can_share: capture::can_share(),
+            left_out: false,
             volume: 100,
             joined: None,
             notice: None,
@@ -323,17 +338,14 @@ impl App {
             pane.shape(shape.clone());
         }
         self.panes.push(pane);
+        self.leave_out();
         self.keys();
         Ok(())
     }
 
     #[cfg(windows)]
     fn keyboard(&mut self, window: &Window) -> Option<window::Keyboard> {
-        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let handle = match window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Win32(handle) => handle.hwnd.get(),
-            _ => return None,
-        };
+        let handle = handle(window)?;
         let proxy = self.proxy.clone();
         let keyboard = window::Keyboard::new(handle, move |pressed| {
             let _ = proxy.send_event(Happened::Key(pressed));
@@ -341,6 +353,16 @@ impl App {
         keyboard
             .inspect_err(|e| self.notice = Some((format!("{e}."), Instant::now())))
             .ok()
+    }
+
+    /// Leaves the windows here out of what somebody shares, or no longer.
+    fn leave_out(&self) {
+        #[cfg(windows)]
+        for pane in &self.panes {
+            if !handle(&pane.window).is_some_and(|w| window::leave_out(w, self.left_out)) {
+                tracing::warn!("a window is not left out of what is shared");
+            }
+        }
     }
 
     /// Begins the session, once there is a window to show it in.
@@ -358,6 +380,18 @@ impl App {
                 Ok(clipboard) => self.clipboard = Some(clipboard),
                 Err(e) => self.say_notice(format!("The clipboard is not shared: {e}.")),
             }
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                let mut was = false;
+                loop {
+                    let is = window::is_shared();
+                    if is != was && proxy.send_event(Happened::Shared(is)).is_err() {
+                        return;
+                    }
+                    was = is;
+                    std::thread::sleep(sharing::LOOK_EVERY);
+                }
+            });
         }
         let (options, proxy) = (self.plan.options.clone(), self.proxy.clone());
         self.connection = Some(std::thread::spawn(move || {
@@ -425,6 +459,12 @@ impl App {
             credentials: self.credentials.as_ref(),
             no_credentials: self.lacks(|a| a.credentials),
             device: &self.device,
+            sharing: &self.sharing,
+            no_sharing: if self.can_share {
+                self.lacks(|a| a.show_screen)
+            } else {
+                Some("Needs Windows 10 version 1903 or later on this computer.")
+            },
             shots: &self.shots,
             no_shots: self.lacks(|a| a.screenshots),
             shot_of: self.shot_of(),
@@ -605,6 +645,7 @@ impl App {
                         self.files.over();
                         self.shots.over();
                         self.hearing = None;
+                        self.sharing.now = None;
                         for pane in &mut self.panes {
                             pane.form = None;
                         }
@@ -699,6 +740,14 @@ impl App {
                     self.say_notice(text);
                 }
                 self.credentials = Some(state);
+            }
+            Event::ShareEnded(reason) => {
+                self.sharing.now = None;
+                self.say_notice(if reason.is_empty() {
+                    "Your screen is not shown any more: it was closed at the device.".into()
+                } else {
+                    format!("Your screen is not shown any more: {}", sentence(&reason))
+                });
             }
             Event::Transfer(transfer) => self.files.transfer(transfer),
             Event::FileFailed(outcome) => self.files.failed(&outcome),
@@ -829,6 +878,42 @@ impl App {
         let first = primary.or(self.displays.first()).map(|d| d.id);
         let chosen = self.shots.display.filter(there);
         chosen.or(shown).or(first).unwrap_or(0)
+    }
+
+    fn share(&mut self, wish: ShareWish) {
+        match wish {
+            ShareWish::Look => {
+                #[cfg(windows)]
+                {
+                    let proxy = self.proxy.clone();
+                    // A thread with windows cannot look at all of the desktop.
+                    std::thread::spawn(move || {
+                        let offers = capture::offers().map_err(|e| e.to_string());
+                        let _ = proxy.send_event(Happened::Offers(offers));
+                    });
+                }
+            }
+            ShareWish::Begin(offer) => {
+                #[cfg(windows)]
+                match sharing::Own::new(offer.what) {
+                    Ok(own) => {
+                        let shows = client::share::Shows(std::sync::Arc::new(own));
+                        let _ = self.say.send(Command::Share(Some(shows)));
+                        self.sharing.now = Some(offer);
+                    }
+                    Err(e) => {
+                        self.say_notice(format!("Your screen cannot be shared: {}", sentence(&e)));
+                    }
+                }
+                #[cfg(not(windows))]
+                drop(offer);
+            }
+            ShareWish::End => {
+                let _ = self.say.send(Command::Share(None));
+                self.sharing.now = None;
+            }
+        }
+        self.redraw();
     }
 
     fn shot(&mut self, wish: ShotWish) {
@@ -1608,6 +1693,7 @@ impl App {
             Wish::Credentials(wish) => self.credentials(wish),
             Wish::Shot(wish) => self.shot(wish),
             Wish::Sound(wish) => self.sound(wish),
+            Wish::Share(wish) => self.share(wish),
             Wish::OpenPage => self.open_page(),
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
@@ -1708,6 +1794,15 @@ impl App {
 }
 
 /// A reason as a sentence.
+#[cfg(windows)]
+fn handle(window: &Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        _ => None,
+    }
+}
+
 fn sentence(reason: &str) -> String {
     let mut letters = reason.chars();
     let Some(first) = letters.next() else {
@@ -1754,6 +1849,17 @@ impl ApplicationHandler<Happened> for App {
                     self.take_shot(To::Folder(folder));
                 }
                 self.redraw();
+            }
+            Happened::Offers(Ok(offers)) => {
+                self.sharing.offers = offers;
+                self.redraw();
+            }
+            Happened::Offers(Err(e)) => {
+                self.say_notice(format!("Your screen cannot be shared: {}", sentence(&e)));
+            }
+            Happened::Shared(shared) => {
+                self.left_out = shared;
+                self.leave_out();
             }
             Happened::NoSound(reason) => {
                 self.say_notice(format!("The device is not heard: {}", sentence(&reason)));

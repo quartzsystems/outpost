@@ -6,11 +6,13 @@
 
 #![allow(unsafe_code)]
 
+mod board;
 mod cover;
 mod cursor;
 mod device;
 mod duplication;
 mod gdi;
+mod shared;
 
 use windows::{
     Win32::{
@@ -24,8 +26,10 @@ use windows::{
     core::{BOOL, PCWSTR},
 };
 
+pub use board::Board;
 pub use cover::{Cover, can_cover};
 pub use device::{Device, Texture};
+pub use shared::{can_share, offers, open_shared};
 
 use crate::{Display, Error, Source};
 

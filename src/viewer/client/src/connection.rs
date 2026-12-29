@@ -39,7 +39,10 @@ use wire::{
 
 use zeroize::Zeroize;
 
-use crate::transfers::{self, Files, Transfer};
+use crate::{
+    share,
+    transfers::{self, Files, Transfer},
+};
 
 const TRY_EVERY: Duration = Duration::from_secs(1);
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -158,6 +161,9 @@ pub enum Event {
     Exists(FileExists),
     /// This one did not arrive, and the transfer goes on.
     FileFailed(FileOutcome),
+    /// What was shown there is not any more, for this reason; empty: somebody
+    /// there has closed it.
+    ShareEnded(String),
     /// Whether any are stored on the device for whoever sits here.
     Credentials(CredentialsState),
 }
@@ -174,6 +180,8 @@ pub enum Command {
     /// Or this picture, as PNG.
     CopyPicture(Vec<u8>),
     Files(Files),
+    /// Show this at the device from now on; `None`: nothing.
+    Share(Option<share::Shows>),
     /// Restart the device, in safe mode or not.
     Restart(bool),
     /// Go on with this version.
@@ -235,8 +243,13 @@ pub async fn run(
     // Those of a viewer that did not get to its end.
     files::notes::sweep(&notes, None);
     let (say, mut events) = mpsc::unbounded_channel();
+    let shares = share::Outlet::new(say.clone());
     let files = transfers::Worker::new(line.clone(), notes, say);
-    let ways = Ways { line, files };
+    let ways = Ways {
+        line,
+        files,
+        shares,
+    };
     let told = async {
         while let Some(event) = events.recv().await {
             tell(event);
@@ -259,6 +272,7 @@ pub async fn run(
 struct Ways {
     line: Arc<Line<Say>>,
     files: transfers::Worker,
+    shares: share::Outlet,
 }
 
 async fn hold(
@@ -287,6 +301,7 @@ async fn hold(
             }
         };
         ways.line.behind.apart();
+        ways.shares.apart();
         // Without a session there is nothing to come back to: the ticket may
         // be used up.
         if known.is_none() {
@@ -318,6 +333,7 @@ async fn hold(
                     None => return String::new(),
                     Some(Command::Show(start)) => wanted.set(start),
                     Some(Command::Files(f)) => ways.files.tell(transfers::Do::Want(f)),
+                    Some(Command::Share(what)) => ways.shares.show(what),
                     // What is done now is not done later.
                     Some(_) => {}
                 },
@@ -391,6 +407,7 @@ async fn once(
                                 | Command::Note(_)
                                 | Command::Copy(_)
                                 | Command::CopyPicture(_)
+                                | Command::Share(_)
                                 | Command::Restart(_),
                             )) => {}
                             Ok(Some(Command::Show(start))) => wanted.set(start),
@@ -482,7 +499,11 @@ async fn talk(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     tell: &(impl Fn(Event) + Sync),
 ) -> End {
-    let Ways { line, files } = ways;
+    let Ways {
+        line,
+        files,
+        shares,
+    } = ways;
     let (say, mut said) = mpsc::unbounded_channel();
     line.begin(move |message| {
         let _ = say.send(message);
@@ -548,6 +569,10 @@ async fn talk(
                         files.tell(transfers::Do::Want(wanted));
                         continue;
                     }
+                    Some(Command::Share(what)) => {
+                        shares.show(what);
+                        continue;
+                    }
                     Some(Command::Restart(safe_mode)) => {
                         if let Err(e) = send(to, RestartWanted { safe_mode }).await {
                             return End::Lost(e);
@@ -571,6 +596,7 @@ async fn talk(
                     }
                     continue;
                 }
+                part = shares.next(), if sealer.is_some() => part,
                 item = line.next_item(), if sealer.is_some() => item.from_viewer(),
             };
             // Nobody is there to hear it.
@@ -611,6 +637,7 @@ async fn talk(
                     relay::Body::Restarting(_) => {
                         opener = None;
                         line.behind.apart();
+                        shares.apart();
                         line.say(Say::Apart);
                         known.restarting.get_or_insert_with(Instant::now);
                         tell(Event::State(known.apart()));
@@ -628,6 +655,7 @@ async fn talk(
                                 opener = Some(o);
                                 coming = Coming::default();
                                 line.joined();
+                                shares.joined();
                                 line.say(Say::Joined(sealer));
                                 files.tell(transfers::Do::Joined);
                                 known.restarting = None;
@@ -639,6 +667,7 @@ async fn talk(
                     relay::Body::Apart(_) => {
                         opener = None;
                         line.behind.apart();
+                        shares.apart();
                         line.say(Say::Apart);
                         tell(Event::State(known.apart()));
                     }
@@ -688,7 +717,11 @@ impl Coming {
         tell: &(impl Fn(Event) + Sync),
     ) -> Result<Option<ViewerMessage>, String> {
         use device_message::Body;
-        let Ways { line, files } = ways;
+        let Ways {
+            line,
+            files,
+            shares,
+        } = ways;
         let receipt = line.taken.receipt(message.bulk_bytes());
         let received_us = now_us();
         match message.body {
@@ -742,8 +775,12 @@ impl Coming {
             Some(Body::CredentialsState(state)) => tell(Event::Credentials(state)),
             Some(Body::Abilities(abilities)) => {
                 line.behind.counted();
+                shares.able(&abilities);
                 tell(Event::Abilities(abilities));
             }
+            Some(Body::ShareSeen(seen)) => shares.seen(seen.number),
+            Some(Body::ShareKeyFrameWanted(_)) => shares.key_frame(),
+            Some(Body::ShareEnded(ended)) => shares.ended(ended.reason),
             Some(Body::BulkSeen(seen)) => line.behind.seen(seen.bytes, received_us),
             Some(Body::Folder(folder)) => tell(Event::Folder(folder)),
             Some(
@@ -757,7 +794,7 @@ impl Coming {
                 | Body::StopTransfer(_)),
             ) => files.tell(transfers::Do::Heard(body, receipt)),
             // Something newer than this viewer.
-            None | Some(_) => {}
+            None => {}
         }
         Ok(None)
     }

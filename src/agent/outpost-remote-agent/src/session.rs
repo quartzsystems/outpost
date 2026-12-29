@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, LazyLock, Mutex, MutexGuard,
         atomic::{AtomicU32, AtomicU64, Ordering},
         mpsc as blocking,
     },
@@ -38,8 +38,8 @@ use wire::{
     remote::{
         AWAY_LIMIT, Abilities, About, Codec, CredentialsState, DeviceKey, DeviceMessage, Ended,
         Frame, Happened, LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder,
-        RestartRefused, Restarting, SessionOrder, SetSwitch, StartStream, Switch, SwitchState,
-        Time, ViewerMessage, What, device_message, relay, viewer_message,
+        RestartRefused, Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch,
+        SwitchState, Time, ViewerMessage, What, device_message, relay, viewer_message,
     },
 };
 
@@ -140,6 +140,7 @@ impl Session {
         };
         drop(identity);
         let this = Arc::new(self);
+        let _ = spawn_blocking(codecs).await;
 
         let (output, mut shown) = mpsc::channel(8);
         let helpers = Helpers::new(this.stage.clone(), output);
@@ -159,6 +160,7 @@ impl Session {
             line,
             records,
             files,
+            user_name: this.order.user_name.clone(),
         };
         let helpers = &parts.helpers;
         let connected = async {
@@ -266,7 +268,11 @@ async fn talk(
                 next = said.recv() => match next {
                     Some(Say::Joined(s)) => {
                         // What was meant for before is of no use now.
-                        while shown.try_recv().is_ok() {}
+                        while let Ok(message) = shown.try_recv() {
+                            if let Some(device_message::Body::ShareEnded(_)) = message.body {
+                                helpers.shares(None);
+                            }
+                        }
                         sealer = Some(s);
                         continue;
                     }
@@ -426,6 +432,8 @@ struct Parts {
     line: Arc<Line<Say>>,
     records: Arc<Records>,
     files: Files,
+    /// Whose session it is.
+    user_name: String,
 }
 
 impl Parts {
@@ -467,14 +475,25 @@ impl Parts {
     }
 }
 
+/// What this device can decode. Asked once: it takes a moment.
+fn codecs() -> Vec<i32> {
+    static CODECS: LazyLock<Vec<i32>> = LazyLock::new(|| {
+        let has = video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+        let h264 = has.then_some(Codec::H264);
+        let all = h264.into_iter().chain([Codec::Tiles]);
+        all.map(Into::into).collect()
+    });
+    CODECS.clone()
+}
+
 fn abilities() -> Abilities {
     Abilities {
         files: true,
         screenshots: true,
         clipboard_pictures: true,
         credentials: true,
-        codecs: vec![Codec::H264.into(), Codec::Tiles.into()],
-        ..Abilities::default()
+        show_screen: true,
+        codecs: codecs(),
     }
 }
 
@@ -537,6 +556,18 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
                 Ok(Some(What::CredentialsSent))
             });
         }
+        Some(Body::ShareStarted(started)) => {
+            let started = ShareStarted {
+                by: parts.user_name.clone(),
+                ..started
+            };
+            helpers.shares(Some(started.clone()));
+            helpers.tell(started.into());
+        }
+        Some(Body::ShareStopped(stopped)) => {
+            helpers.shares(None);
+            helpers.tell(stopped.into());
+        }
         // Not a viewer's to say.
         Some(Body::SignIn(mut given)) => wipe(&mut given),
         // An empty message has a meaning of its own between us and the helper.
@@ -580,6 +611,8 @@ struct Switched {
     wanted: BTreeMap<Switch, bool>,
     on: BTreeSet<Switch>,
     happened: Vec<Happened>,
+    /// The technician's screen, while it is shown here.
+    shared: Option<ShareStarted>,
 }
 
 impl Switched {
@@ -667,6 +700,20 @@ impl Helpers {
         self.tell(ViewerMessage { body: None });
     }
 
+    /// The technician's screen is shown here from now on, or not any more.
+    fn shares(&self, now: Option<ShareStarted>) {
+        let mut switched = self.switches();
+        let on = now.is_some();
+        let was = std::mem::replace(&mut switched.shared, now);
+        if was.is_some() != on {
+            switched.happened.push(Happened {
+                what: What::ShareScreen.into(),
+                on: Some(on),
+                ..Happened::default()
+            });
+        }
+    }
+
     fn switches(&self) -> MutexGuard<'_, Switched> {
         self.switches.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -686,6 +733,7 @@ impl Helpers {
                 .into(),
             ),
             Some(device_message::Body::Switches(s)) => self.switches().confirmed(&s.states),
+            Some(device_message::Body::ShareEnded(_)) => self.shares(None),
             _ => {}
         }
         let happened = std::mem::take(&mut self.switches().happened);
@@ -897,6 +945,10 @@ impl Helpers {
         let start = self.start.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(start) = start {
             let _ = tell.send(start.into());
+        }
+        if let Some(shared) = self.switches().shared.clone() {
+            let again = true;
+            let _ = tell.send(ShareStarted { again, ..shared }.into());
         }
         *current = Some(Current {
             session,

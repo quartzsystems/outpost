@@ -4,7 +4,8 @@
 
 //! The toolbar of a session's first window with its panels, and the small bar of a window that has one monitor.
 
-use egui::{Context, TextureId, Ui};
+use ::capture::Shared;
+use egui::{Context, RichText, TextureId, Ui};
 use wire::remote::{
     CredentialsState, Display, LogonSession, LogonSessions, Quality, Switch, SwitchState,
 };
@@ -17,10 +18,12 @@ use super::{
     information::{self, Facts},
     parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
     sound::{self, SoundWish},
+    theme,
 };
 use crate::{
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
+    sharing::{self, ShareWish, State},
     shots::{self, ShotWish},
     transfers::{self, FileWish},
 };
@@ -75,6 +78,7 @@ pub enum Wish {
     Credentials(CredentialsWish),
     Shot(ShotWish),
     Sound(SoundWish),
+    Share(ShareWish),
     /// Open the device's page in the web UI.
     OpenPage,
     SecureAttention,
@@ -122,6 +126,9 @@ pub struct About<'a> {
     pub no_files: Option<&'a str>,
     pub credentials: Option<&'a CredentialsState>,
     pub no_credentials: Option<&'a str>,
+    pub sharing: &'a sharing::State,
+    /// Why nothing of this computer can be shown there.
+    pub no_sharing: Option<&'a str>,
     pub shots: &'a shots::State,
     pub no_shots: Option<&'a str>,
     /// The monitor a screenshot is taken of.
@@ -152,6 +159,7 @@ pub fn show(
     let mut wish = None;
     let mut unfolded = strip.unfolded;
     let busy = |i| match i {
+        VIEW => about.sharing.now.is_some(),
         FILES => about.files.is_running(),
         CAPTURE => about.shots.is_waiting(),
         SOUND => about.does(Switch::Sound) == Does::Switch(true),
@@ -168,6 +176,7 @@ pub fn show(
             zoom(ui, view, about.scale);
             heading(ui, "Select Logon Session");
             wish = wish.take().or(logon_session(ui, about.sessions));
+            wish = wish.take().or(share(ui, about, &mut unfolded));
             ui.horizontal(|ui| {
                 let full = Does::Switch(view.full_screen);
                 if tile(ui, Icon::Maximize, "Full Screen", full) {
@@ -324,6 +333,42 @@ fn logon_session(ui: &mut Ui, sessions: &LogonSessions) -> Option<Wish> {
         }
     }
     wish
+}
+
+/// Shows something of this computer at the device: which, is chosen below.
+fn share(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
+    let State { offers, now } = about.sharing;
+    heading(ui, "Share My Desktop");
+    let does = match about.no_sharing {
+        Some(why) => Does::Not(why),
+        None => Does::Switch(now.is_some() || *unfolded),
+    };
+    let mut wish = None;
+    if tile(ui, Icon::ScreenShare, "Share My Desktop", does) {
+        if now.is_some() {
+            *unfolded = false;
+            wish = Some(ShareWish::End);
+        } else {
+            *unfolded = !*unfolded;
+            wish = unfolded.then_some(ShareWish::Look);
+        }
+    }
+    if let Some(now) = now {
+        let text = format!("The device shows {}", now.name);
+        ui.label(RichText::new(text).size(theme::SMALL));
+    } else if *unfolded {
+        for offer in offers {
+            let what = match offer.what {
+                Shared::Display(_) => "",
+                Shared::Window(_) => "Window",
+            };
+            if entry(ui, &offer.name, what, false, "") {
+                *unfolded = false;
+                wish = Some(ShareWish::Begin(offer.clone()));
+            }
+        }
+    }
+    wish.map(Wish::Share)
 }
 
 fn zoom(ui: &mut Ui, view: &mut View, scale: f32) {

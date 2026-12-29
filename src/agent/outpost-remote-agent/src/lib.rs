@@ -29,10 +29,11 @@ mod records;
 mod session;
 mod shots;
 mod show;
+mod shown;
 mod stage;
 mod switches;
 mod transfers;
 
-pub use kit::{Desk, Held, Kit, Lost, Pretend};
+pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Pretend, Seen};
 pub use orders::{sessions, sessions_on};
 pub use stage::{Helper, InProcess, PretendSession, Stage};

@@ -8,4 +8,5 @@
 
 pub mod keyboard;
 pub mod pictures;
+pub mod shares;
 pub mod terminal;

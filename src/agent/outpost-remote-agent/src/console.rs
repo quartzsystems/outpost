@@ -9,10 +9,10 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
-use capture::{Device, Display, Error, Source};
+use capture::{Bitmap, Device, Display, Error, Source};
 use input::{
     Input,
     clipboard::{Clipboard, Hear},
@@ -26,7 +26,7 @@ use video::{Encoder, Settings};
 use wire::remote::LogonSession;
 
 use crate::{
-    kit::{Kit, Lost},
+    kit::{Board, Closed, Kit, Lost},
     stage::{Helper, Stage},
 };
 
@@ -177,6 +177,12 @@ impl Stage for Console {
     }
 }
 
+impl Board for capture::Board {
+    fn show(&self, picture: Arc<Bitmap>) {
+        self.show(picture);
+    }
+}
+
 /// This session's screen, encoders and input.
 pub struct Screen;
 
@@ -242,6 +248,11 @@ impl Kit for Screen {
 
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
         sound::listen().map_err(|e| e.0)
+    }
+
+    fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
+        let board = capture::Board::open(title, closed).map_err(|e| e.to_string())?;
+        Ok(Box::new(board))
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

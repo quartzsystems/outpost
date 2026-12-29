@@ -25,7 +25,7 @@ use wire::remote::{
 use crate::{
     draw::{Canvas, Gpu},
     place::{Area, Desk, Placed, place},
-    shots, transfers,
+    sharing, shots, transfers,
     ui::{
         credentials::{self, Form},
         files,
@@ -94,6 +94,8 @@ pub struct Scene<'a> {
     pub credentials: Option<&'a CredentialsState>,
     pub no_credentials: Option<&'a str>,
     pub device: &'a str,
+    pub sharing: &'a sharing::State,
+    pub no_sharing: Option<&'a str>,
     pub shots: &'a shots::State,
     pub no_shots: Option<&'a str>,
     pub shot_of: u32,
@@ -349,6 +351,8 @@ impl Pane {
                         no_files: scene.no_files,
                         credentials: scene.credentials,
                         no_credentials: scene.no_credentials,
+                        sharing: scene.sharing,
+                        no_sharing: scene.no_sharing,
                         shots: scene.shots,
                         no_shots: scene.no_shots,
                         shot_of: scene.shot_of,

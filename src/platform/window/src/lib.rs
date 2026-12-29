@@ -13,6 +13,7 @@ mod windows;
 pub use windows::{
     keyboard::Keyboard,
     pictures::{Opener, Writer, share},
+    shares::{Sharing, is_shared, leave_out},
     terminal::use_terminal,
 };
 

@@ -9,6 +9,7 @@
 pub mod connection;
 pub mod headless;
 pub mod link;
+pub mod share;
 pub mod stats;
 mod transfers;
 

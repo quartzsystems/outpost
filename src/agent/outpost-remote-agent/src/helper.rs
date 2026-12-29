@@ -32,6 +32,7 @@ use crate::{
     outgoing::Outgoing,
     pipe,
     show::{Director, Order, Origins},
+    shown::Shown,
     switches::Switches,
 };
 
@@ -100,6 +101,7 @@ pub fn run(
             Actor {
                 hands: Hands::new(kit.input()),
                 kit: kit.clone(),
+                shown: Shown::new(kit.clone(), out.clone()),
                 switches: Switches::new(kit, out.clone(), again),
                 out,
                 order,
@@ -131,6 +133,7 @@ struct Actor {
     kit: Arc<dyn Kit>,
     hands: Hands,
     switches: Switches,
+    shown: Shown,
     out: Arc<Outgoing>,
     order: mpsc::Sender<Order>,
     origins: Arc<Origins>,
@@ -237,6 +240,10 @@ impl Actor {
                 self.hands.release();
                 let text = t.text.replace("\r\n", "\n");
                 self.typing.extend(text.chars().take(MAX_TYPED));
+                return true;
+            }
+            Some(body @ (Body::ShareStarted(_) | Body::SharePart(_) | Body::ShareStopped(_))) => {
+                self.shown.heard(body);
                 return true;
             }
             Some(Body::SignIn(mut who)) => {

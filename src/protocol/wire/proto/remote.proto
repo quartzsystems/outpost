@@ -874,6 +874,12 @@ message ShareStarted {
   Codec codec = 1;
   uint32 width = 2;
   uint32 height = 3;
+  // Who shares, for people. Only from the device's service to its helper: from
+  // a viewer it is ignored.
+  string by = 4;
+  // It goes on after the connection was lost, or in another way: whoever has
+  // closed the window meanwhile does not want it back.
+  bool again = 5;
 }
 message ShareStopped {}
 

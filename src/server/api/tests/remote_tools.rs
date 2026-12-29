@@ -23,6 +23,7 @@ use input::{
     Act,
     sign_in::{Field, Prompt},
 };
+use outpost_remote_agent::Seen;
 use remote_bed::{LIMIT, Line, Real};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
@@ -385,4 +386,112 @@ async fn what_the_device_plays_is_heard_in_order_while_it_is_on(pool: PgPool) {
         assert!(since.elapsed() < LIMIT, "it is heard after the session");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+/// A moving picture in place of the technician's screen.
+struct Moves;
+
+impl client::share::Screen for Moves {
+    fn open(&self) -> Result<Box<dyn Source>, capture::Error> {
+        Ok(Box::new(Pattern::new(320, 180)))
+    }
+
+    fn encoder(
+        &self,
+        settings: video::Settings,
+        _: Option<&capture::Device>,
+        _: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        Ok(Box::new(video::Plain::new(settings.width, settings.height)))
+    }
+}
+
+/// A window that is not there any more.
+struct Gone;
+
+impl client::share::Screen for Gone {
+    fn open(&self) -> Result<Box<dyn Source>, capture::Error> {
+        Err(capture::Error::Failed("the window was closed".into()))
+    }
+
+    fn encoder(
+        &self,
+        _: video::Settings,
+        _: Option<&capture::Device>,
+        _: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        Err(video::Error("there is nothing to encode".into()))
+    }
+}
+
+/// Waits until the window at the device is so.
+async fn board(real: &Real, what: &str, is: impl Fn(Option<&Seen>) -> bool) {
+    let since = Instant::now();
+    while !is(real.held.get().board.as_ref()) {
+        assert!(since.elapsed() < LIMIT, "the window is not {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_technicians_screen_is_shown_until_either_side_ends_it(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    let share = |what: Option<Arc<dyn client::share::Screen>>| {
+        let what = what.map(client::share::Shows);
+        viewer.say.send(Command::Share(what)).unwrap();
+    };
+    let ended = |e: &Event| match e {
+        Event::ShareEnded(reason) => Some(reason.clone()),
+        _ => None,
+    };
+    share(Some(Arc::new(Moves)));
+    let many = |n| move |b: Option<&Seen>| b.is_some_and(|b| b.pictures > n);
+    board(&real, "showing", many(5)).await;
+    {
+        let held = real.held.get();
+        let seen = held.board.as_ref().unwrap();
+        assert!(seen.title.ends_with(" is sharing their screen"));
+        assert!(!seen.title.starts_with("The technician"), "{}", seen.title);
+        let last = seen.last.as_ref().unwrap();
+        assert_eq!((last.width, last.height), (320, 180));
+        assert!(capture::pattern::read(last).is_some());
+    }
+    // The same window goes on once the viewer is back.
+    line.cut();
+    viewer
+        .hears("back", |e| {
+            matches!(e, Event::State(State::Joined)).then_some(())
+        })
+        .await;
+    let so_far = real.held.get().board.as_ref().unwrap().pictures;
+    assert!(so_far > 5);
+    board(&real, "going on", many(so_far + 5)).await;
+    share(None);
+    board(&real, "closed", |b| b.is_none()).await;
+    // Whoever is at the device closes it, and it does not come back.
+    share(Some(Arc::new(Moves)));
+    board(&real, "showing again", many(2)).await;
+    let close = real.held.get().board.as_mut().unwrap().close.take();
+    close.unwrap()();
+    assert_eq!(viewer.hears("the end", ended).await, "");
+    line.cut();
+    viewer
+        .hears("back", |e| {
+            matches!(e, Event::State(State::Joined)).then_some(())
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(real.held.get().board.is_none());
+    // What cannot be captured is said.
+    share(Some(Arc::new(Gone)));
+    let why = viewer.hears("the reason", ended).await;
+    assert_eq!(why, "the window was closed");
+    assert!(real.held.get().board.is_none());
+    // And with the session it is gone.
+    share(Some(Arc::new(Moves)));
+    board(&real, "showing", many(2)).await;
+    viewer.ends().await;
+    board(&real, "gone", |b| b.is_none()).await;
 }

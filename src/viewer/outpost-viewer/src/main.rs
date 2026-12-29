@@ -18,6 +18,7 @@ mod home;
 mod pane;
 mod place;
 mod ready;
+mod sharing;
 mod shots;
 mod transfers;
 mod ui;

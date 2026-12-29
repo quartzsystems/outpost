@@ -19,7 +19,10 @@ mod windows;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(windows)]
-pub use windows::{Cover, Device, Texture, can_cover, displays, open, open_plain, prepare};
+pub use windows::{
+    Board, Cover, Device, Texture, can_cover, can_share, displays, offers, open, open_plain,
+    open_shared, prepare,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Display {
@@ -33,6 +36,22 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub primary: bool,
+}
+
+/// What of this computer can be shown to somebody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shared {
+    /// A display, by its id.
+    Display(u32),
+    /// A window, by its handle.
+    Window(isize),
+}
+
+/// Something to share, as people are asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub what: Shared,
+    pub name: String,
 }
 
 /// Pixels in memory, row by row without gaps: blue, green, red, and a byte
@@ -200,6 +219,23 @@ pub fn now_us() -> i64 {
 /// The displays of the desktop that has the input now.
 #[cfg(not(windows))]
 pub fn displays() -> Result<Vec<Display>, Error> {
+    Err(Error::Failed("not on this system yet".into()))
+}
+
+#[cfg(not(windows))]
+pub fn can_share() -> bool {
+    false
+}
+
+/// All that can be shared.
+#[cfg(not(windows))]
+pub fn offers() -> Result<Vec<Offer>, Error> {
+    Err(Error::Failed("not on this system yet".into()))
+}
+
+/// Opens something that is shared.
+#[cfg(not(windows))]
+pub fn open_shared(_what: Shared) -> Result<Box<dyn Source>, Error> {
     Err(Error::Failed("not on this system yet".into()))
 }
 

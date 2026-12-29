@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use capture::{Change, Device, Display, Error, Source, pattern::Pattern};
+use capture::{Bitmap, Change, Device, Display, Error, Source, pattern::Pattern};
 use input::{
     Input, Recorder,
     clipboard::{self, Clipboard, Hear},
@@ -57,12 +57,23 @@ pub trait Kit: Send + Sync {
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
         Err("there is no sound output".into())
     }
+    /// Opens a window on the device that shows what it is given, for as long as
+    /// what this gives is there. `closed` is told if somebody there closes it.
+    fn board(&self, _title: &str, _closed: Closed) -> Result<Box<dyn Board>, String> {
+        Err("this device cannot show it".into())
+    }
     /// Knows where on the screen somebody signs in.
     fn prompts(&self) -> Box<dyn Prompts>;
 }
 
 /// Is told the reason, for people.
 pub type Lost = Box<dyn FnOnce(String) + Send>;
+pub type Closed = Box<dyn FnOnce() + Send>;
+
+/// A window that shows pictures.
+pub trait Board {
+    fn show(&self, picture: Arc<Bitmap>);
+}
 
 /// The displays of a device without any, to be changed at will.
 #[derive(Clone, Default)]
@@ -109,8 +120,34 @@ pub struct Holds {
     pub cover: Option<Lost>,
     /// Why the displays cannot be covered.
     pub cannot_cover: Option<String>,
+    /// The window that shows the technician's screen.
+    pub board: Option<Seen>,
     /// What the screen asks somebody who signs in.
     pub asks: Arc<Mutex<sign_in::Asks>>,
+}
+
+/// What a window shows that nobody sees.
+pub struct Seen {
+    pub title: String,
+    /// How many there were, and the last of them.
+    pub pictures: u64,
+    pub last: Option<Arc<Bitmap>>,
+    /// Closes it, as somebody at the device would.
+    pub close: Option<Closed>,
+}
+
+struct Unseen {
+    held: Held,
+    _until: Box<dyn Send>,
+}
+
+impl Board for Unseen {
+    fn show(&self, picture: Arc<Bitmap>) {
+        if let Some(seen) = &mut self.held.get().board {
+            seen.pictures += 1;
+            seen.last = Some(picture);
+        }
+    }
 }
 
 impl Held {
@@ -202,6 +239,19 @@ impl Kit for Pretend {
 
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
         Ok(self.sound.listen())
+    }
+
+    fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
+        self.held.get().board = Some(Seen {
+            title: title.to_owned(),
+            pictures: 0,
+            last: None,
+            close: Some(closed),
+        });
+        Ok(Box::new(Unseen {
+            held: self.held.clone(),
+            _until: self.held.until_dropped(|h| h.board = None),
+        }))
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

@@ -308,6 +308,37 @@ impl Rate {
     }
 }
 
+/// Screens are not in step with us: a little early will do.
+const EARLY_US: i64 = 3_000;
+/// Of our own codec, pictures may be ahead of the line by so much: by more
+/// than the codec saves up, or it would go on spending what it takes for left
+/// over, on a few fine pictures in place of many.
+pub const AHEAD_US: i64 = 500_000;
+
+/// When the next picture may be made, so that there are not more of them than
+/// there may be, nor larger ones than the line is to carry.
+#[derive(Default)]
+pub struct Pace {
+    due: i64,
+    /// Until when the line is taken by what was sent.
+    taken: i64,
+}
+
+impl Pace {
+    pub fn is_due(&self, now: i64) -> bool {
+        now >= self.due - EARLY_US && now >= self.taken - AHEAD_US
+    }
+
+    /// One was sent. `bytes` are 0 if its encoder keeps to the rate by itself.
+    pub fn sent(&mut self, now: i64, bytes: usize, target: Target) {
+        // On the average, and not from one to the next.
+        let each = 1_000_000 / i64::from(target.frames_per_second.max(1));
+        self.due = self.due.max(now - each) + each;
+        let takes = bytes as i64 * 8_000_000 / i64::from(target.bits_per_second.max(1));
+        self.taken = self.taken.max(now) + takes;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,5 +536,46 @@ mod tests {
         rate.arrived(3, 20);
         assert!(!rate.turn(2, 30));
         assert!(rate.turn(2, 20 + ASKS_US));
+    }
+
+    /// How many pictures of this size go out in ten seconds of a screen that
+    /// changes this often.
+    fn in_ten_seconds(every_us: i64, bytes: usize, target: Target) -> i64 {
+        let (mut pace, mut sent) = (Pace::default(), 0);
+        let mut now = 1_000_000;
+        while now < 11_000_000 {
+            if pace.is_due(now) {
+                pace.sent(now, bytes, target);
+                sent += 1;
+            }
+            now += every_us;
+        }
+        sent
+    }
+
+    #[test]
+    fn there_are_no_more_pictures_than_there_may_be() {
+        for (quality, frames) in [
+            (Quality::Low, 150),
+            (Quality::Medium, 300),
+            (Quality::High, 600),
+        ] {
+            // Screens of 60 Hz, a little more, and 144.
+            for every in [16_667, 15_600, 6_944] {
+                let sent = in_ten_seconds(every, 0, most(quality));
+                assert!((frames - 4..=frames + 2).contains(&sent), "{sent}");
+            }
+        }
+    }
+
+    #[test]
+    fn large_pictures_are_fewer() {
+        for quality in [Quality::Low, Quality::Medium] {
+            let most = most(quality);
+            let bits = in_ten_seconds(16_667, 54_000, most) * 54_000 * 8;
+            let may = i64::from(most.bits_per_second) * 10;
+            // And what may be ahead.
+            assert!((may * 95 / 100..may * 109 / 100).contains(&bits), "{bits}");
+        }
     }
 }
