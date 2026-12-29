@@ -3081,6 +3081,7 @@ name = "outpost-remote-agent"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "bytes",
  "capture",
  "files",
  "input",
@@ -3124,6 +3125,7 @@ dependencies = [
 name = "outpost-viewer"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "capture",
  "client",
  "egui",

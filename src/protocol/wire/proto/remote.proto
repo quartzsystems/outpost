@@ -251,6 +251,7 @@ message ViewerMessage {
     BulkSeen bulk_seen = 11;
     ScreenshotWanted screenshot_wanted = 12;
     BlobPart blob_part = 23;
+    PrintedArrived printed_arrived = 24;
     // Files; see below.
     ListFolder list_folder = 30;
     StartTransfer start_transfer = 31;
@@ -669,6 +670,12 @@ message BlobPart {
   // What it is called, for printed pages.
   string name = 6;
   uint32 pages = 7;
+}
+
+// Printed pages with this number have arrived whole: until this is said, they
+// are sent again whenever the two are joined anew.
+message PrintedArrived {
+  uint32 number = 1;
 }
 
 // The next whole picture of this display, exactly as it is.

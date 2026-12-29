@@ -47,9 +47,12 @@ logos or their UI assets anywhere in code, docs or UI.
   the docs. Patching is the feature. Tests never change Windows Update's settings, install
   an update or restart anything on a developer's machine: they use the fake updater, and
   `ci/agent-test.sh` is for CI's runners only. Nor do they take the mouse, the keyboard or the
-  clipboard, or set safe mode: `OUTPOST_TEST_INPUT` and `OUTPOST_TEST_SAFE_MODE` are for CI.
+  clipboard, set safe mode or add a printer: `OUTPOST_TEST_INPUT`, `OUTPOST_TEST_SAFE_MODE` and
+  `OUTPOST_TEST_PRINTER` are for CI.
 - A session leaves nothing behind on a device: whatever the viewer can switch on there is held by
-  the helper process, so that Windows takes it back when that ends, and is tested so.
+  the helper process, so that Windows takes it back when that ends, and is tested so. The
+  one exception is the printer, which Windows keeps: the service has it, and takes it away when the
+  session ends, when the agent starts and when it is removed.
 - Web UI: Mantine for components, forms and hooks, Tabler icons,
   TanStack Router (file routes) and TanStack Query over the generated
   `openapi-fetch` client; `@xterm/xterm` for the terminal. No Tailwind, Sass, CSS-in-JS runtime, other component

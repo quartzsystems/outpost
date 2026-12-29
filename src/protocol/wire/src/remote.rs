@@ -172,7 +172,8 @@ bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, T
     PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch,
     ClipboardPart, TypeText, BulkSeen, ScreenshotWanted, BlobPart, ListFolder, StartTransfer,
     FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
-    StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped);
+    StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped,
+    PrintedArrived);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,

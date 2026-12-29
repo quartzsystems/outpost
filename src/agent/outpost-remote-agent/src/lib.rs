@@ -25,6 +25,7 @@ mod kit;
 mod orders;
 mod outgoing;
 mod pipe;
+mod printing;
 mod records;
 mod session;
 mod shots;
@@ -36,4 +37,5 @@ mod transfers;
 
 pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Pretend, Seen};
 pub use orders::{sessions, sessions_on};
-pub use stage::{Helper, InProcess, PretendSession, Stage};
+pub use printing::{Printed, Printer};
+pub use stage::{Helper, InProcess, Paper, PretendSession, Stage};

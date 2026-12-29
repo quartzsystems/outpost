@@ -17,6 +17,7 @@ mod hearing;
 mod home;
 mod pane;
 mod place;
+mod prints;
 mod ready;
 mod sharing;
 mod shots;

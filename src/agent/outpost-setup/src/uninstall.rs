@@ -29,6 +29,10 @@ pub fn run(voice: Voice, from: &Places) -> Result<(), Failure> {
     }
     #[cfg(windows)]
     {
+        // The agent takes it away itself, unless it was killed.
+        if let Err(e) = service::printer::remove(&from.state.join("printing")) {
+            voice.say(&format!("Outpost Remote Printer may still be there: {e}"));
+        }
         step_out(from)?;
         crate::places::unlist().doing("removing the installed app's entry")?;
     }

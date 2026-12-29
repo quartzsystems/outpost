@@ -30,10 +30,10 @@ use wire::{
     remote::{
         AWAY_LIMIT, Abilities, CredentialsState, CursorMoved, CursorShape, DeviceKey,
         DeviceMessage, Display, Ended, FileExists, FileOutcome, Folder, Frame as WireFrame,
-        FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, RESTART_LIMIT, Relay,
-        RestartWanted, Resume, SoundPart, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR,
-        TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome, blob_part::Kind,
-        device_message, relay, viewer_hello::Who, viewer_message,
+        FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, PrintedArrived,
+        RESTART_LIMIT, Relay, RestartWanted, Resume, SoundPart, StartStream, StreamStarted,
+        SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome,
+        blob_part::Kind, device_message, relay, viewer_hello::Who, viewer_message,
     },
 };
 
@@ -769,7 +769,11 @@ impl Coming {
             }
             Some(Body::BlobPart(part)) => {
                 if let Some(blob) = self.blobs.add(part) {
+                    let (kind, number) = (blob.kind, blob.number);
                     tell(Event::Blob(blob));
+                    if kind == Kind::Printed {
+                        return Ok(Some(PrintedArrived { number }.into()));
+                    }
                 }
             }
             Some(Body::CredentialsState(state)) => tell(Event::Credentials(state)),

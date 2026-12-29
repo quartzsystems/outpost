@@ -88,7 +88,7 @@ impl State {
 }
 
 /// What a file of this name may be called on Windows.
-fn fits(name: &str) -> String {
+pub fn fits(name: &str) -> String {
     let odd = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
     let name = name.replace(odd, "-");
     name.trim_matches([' ', '.']).chars().take(100).collect()

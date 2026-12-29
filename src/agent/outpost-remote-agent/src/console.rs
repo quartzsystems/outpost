@@ -9,7 +9,9 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
+    thread,
+    time::Duration,
 };
 
 use capture::{Bitmap, Device, Display, Error, Source};
@@ -27,6 +29,7 @@ use wire::remote::LogonSession;
 
 use crate::{
     kit::{Board, Closed, Kit, Lost},
+    printing::{Printed, Printer},
     stage::{Helper, Stage},
 };
 
@@ -35,6 +38,42 @@ pub struct Console {
     /// Where the logon session that has the device's screen is noted, so that
     /// it is left even if this process ends before it can.
     note: OnceLock<PathBuf>,
+    /// Whether a printer was added since this process started, held while one
+    /// is added or taken away.
+    printed: Arc<Mutex<bool>>,
+}
+
+/// Where the printer's files are.
+fn printing_in(state: &Path) -> PathBuf {
+    state.join("printing")
+}
+
+/// The spooler may start later than the agent does, or not at all.
+const SPOOLER_EVERY: Duration = Duration::from_secs(5);
+const SPOOLER_TRIES: u32 = 60;
+
+impl Printer for service::printer::Printer {
+    fn look(&mut self) -> io::Result<Option<Printed>> {
+        let Some(job) = self.look()? else {
+            return Ok(None);
+        };
+        let pdf = fs::read(&job.file);
+        if let Err(error) = fs::remove_file(&job.file) {
+            tracing::warn!(%error, "what was printed is still there");
+        }
+        match pdf {
+            Ok(pdf) => Ok(Some(Printed {
+                name: job.name,
+                pages: job.pages,
+                pdf,
+            })),
+            // The printer is well, and the next one may be, too.
+            Err(error) => {
+                tracing::warn!(%error, "what was printed cannot be read");
+                Ok(None)
+            }
+        }
+    }
 }
 
 impl Console {
@@ -147,7 +186,32 @@ impl Stage for Console {
         service::protect::open(sealed, bound_to.as_bytes())
     }
 
+    fn can_print(&self) -> Result<(), String> {
+        service::printer::can_print()
+    }
+
+    fn printer(&self, state: &Path) -> Result<Box<dyn Printer>, String> {
+        let mut printed = self.printed.lock().unwrap_or_else(|p| p.into_inner());
+        *printed = true;
+        let printer = service::printer::Printer::add(&printing_in(state));
+        Ok(Box::new(printer.map_err(|e| e.to_string())?))
+    }
+
     fn begin(&self, state: &Path) {
+        let (folder, printed) = (printing_in(state), self.printed.clone());
+        thread::spawn(move || {
+            for _ in 0..SPOOLER_TRIES {
+                {
+                    let printed = printed.lock().unwrap_or_else(|p| p.into_inner());
+                    // Adding one takes away the one before.
+                    if *printed || service::printer::remove(&folder).is_ok() {
+                        return;
+                    }
+                }
+                thread::sleep(SPOOLER_EVERY);
+            }
+            tracing::error!("a printer may be left from before");
+        });
         match SafeMode::new(state).clear() {
             Ok(false) => {}
             Ok(true) => tracing::info!("the next start is a normal one again"),

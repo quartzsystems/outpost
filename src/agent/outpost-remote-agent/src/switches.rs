@@ -135,7 +135,7 @@ impl Switches {
             Switch::StayAwake => self.keep_awake(set.on),
             Switch::ShareClipboard => self.share_clipboard(set.on),
             Switch::Sound => self.hear(set.on),
-            // From a newer viewer.
+            // The service's, or from a newer viewer.
             Switch::Printing | Switch::Unspecified => return,
         };
         if let Err(reason) = &done {

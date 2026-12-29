@@ -23,7 +23,7 @@ use input::{
     Act,
     sign_in::{Field, Prompt},
 };
-use outpost_remote_agent::Seen;
+use outpost_remote_agent::{Printed, Seen};
 use remote_bed::{LIMIT, Line, Real};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
@@ -494,4 +494,105 @@ async fn the_technicians_screen_is_shown_until_either_side_ends_it(pool: PgPool)
     board(&real, "showing", many(2)).await;
     viewer.ends().await;
     board(&real, "gone", |b| b.is_none()).await;
+}
+
+/// How printing is, as the device says next: on, why it cannot be, and why it
+/// went off.
+async fn printing(viewer: &Viewer, on: bool) -> (String, String) {
+    viewer
+        .hears("how printing is", |e| match e {
+            Event::Switches(all) => all
+                .iter()
+                .find(|s| s.switch() == Switch::Printing && s.on == on)
+                .map(|s| (s.unavailable.clone(), s.ended.clone())),
+            _ => None,
+        })
+        .await
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_is_printed_there_arrives_here(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let device = &real.stage;
+    let page = |name: &str, size: usize| Printed {
+        name: name.into(),
+        pages: 3,
+        pdf: (0..size).map(|i| (i % 251) as u8).collect(),
+    };
+    let print = |printed: &Printed| device.paper().printed.push_back(printed.clone());
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    viewer.switches(Switch::Printing, true);
+    assert_eq!(printing(&viewer, true).await, Default::default());
+    assert!(device.paper().is_there);
+    // Two at once come one after the other.
+    let (letter, book) = (page("A letter", 900), page("A book", 5 << 20));
+    print(&letter);
+    print(&book);
+    let mut numbers = Vec::new();
+    for sent in [&letter, &book] {
+        let blob = viewer.whole(Kind::Printed).await;
+        assert_eq!((blob.name.as_str(), blob.pages), (sent.name.as_str(), 3));
+        assert!(blob.data == sent.pdf);
+        numbers.push(blob.number);
+    }
+    assert_ne!(numbers[0], numbers[1]);
+
+    // One that a lost connection cut off comes again, and the printer stayed.
+    print(&page("Another book", 60 << 20));
+    let since = Instant::now();
+    while !device.paper().printed.is_empty() {
+        assert!(since.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    line.cut();
+    viewer
+        .hears("back", |e| {
+            matches!(e, Event::State(State::Joined)).then_some(())
+        })
+        .await;
+    let blob = viewer.whole(Kind::Printed).await;
+    assert_eq!(
+        (blob.name.as_str(), blob.data.len()),
+        ("Another book", 60 << 20)
+    );
+    assert!(device.paper().is_there);
+
+    // Another helper changes nothing about it.
+    device.kill_helper();
+    printing(&viewer, true).await;
+    assert!(device.paper().is_there);
+
+    // Somebody at the device removes it.
+    device.paper().is_there = false;
+    let (_, why) = printing(&viewer, false).await;
+    assert!(why.contains("gone"), "{why}");
+    viewer.switches(Switch::Printing, true);
+    printing(&viewer, true).await;
+    viewer.switches(Switch::Printing, false);
+    printing(&viewer, false).await;
+    assert!(!device.paper().is_there);
+
+    // It ends with the session.
+    viewer.switches(Switch::Printing, true);
+    printing(&viewer, true).await;
+    viewer.ends().await;
+    let since = Instant::now();
+    while device.paper().is_there {
+        assert!(since.elapsed() < LIMIT, "the printer is still there");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    // Where there can be none, it says so.
+    device.paper().cannot = Some("Not on this one.".into());
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    let said = viewer.hears("why not", |e| match e {
+        Event::Switches(all) => all
+            .iter()
+            .find(|s| s.switch() == Switch::Printing && s.unavailable == "Not on this one.")
+            .map(|_| ()),
+        _ => None,
+    });
+    said.await;
+    viewer.ends().await;
 }

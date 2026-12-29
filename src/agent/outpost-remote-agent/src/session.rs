@@ -39,7 +39,7 @@ use wire::{
         AWAY_LIMIT, Abilities, About, Codec, CredentialsState, DeviceKey, DeviceMessage, Ended,
         Frame, Happened, LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder,
         RestartRefused, Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch,
-        SwitchState, Time, ViewerMessage, What, device_message, relay, viewer_message,
+        SwitchState, Switches, Time, ViewerMessage, What, device_message, relay, viewer_message,
     },
 };
 
@@ -47,6 +47,7 @@ use crate::{
     credentials::{Credentials, wipe},
     orders::{Seen, allowed},
     pipe,
+    printing::Printing,
     records::Records,
     stage::{Helper, Stage},
     transfers::{Files, notes_in},
@@ -86,6 +87,8 @@ pub enum Say {
     Apart,
     /// Sealed, before any picture.
     Now(DeviceMessage),
+    /// How the switches are, as one of them that is not a helper's has changed.
+    Switches,
     /// Whether the device restarts now; if not, why.
     Restarts(Result<(), String>),
 }
@@ -153,6 +156,12 @@ impl Session {
             notes_in(&this.state),
             this.ticket.session_id.clone(),
         );
+        let printing = Printing::new(
+            this.stage.clone(),
+            &this.state,
+            line.clone(),
+            records.clone(),
+        );
         let credentials = Credentials::new(this.stage.clone(), &this.state, &this.order.user_id);
         let parts = Parts {
             credentials: Arc::new(credentials),
@@ -160,6 +169,7 @@ impl Session {
             line,
             records,
             files,
+            printing,
             user_name: this.order.user_name.clone(),
         };
         let helpers = &parts.helpers;
@@ -203,8 +213,12 @@ impl Session {
             _ = stopped.wait_for(|s| *s) => {}
         }
         helpers.leave().await;
-        let files = parts.files;
-        let _ = spawn_blocking(move || drop(files)).await;
+        let (files, printing) = (parts.files, parts.printing);
+        let _ = spawn_blocking(move || {
+            drop(printing);
+            drop(files);
+        })
+        .await;
         Ok(())
     }
 }
@@ -252,6 +266,7 @@ async fn talk(
         helpers,
         line,
         records,
+        printing,
         ..
     } = parts;
     let (say, mut said) = mpsc::unbounded_channel();
@@ -285,6 +300,18 @@ async fn talk(
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
                         None => continue,
                     },
+                    Some(Say::Switches) => {
+                        // Before a helper has said how its own are, this goes
+                        // with that.
+                        let last = helpers.last_switches().clone();
+                        let Some(mut switches) = last else { continue };
+                        switches.states.push(printing.state());
+                        match sealer.as_mut().map(|s| s.seal(&DeviceMessage::from(switches))) {
+                            Some(Ok(frame)) => frame,
+                            Some(Err(e)) => return End::Over(Some(e.to_string())),
+                            None => continue,
+                        }
+                    }
                     // The connection is closed at once: Windows ends it soon.
                     Some(Say::Restarts(Ok(()))) => {
                         let _ = to.send(Relay::from(Restarting {}).to_frame()).await;
@@ -324,6 +351,9 @@ async fn talk(
                         }
                     }
                     helpers.passed(message);
+                    if let Some(device_message::Body::Switches(switches)) = &mut message.body {
+                        switches.states.push(printing.state());
+                    }
                     match sealer.as_mut().map(|s| s.seal(message)) {
                         Some(Ok(frame)) => frame,
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
@@ -432,6 +462,7 @@ struct Parts {
     line: Arc<Line<Say>>,
     records: Arc<Records>,
     files: Files,
+    printing: Printing,
     /// Whose session it is.
     user_name: String,
 }
@@ -503,6 +534,7 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
         helpers,
         line,
         files,
+        printing,
         ..
     } = parts;
     let receipt = line.taken.receipt(message.bulk_bytes());
@@ -568,6 +600,8 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
             helpers.shares(None);
             helpers.tell(stopped.into());
         }
+        Some(Body::SetSwitch(set)) if set.switch() == Switch::Printing => printing.set(set.on),
+        Some(Body::PrintedArrived(printed)) => printing.arrived(printed.number),
         // Not a viewer's to say.
         Some(Body::SignIn(mut given)) => wipe(&mut given),
         // An empty message has a meaning of its own between us and the helper.
@@ -578,6 +612,7 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
                     line.say(Say::Now(abilities().into()));
                     parts.credentials(|_| Ok(None));
                     line.behind.counted();
+                    printing.viewed();
                 }
                 *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());
                 let session = start.windows_session;
@@ -664,6 +699,8 @@ struct Helpers {
     /// The logon session that was made visible for this, to be left again.
     entered: Mutex<Option<u32>>,
     switches: Mutex<Switched>,
+    /// As the helper said last.
+    last_switches: Mutex<Option<Switches>>,
     /// The number of the last frame of which anything was sent, and how many
     /// were given up.
     sent: AtomicU64,
@@ -681,6 +718,7 @@ impl Helpers {
             look: Notify::new(),
             entered: Mutex::new(None),
             switches: Mutex::default(),
+            last_switches: Mutex::default(),
             sent: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
         }
@@ -718,6 +756,10 @@ impl Helpers {
         self.switches.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    fn last_switches(&self) -> MutexGuard<'_, Option<Switches>> {
+        self.last_switches.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// What the server is told beside a message to the viewer, which it cannot
     /// read.
     fn for_the_record(&self, message: &DeviceMessage) -> Vec<Relay> {
@@ -732,7 +774,15 @@ impl Helpers {
                 }
                 .into(),
             ),
-            Some(device_message::Body::Switches(s)) => self.switches().confirmed(&s.states),
+            Some(device_message::Body::Switches(s)) => {
+                self.switches().confirmed(&s.states);
+                let mut last = s.clone();
+                for state in &mut last.states {
+                    // Said once.
+                    state.ended.clear();
+                }
+                *self.last_switches() = Some(last);
+            }
             Some(device_message::Body::ShareEnded(_)) => self.shares(None),
             _ => {}
         }

@@ -11,6 +11,7 @@ pub mod icons;
 pub mod information;
 pub mod overlay;
 pub mod parts;
+pub mod printed;
 pub mod sound;
 pub mod theme;
 pub mod toolbar;

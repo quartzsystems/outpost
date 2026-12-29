@@ -25,14 +25,14 @@ use wire::remote::{
 use crate::{
     draw::{Canvas, Gpu},
     place::{Area, Desk, Placed, place},
-    sharing, shots, transfers,
+    prints, sharing, shots, transfers,
     ui::{
         credentials::{self, Form},
         files,
         information::Facts,
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
-        theme,
+        printed, theme,
         toolbar::{self, About, Monitor, View, Wish},
     },
 };
@@ -96,6 +96,7 @@ pub struct Scene<'a> {
     pub device: &'a str,
     pub sharing: &'a sharing::State,
     pub no_sharing: Option<&'a str>,
+    pub prints: &'a prints::State,
     pub shots: &'a shots::State,
     pub no_shots: Option<&'a str>,
     pub shot_of: u32,
@@ -381,6 +382,10 @@ impl Pane {
                     let done = credentials::form(&context, scene.device, stored, form);
                     dialog_wish = done.map(Wish::Credentials);
                 }
+            }
+            if self.main {
+                let wish = printed::show(&context, scene.prints).map(Wish::Print);
+                dialog_wish = dialog_wish.take().or(wish);
             }
             if let Some(m) = scene.message {
                 if has_picture {

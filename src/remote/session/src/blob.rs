@@ -30,6 +30,11 @@ const fn most(kind: Kind) -> u64 {
 }
 
 impl Blob {
+    /// Whether it can be sent at all.
+    pub fn fits(&self) -> bool {
+        (1..=most(self.kind)).contains(&(self.data.len() as u64))
+    }
+
     /// Its parts, in order; none of one that is empty or too large.
     pub fn cut(self) -> impl Iterator<Item = BlobPart> {
         let size = self.data.len() as u64;

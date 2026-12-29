@@ -5,6 +5,7 @@
 //! Where helpers run.
 
 use std::{
+    collections::VecDeque,
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, Weak},
@@ -13,7 +14,11 @@ use std::{
 
 use wire::remote::LogonSession;
 
-use crate::{helper, kit::Kit};
+use crate::{
+    helper,
+    kit::Kit,
+    printing::{Printed, Printer},
+};
 
 /// A running helper. It ends when `to` is dropped, and at the latest with the
 /// `guard`.
@@ -48,6 +53,10 @@ pub trait Stage: Send + Sync {
     /// one it is bound to.
     fn seal(&self, what: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
     fn unseal(&self, sealed: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
+    /// Why this device cannot print to a technician, for people.
+    fn can_print(&self) -> Result<(), String>;
+    /// Adds the printer, with its files in the directory `state`.
+    fn printer(&self, state: &Path) -> Result<Box<dyn Printer>, String>;
     /// The agent has started: takes back what must not outlive a restart, or
     /// an agent that ended without doing so. What there is to know about that
     /// is in the directory `state`.
@@ -73,7 +82,40 @@ pub struct InProcess(
     Arc<Mutex<Weak<Pipe>>>,
     /// The folder that is its only drive.
     Arc<Mutex<Option<PathBuf>>>,
+    Arc<Mutex<Paper>>,
 );
+
+/// The printer of a device that is not one.
+#[derive(Default)]
+pub struct Paper {
+    pub is_there: bool,
+    /// Why there can be none.
+    pub cannot: Option<String>,
+    /// What was printed and nobody has taken yet.
+    pub printed: VecDeque<Printed>,
+}
+
+struct Pretended(Arc<Mutex<Paper>>);
+
+fn paper(paper: &Mutex<Paper>) -> MutexGuard<'_, Paper> {
+    paper.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Printer for Pretended {
+    fn look(&mut self) -> io::Result<Option<Printed>> {
+        let mut paper = paper(&self.0);
+        if !paper.is_there {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(paper.printed.pop_front())
+    }
+}
+
+impl Drop for Pretended {
+    fn drop(&mut self) {
+        *paper(&self.0) = Paper::default();
+    }
+}
 
 /// What a helper is told through, until it is killed.
 type Pipe = Mutex<Option<io::PipeWriter>>;
@@ -118,6 +160,7 @@ impl InProcess {
             Arc::default(),
             Arc::default(),
             Arc::default(),
+            Arc::default(),
         )
     }
 
@@ -133,6 +176,10 @@ impl InProcess {
         if let Some(told) = told {
             told.lock().unwrap_or_else(|p| p.into_inner()).take();
         }
+    }
+
+    pub fn paper(&self) -> MutexGuard<'_, Paper> {
+        paper(&self.4)
     }
 
     pub fn all(&self) -> MutexGuard<'_, Vec<PretendSession>> {
@@ -212,6 +259,16 @@ impl Stage for InProcess {
         }
     }
 
+    fn can_print(&self) -> Result<(), String> {
+        self.paper().cannot.clone().map_or(Ok(()), Err)
+    }
+
+    fn printer(&self, _state: &Path) -> Result<Box<dyn Printer>, String> {
+        self.can_print()?;
+        self.paper().is_there = true;
+        Ok(Box::new(Pretended(self.4.clone())))
+    }
+
     fn begin(&self, _state: &Path) {}
 
     fn restart(&self, safe_mode: bool, _state: &Path) -> Result<(), String> {
@@ -267,6 +324,14 @@ impl Stage for NoScreen {
 
     fn unseal(&self, _sealed: &[u8], _bound_to: &str) -> io::Result<Vec<u8>> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn can_print(&self) -> Result<(), String> {
+        Err("This system has no such printer.".into())
+    }
+
+    fn printer(&self, _state: &Path) -> Result<Box<dyn Printer>, String> {
+        Err("this system has none".into())
     }
 
     fn begin(&self, _state: &Path) {}

@@ -23,6 +23,7 @@ use super::{
 use crate::{
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
+    prints::PrintWish,
     sharing::{self, ShareWish, State},
     shots::{self, ShotWish},
     transfers::{self, FileWish},
@@ -79,6 +80,7 @@ pub enum Wish {
     Shot(ShotWish),
     Sound(SoundWish),
     Share(ShareWish),
+    Print(PrintWish),
     /// Open the device's page in the web UI.
     OpenPage,
     SecureAttention,
@@ -160,6 +162,7 @@ pub fn show(
     let mut unfolded = strip.unfolded;
     let busy = |i| match i {
         VIEW => about.sharing.now.is_some(),
+        ESSENTIALS => about.does(Switch::Printing) == Does::Switch(true),
         FILES => about.files.is_running(),
         CAPTURE => about.shots.is_waiting(),
         SOUND => about.does(Switch::Sound) == Does::Switch(true),
@@ -277,6 +280,7 @@ fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wis
             (Switch::BlockInput, Icon::KeyboardOff),
             (Switch::BlankScreens, Icon::DeviceDesktopOff),
             (Switch::StayAwake, Icon::Coffee),
+            (Switch::Printing, Icon::Printer),
             (Switch::ShareClipboard, Icon::Clipboard),
         ] {
             let does = about.does(switch);

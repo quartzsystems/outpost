@@ -49,6 +49,7 @@ use crate::{
     hearing::Hearing,
     home,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
+    prints::{self, PrintWish},
     sharing::{self, ShareWish},
     shots::{self, ShotWish, To},
     transfers::{self, Next, Purpose},
@@ -100,6 +101,13 @@ pub enum Happened {
     NoSound(String),
     /// A screenshot was saved there, or not.
     Saved(Result<PathBuf, String>),
+    /// What was printed at the device was printed here, unless somebody changed
+    /// their mind, or not.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Printed(u32, Result<bool, String>),
+    /// It was saved here, or not.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    PrintSaved(Result<PathBuf, String>),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),
 }
@@ -195,6 +203,7 @@ pub struct App {
     can_share: bool,
     /// The windows here are left out of what is captured.
     left_out: bool,
+    prints: prints::State,
     shots: shots::State,
     facts: Facts,
     /// While the device is heard, and how loud that is, in percent.
@@ -261,6 +270,7 @@ impl App {
             updating: false,
             device: String::new(),
             about: Device::default(),
+            prints: prints::State::default(),
             shots: shots::State::into(choice::shots_folder()),
             facts: Facts::default(),
             hearing: None,
@@ -465,6 +475,7 @@ impl App {
             } else {
                 Some("Needs Windows 10 version 1903 or later on this computer.")
             },
+            prints: &self.prints,
             shots: &self.shots,
             no_shots: self.lacks(|a| a.screenshots),
             shot_of: self.shot_of(),
@@ -985,8 +996,51 @@ impl App {
                     }
                 }
             }
-            _ => {}
+            blob_part::Kind::Printed => {
+                if self.prints.came(blob) {
+                    self.say_notice("Something was printed at the device.");
+                }
+            }
+            blob_part::Kind::Unspecified => {}
         }
+    }
+
+    fn print(&mut self, wish: PrintWish) {
+        match wish {
+            PrintWish::Discard(number) => self.prints.discard(number),
+            #[cfg(windows)]
+            PrintWish::Print(number) => {
+                let owner = self.panes.first().and_then(|p| handle(&p.window));
+                let Some(print) = self.prints.find(number) else {
+                    return;
+                };
+                print.busy = true;
+                let (pdf, name) = (print.pdf.clone(), print.name.clone());
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let done = window::print(&pdf, &name, owner.unwrap_or(0));
+                    let done = done.map_err(|e| e.to_string());
+                    let _ = proxy.send_event(Happened::Printed(number, done));
+                });
+            }
+            #[cfg(windows)]
+            PrintWish::Save(number) => {
+                let Some(print) = self.prints.find(number) else {
+                    return;
+                };
+                let (pdf, name) = (print.pdf.clone(), shots::fits(&print.name));
+                self.pick("Save as PDF", move |d| {
+                    let d = d.add_filter("PDF", &["pdf"]);
+                    let path = d.set_file_name(format!("{name}.pdf")).save_file()?;
+                    let saved = std::fs::write(&path, pdf);
+                    let saved = saved.map(|()| path).map_err(|e| e.to_string());
+                    Some(Happened::PrintSaved(saved))
+                });
+            }
+            #[cfg(not(windows))]
+            _ => self.say_notice("This system cannot print or save it yet."),
+        }
+        self.redraw();
     }
 
     /// Opens the device's page in the web browser.
@@ -1694,6 +1748,7 @@ impl App {
             Wish::Shot(wish) => self.shot(wish),
             Wish::Sound(wish) => self.sound(wish),
             Wish::Share(wish) => self.share(wish),
+            Wish::Print(wish) => self.print(wish),
             Wish::OpenPage => self.open_page(),
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
@@ -1865,7 +1920,20 @@ impl ApplicationHandler<Happened> for App {
                 self.say_notice(format!("The device is not heard: {}", sentence(&reason)));
                 self.sound(SoundWish::Hear(false));
             }
-            Happened::Saved(Ok(path)) => {
+            Happened::Printed(number, done) => {
+                if let Some(print) = self.prints.find(number) {
+                    print.busy = false;
+                }
+                match done {
+                    Ok(true) => self.say_notice("It is with your printer."),
+                    Ok(false) => self.redraw(),
+                    Err(e) => self.say_notice(format!("It was not printed: {}", sentence(&e))),
+                }
+            }
+            Happened::PrintSaved(Err(e)) => {
+                self.say_notice(format!("It was not saved: {}", sentence(&e)));
+            }
+            Happened::PrintSaved(Ok(path)) | Happened::Saved(Ok(path)) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 self.say_notice(format!("Saved as {name}."));
             }
