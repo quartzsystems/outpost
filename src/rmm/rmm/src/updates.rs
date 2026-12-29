@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::{
     Rmm,
     devices::{DeviceCompany, DeviceSortOrder, DeviceTypeView, authorize_in, readable},
+    patch_jobs::{PatchOrderView, latest},
     patching::UpdateProgressView,
     policies::NamedView,
 };
@@ -507,6 +508,8 @@ pub struct DeviceUpdateSummary {
     /// What it does now; null when nothing, or when it is not connected.
     #[schema(required = true)]
     pub progress: Option<UpdateProgressView>,
+    /// What people had it do lately, the newest first; up to 10.
+    pub orders: Vec<PatchOrderView>,
 }
 
 /// Get how a device stands with its updates.
@@ -531,6 +534,7 @@ pub async fn of_device(
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
     let device = readable(&mut conn, &current, &id).await?;
     let summary = db::updates::summary(&mut conn, device.id).await?;
+    let orders = latest(&mut conn, &current, device.id).await?;
     let count = |s: Status| summary.counts.get(&s).copied().unwrap_or(0);
     let available = summary.said.as_ref().map(|s| s.available);
     let said = summary.said.unwrap_or_default();
@@ -566,5 +570,6 @@ pub async fn of_device(
         },
         compliance: device.patching.compliance(),
         progress: rmm.updates.progress(device.id).filter(|_| online),
+        orders,
     }))
 }

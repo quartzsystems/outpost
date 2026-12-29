@@ -24,8 +24,8 @@ pub const DEFAULT_WAIT: u32 = 24 * 60 * 60;
 /// 1 minute to 30 days.
 const WAITS: std::ops::RangeInclusive<u32> = 60..=30 * 24 * 60 * 60;
 /// How long a connected device has to take a run that waits for none.
-const AT_ONCE: time::Duration = time::Duration::seconds(60);
-const MAX_DEVICES: usize = 10_000;
+pub(crate) const AT_ONCE: time::Duration = time::Duration::seconds(60);
+pub(crate) const MAX_DEVICES: usize = 10_000;
 
 /// The devices a task is to run on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

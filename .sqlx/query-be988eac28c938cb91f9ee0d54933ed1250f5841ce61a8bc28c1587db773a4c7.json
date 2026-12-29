@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select u.device_id, w.update_id, w.revision from rmm_device_updates u\n         join rmm_updates w on w.id = u.update_id\n         where u.state = 'needed'\n           and (u.device_id, u.update_id) in (select * from unnest($1::uuid[], $2::uuid[]))\n         order by u.device_id, w.released_at, w.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_updates",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "update_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_updates",
+            "name": "update_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_updates",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "be988eac28c938cb91f9ee0d54933ed1250f5841ce61a8bc28c1587db773a4c7"
+}

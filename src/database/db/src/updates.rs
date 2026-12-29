@@ -1139,26 +1139,27 @@ pub async fn summary(conn: &mut PgConnection, device: DeviceId) -> Result<Summar
     })
 }
 
-/// These updates of a device, as their maker names them, that it still
-/// needs: what a person may have it install.
+/// Of these updates on devices, those that are still needed there, as their
+/// maker names them: what a person may have installed. The oldest first.
 pub async fn needed<'e>(
     ex: impl PgExecutor<'e>,
-    device: DeviceId,
-    updates: &[UpdateId],
-) -> Result<Vec<(Uuid, i32)>, Error> {
-    let updates: Vec<Uuid> = updates.iter().map(UpdateId::as_uuid).collect();
+    chosen: &[(DeviceId, UpdateId)],
+) -> Result<Vec<(DeviceId, (Uuid, i32))>, Error> {
+    let devices: Vec<Uuid> = chosen.iter().map(|(d, _)| d.as_uuid()).collect();
+    let updates: Vec<Uuid> = chosen.iter().map(|(_, u)| u.as_uuid()).collect();
     Ok(sqlx::query!(
-        "select w.update_id, w.revision from rmm_device_updates u
+        "select u.device_id, w.update_id, w.revision from rmm_device_updates u
          join rmm_updates w on w.id = u.update_id
-         where u.device_id = $1 and u.update_id = any($2) and u.state = 'needed'
-         order by w.released_at, w.id",
-        device.as_uuid(),
+         where u.state = 'needed'
+           and (u.device_id, u.update_id) in (select * from unnest($1::uuid[], $2::uuid[]))
+         order by u.device_id, w.released_at, w.id",
+        &devices,
         &updates,
     )
     .fetch_all(ex)
     .await?
     .into_iter()
-    .map(|r| (r.update_id, r.revision))
+    .map(|r| (DeviceId::from_uuid(r.device_id), (r.update_id, r.revision)))
     .collect())
 }
 

@@ -116,6 +116,10 @@ pub enum Action {
     ExclusionCreate,
     /// Assign an exclusion there, and change or delete one that is.
     ExclusionManage,
+    /// Have devices of the company look for updates or install them.
+    PatchingRun,
+    /// Restart devices of the company.
+    DeviceRestart,
     /// See policies, and where in one's companies they are assigned.
     PolicyList,
     /// Create, edit or delete a policy, or choose the instance's default:
@@ -244,7 +248,11 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (DeviceRead, Resource::Company(company)) => actor.in_company(company),
         (EnrollmentTokenList, Resource::Instance) => actor.can(P::DevicesManage),
         (
-            DeviceUpdate | DeviceArchive | EnrollmentTokenCreate | EnrollmentTokenRevoke,
+            DeviceUpdate
+            | DeviceArchive
+            | DeviceRestart
+            | EnrollmentTokenCreate
+            | EnrollmentTokenRevoke,
             Resource::Company(company),
         ) => actor.can(P::DevicesManage) && actor.in_company(company),
         // One for all companies is everybody's to see.
@@ -264,6 +272,9 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
             actor.can(P::PatchingManage) && actor.access.companies.is_all()
         }
         (ExclusionManage, Resource::Company(company)) => {
+            actor.can(P::PatchingManage) && actor.in_company(company)
+        }
+        (PatchingRun, Resource::Company(company)) => {
             actor.can(P::PatchingManage) && actor.in_company(company)
         }
         (PolicyList | AlertList, Resource::Instance) => true,
@@ -442,6 +453,10 @@ mod tests {
             assert_eq!(ok(actor, Action::ExclusionRead, place), reads);
             assert_eq!(ok(actor, Action::ExclusionManage, place), manages);
         }
+        let run = |a, c| ok(a, Action::PatchingRun, Resource::Company(c));
+        assert!(run(&limited, acme) && !run(&limited, other) && !run(&reader, acme));
+        let restart = |a, c| ok(a, Action::DeviceRestart, Resource::Company(c));
+        assert!(restart(&limited, acme) && !restart(&limited, other) && !restart(&reader, acme));
     }
 
     #[test]

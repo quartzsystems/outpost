@@ -87,6 +87,14 @@ impl Machine {
             }),
         }
     }
+
+    /// The same with Windows, whose updates are managed.
+    pub fn windows(n: u32) -> Self {
+        let mut machine = Self::number(n);
+        machine.facts["os_family"] = "windows".into();
+        machine.facts["os_name"] = "Simulated Windows".into();
+        machine
+    }
 }
 
 impl Device {

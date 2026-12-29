@@ -14,14 +14,14 @@ use axum::http::Method;
 use common::bed::{Bed, Watch, company};
 use serde_json::{Value, json};
 use sim::{
-    Connection, Device, now_ms,
+    Connection, Device, Machine, now_ms,
     updates::{details, report, update},
 };
 use sqlx::PgPool;
 use wire::{
-    DeviceUpdate, MissingUpdate, PatchingState, Queue, Record, Records, UpdateClassification,
-    UpdateInstall, UpdatePolicyContent, device_update::State, record, server_message::Body,
-    update_install,
+    DeviceUpdate, MissingUpdate, PatchingState, Queue, Record, Records, RunState,
+    UpdateClassification, UpdateInstall, UpdatePolicyContent, device_update::State, job_content,
+    record, run_state, server_message::Body, update_install,
 };
 
 const SOON: Duration = Duration::from_secs(5);
@@ -101,6 +101,23 @@ impl Bed {
     async fn updates(&self, query: &str) -> Value {
         self.ok(Method::GET, &format!("/updates{query}"), None)
             .await
+    }
+
+    async fn windows(&self, n: u32) -> Device {
+        Device::enroll(&self.server, &self.token().await, &Machine::windows(n))
+            .await
+            .unwrap()
+    }
+
+    /// Has devices do something about their updates.
+    async fn patch(&self, uri: &str, body: Value) -> Value {
+        self.ok(Method::POST, uri, Some(body)).await
+    }
+
+    async fn orders(&self, device: &Device) -> Vec<Value> {
+        let uri = format!("/devices/{}/updates", device.id);
+        let summary = self.ok(Method::GET, &uri, None).await;
+        summary["orders"].as_array().unwrap().clone()
     }
 
     async fn stands(&self, id: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
@@ -533,4 +550,233 @@ async fn an_exclusion_is_changed_with_access_to_all_it_is_assigned_to(pool: PgPo
     assert_eq!(send(Method::POST, "/delete", ids).await, 204);
     let (_, list) = bed.app.get_as("/api/v1/rmm/exclusions", &user).await;
     assert_eq!(list["items"].as_array().unwrap().len(), 2);
+}
+
+/// Sends one record and waits until the server has it.
+async fn send_record(c: &mut Connection, queue: Queue, sequence: u64, body: record::Body) {
+    let records = Records {
+        queue: queue.into(),
+        queue_id: 9,
+        records: vec![Record {
+            sequence,
+            body: Some(body),
+        }],
+    };
+    c.send(records).await.unwrap();
+    loop {
+        if let Body::Acknowledge(a) = c.next_within(SOON).await.unwrap()
+            && (a.queue(), a.sequence) == (queue, sequence)
+        {
+            return;
+        }
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn people_have_devices_assess_install_and_restart(pool: PgPool) {
+    use job_content::Kind;
+
+    let bed = working(pool).await;
+    let (pc, away, other) = (
+        bed.windows(1).await,
+        bed.windows(2).await,
+        bed.device(3).await,
+    );
+    let mut c = pc.connect_ready().await.unwrap();
+    let all = [&pc.id, &away.id, &other.id];
+    let asked = json!({ "action": "assess", "device_ids": all });
+    let preview = bed.patch("/patching/jobs/preview", asked.clone()).await;
+    assert_eq!(preview["runs"], 2);
+    assert_eq!(preview["offline"], 1);
+    assert_eq!(preview["skipped"], 1);
+    assert_eq!(preview["skipped_devices"][0]["device_id"], json!(other.id));
+    assert_eq!(bed.patch("/patching/jobs", asked).await, preview);
+    let job = c.next_job(&pc, SOON).await.unwrap();
+    assert_eq!(job.content.kind(), Kind::Assess);
+    let orders = bed.orders(&away).await;
+    assert_eq!(orders[0]["status"], "queued");
+    assert_eq!(orders[0]["kind"], "assess");
+    assert_ne!(orders[0]["started_by"], Value::Null);
+    assert_eq!(bed.orders(&other).await[0]["status"], "skipped");
+    // Not among the tasks people ran.
+    assert_eq!(bed.ok(Method::GET, "/jobs", None).await["matching"], 0);
+
+    // The one that is away is not to do it after all.
+    let uri = format!(
+        "/api/v1/rmm/patching/runs/{}/cancel",
+        orders[0]["id"].as_str().unwrap()
+    );
+    let res = bed.app.send(Method::POST, &uri, None, &bed.admin).await;
+    assert_eq!(res.status, 204);
+    assert_eq!(bed.orders(&away).await[0]["status"], "cancelled");
+
+    // Chosen updates: those that are needed by now, and who had them installed.
+    let needed = details(2, UpdateClassification::Drivers);
+    let has = details(1, UpdateClassification::Updates);
+    let list = [
+        update(has, State::Installed),
+        update(needed.clone(), State::Needed),
+    ];
+    assert!(send_report(&mut c, &list).await);
+    let until = Instant::now() + SOON;
+    let page = loop {
+        let page = bed.updates("?sort=kb&order=asc").await;
+        if page["matching"] == 2 {
+            break page;
+        }
+        assert!(Instant::now() < until, "the list is not there: {page}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let ids: Vec<Value> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| json!({ "device_id": pc.id, "update_id": i["id"] }))
+        .collect();
+    let has_it = json!({ "updates": [ids[0]] });
+    let uri = "/api/v1/rmm/updates/install";
+    let res = bed
+        .app
+        .send(Method::POST, uri, Some(has_it), &bed.admin)
+        .await;
+    assert_eq!(
+        (res.status, &res.json()["code"]),
+        (422.try_into().unwrap(), &json!("not_needed"))
+    );
+    let done = bed
+        .patch("/updates/install", json!({ "updates": ids }))
+        .await;
+    assert_eq!(done["runs"], 1);
+    let job = c.next_job(&pc, SOON).await.unwrap();
+    assert_eq!(job.content.kind(), Kind::Install);
+    assert_eq!(job.content.updates, [needed.update.clone().unwrap()]);
+    let result = UpdateInstall {
+        id: "0190a0a0-0000-7000-8000-000000000001".into(),
+        run_id: job.run_id.clone(),
+        details: Some(needed),
+        started_at_ms: now_ms() - 1000,
+        finished_at_ms: now_ms(),
+        result: update_install::Result::Succeeded.into(),
+        ..UpdateInstall::default()
+    };
+    send_record(
+        &mut c,
+        Queue::Installs,
+        1,
+        record::Body::UpdateInstall(result),
+    )
+    .await;
+    for (sequence, kind) in [
+        run_state::Kind::Held,
+        run_state::Kind::Started,
+        run_state::Kind::Succeeded,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let state = RunState {
+            run_id: job.run_id.clone(),
+            kind: kind.into(),
+            at_ms: now_ms(),
+            ..RunState::default()
+        };
+        let sequence = u64::try_from(sequence).unwrap() + 1;
+        send_record(&mut c, Queue::Runs, sequence, record::Body::RunState(state)).await;
+    }
+    let orders = bed.orders(&pc).await;
+    assert_eq!(
+        (&orders[0]["kind"], &orders[0]["updates"]),
+        (&json!("install"), &json!(1))
+    );
+    assert_eq!(orders[0]["status"], "succeeded");
+    let page = bed.updates("?classification=drivers").await;
+    assert_eq!(page["items"][0]["installed_by"], "manual");
+    assert_eq!(page["items"][0]["installer"], orders[0]["started_by"]);
+    let history = async |query: &str| {
+        let uri = format!("/update-history{query}");
+        bed.ok(Method::GET, &uri, None).await
+    };
+    let row =
+        history("?q=KB5000002&result=succeeded&installed_by=manual").await["items"][0].clone();
+    assert_eq!(row["installer"], orders[0]["started_by"]);
+    assert_eq!(row["company"]["id"], json!(bed.company.id));
+    for query in [
+        "?installed_by=policy",
+        "?result=failed",
+        "?classification=updates",
+        "?from=2999-01-01T00:00:00Z",
+        "?to=2000-01-01T00:00:00Z",
+    ] {
+        assert_eq!(history(query).await["matching"], 0, "{query}");
+    }
+
+    let restart = json!({ "action": "restart", "device_ids": [pc.id], "delay_seconds": 600 });
+    bed.patch("/patching/jobs", restart).await;
+    let job = c.next_job(&pc, SOON).await.unwrap();
+    assert_eq!(job.content.kind(), Kind::Restart);
+    assert_eq!(job.content.delay_seconds, 600);
+
+    let actions = bed.actions().await;
+    for action in [
+        "patching.assess",
+        "patching.cancel",
+        "patching.install",
+        "device.restart",
+    ] {
+        assert_eq!(
+            actions.iter().filter(|a| *a == action).count(),
+            1,
+            "{action}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn only_who_may_has_devices_patched(pool: PgPool) {
+    let bed = working(pool).await;
+    let (pc, linux) = (bed.windows(1).await, bed.device(2).await);
+    let elsewhere = company(&bed.app, &bed.admin, "Elsewhere").await;
+    let stranger = bed
+        .limited("s@example.com", model::Role::Technician, &[&elsewhere.id])
+        .await;
+    let reader = bed
+        .limited("r@example.com", model::Role::ReadOnly, &[&bed.company.id])
+        .await;
+    let post = async |s: &_, uri: &str, body: Value| {
+        let uri = format!("/api/v1/rmm{uri}");
+        bed.app
+            .send(Method::POST, &uri, Some(body), s)
+            .await
+            .status
+            .as_u16()
+    };
+    for action in ["assess", "install_all", "restart"] {
+        let body = json!({ "action": action, "device_ids": [pc.id] });
+        for uri in ["/patching/jobs", "/patching/jobs/preview"] {
+            assert_eq!(post(&stranger, uri, body.clone()).await, 404, "{action}");
+            assert_eq!(post(&reader, uri, body.clone()).await, 403, "{action}");
+        }
+        let body = json!({ "action": action, "device_ids": [linux.id] });
+        assert_eq!(post(&bed.admin, "/patching/jobs", body).await, 422);
+    }
+    let one = json!({ "updates": [{ "device_id": pc.id, "update_id": pc.id }] });
+    assert_eq!(post(&stranger, "/updates/install", one.clone()).await, 404);
+    assert_eq!(post(&reader, "/updates/install", one).await, 403);
+    bed.patch(
+        "/patching/jobs",
+        json!({ "action": "restart", "device_ids": [pc.id] }),
+    )
+    .await;
+    let run = bed.orders(&pc).await[0]["id"].as_str().unwrap().to_owned();
+    let uri = format!("/patching/runs/{run}/cancel");
+    assert_eq!(post(&stranger, &uri, json!({})).await, 404);
+    assert_eq!(post(&reader, &uri, json!({})).await, 403);
+    for body in [
+        json!({ "action": "assess", "device_ids": [] }),
+        json!({ "action": "assess", "device_ids": [pc.id], "delay_seconds": 5 }),
+        json!({ "action": "restart", "device_ids": [pc.id], "delay_seconds": 3601 }),
+        json!({ "action": "restart", "device_ids": [pc.id], "wait_seconds": 1 }),
+    ] {
+        assert_eq!(post(&bed.admin, "/patching/jobs", body).await, 422);
+    }
 }

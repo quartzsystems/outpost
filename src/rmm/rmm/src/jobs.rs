@@ -356,7 +356,7 @@ pub struct RunAgain {
     pub wait_seconds: Option<u32>,
 }
 
-fn who(current: &CurrentSession) -> String {
+pub(crate) fn who(current: &CurrentSession) -> String {
     let user = current.user();
     format!("{} {}", user.first_name, user.last_name)
         .trim()

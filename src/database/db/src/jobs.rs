@@ -30,6 +30,8 @@ pub struct Candidate {
     pub device: DeviceId,
     pub company: CompanyId,
     pub site: SiteId,
+    /// Its friendly name.
+    pub name: String,
     pub family: OsFamily,
     /// Its policy has Scripts on.
     pub scripts: bool,
@@ -52,7 +54,7 @@ pub async fn candidates<'e>(
         Target::All => {}
     }
     sqlx::query!(
-        r#"select d.id, d.company_id, d.site_id, d.os_family, p.name as policy,
+        r#"select d.id, d.company_id, d.site_id, d.friendly_name, d.os_family, p.name as policy,
                   (p.settings ->> 'scripts')::boolean as "scripts!"
            from rmm_devices d
            join rmm_device_policies e on e.device_id = d.id
@@ -77,6 +79,7 @@ pub async fn candidates<'e>(
             device: DeviceId::from_uuid(r.id),
             company: CompanyId::from_uuid(r.company_id),
             site: SiteId::from_uuid(r.site_id),
+            name: r.friendly_name,
             family: r.os_family.parse().map_err(corrupt)?,
             scripts: r.scripts,
             policy: r.policy,
@@ -104,7 +107,7 @@ pub enum What {
 }
 
 impl What {
-    const fn kind(&self) -> &'static str {
+    pub const fn kind(&self) -> &'static str {
         match self {
             Self::Task { .. } => "task",
             Self::Assess => "assess",
@@ -1093,6 +1096,89 @@ pub async fn runs_of_device<'e>(
 
 pub async fn run<'e>(ex: impl PgExecutor<'e>, id: RunId) -> Result<Run, Error> {
     runs!(ex, "where r.id = $1", id.as_uuid())?
+        .into_iter()
+        .next()
+        .ok_or(Error::NotFound)
+}
+
+/// A run of a job that is not a task's: something a person had a device do
+/// about its updates.
+#[derive(Debug, Clone)]
+pub struct Order {
+    pub run: RunId,
+    pub job: JobId,
+    pub job_short_id: i64,
+    pub device: DeviceId,
+    pub device_name: String,
+    /// Where the device was then.
+    pub company: CompanyId,
+    pub what: What,
+    pub started_by: Option<String>,
+    pub status: RunStatus,
+    pub reason: String,
+    pub cancel_requested: bool,
+    pub created_at: OffsetDateTime,
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+macro_rules! orders {
+    ($ex:expr, $rest:literal $(, $arg:expr)* $(,)?) => {
+        sqlx::query!(
+            r#"select r.id, r.job_id, j.short_id, r.device_id, d.friendly_name, r.company_id,
+                      j.kind, j.updates, j.delay_seconds, r.status, r.reason, r.cancel_requested,
+                      r.created_at, r.finished_at,
+                      (select btrim(u.first_name || ' ' || u.last_name) from users u
+                       where u.id = j.started_by) as starter
+               from rmm_job_runs r
+               join rmm_jobs j on j.id = r.job_id
+               join rmm_devices d on d.id = r.device_id
+               where j.kind <> 'task' and "# + $rest
+            $(, $arg)*
+        )
+        .fetch_all($ex)
+        .await?
+        .into_iter()
+        .map(|r| {
+            Ok(Order {
+                run: RunId::from_uuid(r.id),
+                job: JobId::from_uuid(r.job_id),
+                job_short_id: r.short_id,
+                device: DeviceId::from_uuid(r.device_id),
+                device_name: r.friendly_name,
+                company: CompanyId::from_uuid(r.company_id),
+                what: What::read(&r.kind, None, None, r.updates, r.delay_seconds)?,
+                started_by: r.starter,
+                status: r.status.parse().map_err(corrupt)?,
+                reason: r.reason,
+                cancel_requested: r.cancel_requested,
+                created_at: r.created_at,
+                finished_at: r.finished_at,
+            })
+        })
+        .collect::<Result<Vec<Order>, Error>>()
+    };
+}
+
+/// The latest orders of a device in these companies, the newest first.
+pub async fn orders_of_device<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+    only: Option<&[CompanyId]>,
+    limit: i64,
+) -> Result<Vec<Order>, Error> {
+    let only = uuids(only);
+    orders!(
+        ex,
+        "r.device_id = $1 and ($2::uuid[] is null or r.company_id = any($2))
+         order by r.created_at desc, r.id desc limit $3",
+        device.as_uuid(),
+        only.as_deref(),
+        limit,
+    )
+}
+
+pub async fn order<'e>(ex: impl PgExecutor<'e>, id: RunId) -> Result<Order, Error> {
+    orders!(ex, "r.id = $1", id.as_uuid())?
         .into_iter()
         .next()
         .ok_or(Error::NotFound)

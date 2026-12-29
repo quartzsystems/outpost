@@ -1700,6 +1700,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/patching/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Have devices look for updates, install all they are to have, or restart.
+         *     Those that do not run Windows are skipped. The answer comes before any
+         *     device is asked.
+         */
+        post: operations["createPatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/patching/jobs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** On how many devices it would be done, and which it would skip. */
+        post: operations["previewPatchJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/patching/runs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Call off what a device was to do. An update that is being installed is
+         *     finished first.
+         */
+        post: operations["cancelPatchRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/policies": {
         parameters: {
             query?: never;
@@ -2144,6 +2202,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/update-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what was installed on the devices of your companies, the newest
+         *     first. Kept for a year.
+         */
+        get: operations["listUpdateHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/updates": {
         parameters: {
             query?: never;
@@ -2179,6 +2257,26 @@ export interface paths {
         get: operations["listGroupedUpdates"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/updates/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install chosen updates, also ones that are left to a person or excluded.
+         *     Those a device has by now, or no longer needs, are left out.
+         */
+        post: operations["installUpdates"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2716,6 +2814,13 @@ export interface components {
          * @enum {string}
          */
         CheckedDevicesView: "all" | "desktops" | "servers";
+        /** @description An update on a device. */
+        ChosenUpdate: {
+            /** Format: uuid */
+            device_id: string;
+            /** Format: uuid */
+            update_id: string;
+        };
         /**
          * @description Why an alert closed: its check passed again, somebody closed it, the
          *     device's policy no longer has the check, or the device was archived.
@@ -3200,6 +3305,8 @@ export interface components {
              * @description Null also while no restart is pending.
              */
             next_restart_at: string | null;
+            /** @description What people had it do lately, the newest first; up to 10. */
+            orders: components["schemas"]["PatchOrderView"][];
             policy: components["schemas"]["NamedView"] | null;
             progress: components["schemas"]["UpdateProgressView"] | null;
             /** Format: date-time */
@@ -3713,6 +3820,17 @@ export interface components {
             id: string;
             name: string;
         };
+        /** @enum {string} */
+        InstallResult: "succeeded" | "failed";
+        InstallUpdates: {
+            /** @description 1 to 1,000. */
+            updates: components["schemas"]["ChosenUpdate"][];
+            /**
+             * Format: int32
+             * @description As for other jobs.
+             */
+            wait_seconds?: number | null;
+        };
         /** @description How to install the agents on one operating system. */
         Installer: {
             /** @description One line to paste into a terminal: installs without asking. */
@@ -3955,6 +4073,22 @@ export interface components {
              */
             wait_seconds?: number | null;
         };
+        NewPatchJob: {
+            action: components["schemas"]["PatchAction"];
+            /**
+             * Format: int32
+             * @description Seconds until the restart, up to an hour; for `restart` only.
+             */
+            delay_seconds?: number;
+            /** @description 1 to 10,000. */
+            device_ids: string[];
+            /**
+             * Format: int32
+             * @description How long offline devices are waited for, 1 minute to 30 days; a day if
+             *     left out. Null: only devices that are online now.
+             */
+            wait_seconds?: number | null;
+        };
         NewTerminal: {
             /**
              * Format: int32
@@ -4052,6 +4186,45 @@ export interface components {
         PasswordResetToken: {
             token: string;
         };
+        /**
+         * @description What devices are to do. `restart` needs `devices.manage`, the others
+         *     `patching.manage`.
+         * @enum {string}
+         */
+        PatchAction: "assess" | "install_all" | "restart";
+        /** @description On how many devices it is done. */
+        PatchJobSummary: {
+            /** @description Of those, the ones that are offline now. */
+            offline: number;
+            runs: number;
+            skipped: number;
+            /** @description The first 50 of them. */
+            skipped_devices: components["schemas"]["SkippedDevice"][];
+        };
+        /** @enum {string} */
+        PatchOrderKind: "assess" | "install_all" | "install" | "restart";
+        /** @description Something a person had a device do about its updates. */
+        PatchOrderView: {
+            cancel_requested: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Of a restart.
+             */
+            delay_seconds: number;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PatchOrderKind"];
+            /** @description Why it was skipped, failed or cancelled; empty otherwise. */
+            reason: string;
+            started_by: string | null;
+            status: components["schemas"]["RunStatusView"];
+            /** @description How many updates were chosen; 0 unless `install`. */
+            updates: number;
+        };
         PatchingChange: {
             /** Format: uuid */
             device_id: string;
@@ -4132,6 +4305,10 @@ export interface components {
             target: components["schemas"]["TaskTarget"];
             /** Format: uuid */
             task_id: string;
+        };
+        PreviewPatchJob: {
+            action: components["schemas"]["PatchAction"];
+            device_ids: string[];
         };
         /** @description An RFC 9457 problem document. */
         Problem: {
@@ -4719,6 +4896,13 @@ export interface components {
             id: string;
             is_primary: boolean;
         };
+        SkippedDevice: {
+            /** Format: uuid */
+            device_id: string;
+            /** @description Its friendly name. */
+            name: string;
+            reason: string;
+        };
         /**
          * @description How Outpost signs in to the mail server.
          * @enum {string}
@@ -5143,6 +5327,53 @@ export interface components {
             port: number;
             security: components["schemas"]["SmtpSecurity"];
             username?: string;
+        };
+        UpdateInstallPage: {
+            items: components["schemas"]["UpdateInstallView"][];
+            /**
+             * Format: int64
+             * @description How many match.
+             */
+            matching: number;
+        };
+        /** @description An install that ended. */
+        UpdateInstallView: {
+            classification: components["schemas"]["UpdateClassification"];
+            /** @description Where the device was then. */
+            company: components["schemas"]["DeviceCompany"];
+            device_archived: boolean;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: int64 */
+            device_short_id: number;
+            error: string;
+            /**
+             * Format: int32
+             * @description The system's own code.
+             */
+            error_code: number | null;
+            /** Format: date-time */
+            finished_at: string;
+            /** Format: uuid */
+            id: string;
+            installed_by: components["schemas"]["UpdateInstalledBy"];
+            /** @description The person, if it was one. */
+            installer: string | null;
+            /** Format: int32 */
+            kb: number | null;
+            restart_needed: boolean;
+            /** @description It needed a restart, and the device has restarted since. */
+            restarted: boolean;
+            result: components["schemas"]["InstallResult"];
+            severity: string;
+            site_name: string;
+            /** Format: date-time */
+            started_at: string;
+            support_url: string;
+            title: string;
+            /** Format: uuid */
+            update_id: string;
         };
         /**
          * @description What installed an update: its device's policy, or a person.
@@ -10161,6 +10392,138 @@ export interface operations {
             };
         };
     };
+    createPatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPatchJob"];
+            };
+        };
+        responses: {
+            /** @description On how many devices */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchJobSummary"];
+                };
+            };
+            /** @description Needs patching.manage, or devices.manage to restart */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or every device would be skipped (`no_devices`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewPatchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewPatchJob"];
+            };
+        };
+        responses: {
+            /** @description What would happen now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchJobSummary"];
+                };
+            };
+            /** @description Needs patching.manage, or devices.manage to restart */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelPatchRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of the order */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Called off, or over already */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs patching.manage, or devices.manage for a restart */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such order */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listPolicies: {
         parameters: {
             query?: never;
@@ -11572,6 +11935,67 @@ export interface operations {
             };
         };
     };
+    listUpdateHistory: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Words that must each appear in the KB number, the title or the name of
+                 *     the device.
+                 */
+                q?: string;
+                /** @description Finished at or after this time. */
+                from?: string;
+                /** @description Finished before this time. */
+                to?: string;
+                company_id?: string;
+                site_id?: string;
+                device_id?: string;
+                result?: "succeeded" | "failed";
+                installed_by?: "policy" | "manual";
+                /** @description Any of these, separated by commas, such as security_updates. */
+                classification?: string;
+                /** @description Any of these, separated by commas, such as Critical. */
+                severity?: string;
+                /** @description How many to skip (default 0). */
+                offset?: number;
+                /** @description Page size, 1 to 200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of installs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstallPage"];
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such company or device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listUpdates: {
         parameters: {
             query?: {
@@ -11699,6 +12123,57 @@ export interface operations {
             };
             /** @description No such company or device */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallUpdates"];
+            };
+        };
+        responses: {
+            /** @description On how many devices */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatchJobSummary"];
+                };
+            };
+            /** @description Needs patching.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input, or none of them is needed (`not_needed`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

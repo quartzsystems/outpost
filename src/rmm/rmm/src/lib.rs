@@ -30,6 +30,7 @@ mod live;
 mod mail;
 mod metrics;
 mod packages;
+mod patch_jobs;
 mod patching;
 mod policies;
 mod runs;
@@ -190,22 +191,27 @@ impl Rmm {
     }
 }
 
-/// The routes that need a session, for `api` to mount under `/api/v1`.
+/// The routes that need a session, for `api` to mount under `/api/v1`. In
+/// parts: without optimizing, one function for all needs most of a thread's
+/// stack.
 pub fn router<S>() -> OpenApiRouter<S>
 where
     S: Clone + Send + Sync + 'static,
     Rmm: FromRef<S>,
 {
-    let tasks = OpenApiRouter::new()
-        .routes(routes!(tasks::list, tasks::create))
-        .routes(routes!(tasks::get, tasks::update, tasks::delete))
-        .routes(routes!(tasks::duplicate))
-        .routes(routes!(tasks::versions))
-        .routes(routes!(tasks::version))
-        .routes(routes!(tasks::restore))
-        .layer(DefaultBodyLimit::max(tasks::MAX_BODY_BYTES));
     OpenApiRouter::new()
-        .merge(tasks)
+        .merge(device_routes())
+        .merge(automation_routes())
+        .merge(policy_routes())
+}
+
+/// Devices, what is measured on them, and alerts.
+fn device_routes<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Rmm: FromRef<S>,
+{
+    OpenApiRouter::new()
         .routes(routes!(status::status))
         .routes(routes!(devices::list))
         .routes(routes!(devices::get, devices::update))
@@ -220,22 +226,27 @@ where
         .routes(routes!(mail::settings, mail::update_settings))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
-        .routes(routes!(groups::list, groups::create))
-        .routes(routes!(groups::preview))
-        .routes(routes!(groups::get, groups::update, groups::delete))
-        .routes(routes!(groups::add_devices))
-        .routes(routes!(groups::remove_devices))
-        .routes(routes!(groups::used_by))
-        .routes(routes!(groups::of_device))
-        .routes(routes!(packages::list, packages::create))
-        .routes(routes!(packages::get, packages::update, packages::delete))
-        .routes(routes!(packages::set_default))
-        .routes(routes!(packages::sites, packages::assign))
-        .routes(routes!(policies::list, policies::create))
-        .routes(routes!(policies::get, policies::update, policies::delete))
-        .routes(routes!(policies::set_default))
         .routes(routes!(tokens::list, tokens::create))
         .routes(routes!(tokens::revoke))
+        .routes(routes!(events::stream))
+}
+
+/// Tasks, by hand and on schedule, and terminals.
+fn automation_routes<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Rmm: FromRef<S>,
+{
+    let tasks = OpenApiRouter::new()
+        .routes(routes!(tasks::list, tasks::create))
+        .routes(routes!(tasks::get, tasks::update, tasks::delete))
+        .routes(routes!(tasks::duplicate))
+        .routes(routes!(tasks::versions))
+        .routes(routes!(tasks::version))
+        .routes(routes!(tasks::restore))
+        .layer(DefaultBodyLimit::max(tasks::MAX_BODY_BYTES));
+    OpenApiRouter::new()
+        .merge(tasks)
         .routes(routes!(jobs::list, jobs::create))
         .routes(routes!(jobs::preview))
         .routes(routes!(jobs::starters))
@@ -263,13 +274,40 @@ where
         .routes(routes!(terminals::attach))
         .routes(routes!(terminals::connect))
         .routes(routes!(terminals::end))
+}
+
+/// Policies, packages and groups, and what they do about updates.
+fn policy_routes<S>() -> OpenApiRouter<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Rmm: FromRef<S>,
+{
+    OpenApiRouter::new()
+        .routes(routes!(groups::list, groups::create))
+        .routes(routes!(groups::preview))
+        .routes(routes!(groups::get, groups::update, groups::delete))
+        .routes(routes!(groups::add_devices))
+        .routes(routes!(groups::remove_devices))
+        .routes(routes!(groups::used_by))
+        .routes(routes!(groups::of_device))
+        .routes(routes!(packages::list, packages::create))
+        .routes(routes!(packages::get, packages::update, packages::delete))
+        .routes(routes!(packages::set_default))
+        .routes(routes!(packages::sites, packages::assign))
+        .routes(routes!(policies::list, policies::create))
+        .routes(routes!(policies::get, policies::update, policies::delete))
+        .routes(routes!(policies::set_default))
         .routes(routes!(exclusions::list, exclusions::create))
         .routes(routes!(exclusions::delete))
         .routes(routes!(exclusions::get, exclusions::update))
+        .routes(routes!(patch_jobs::create))
+        .routes(routes!(patch_jobs::preview))
+        .routes(routes!(patch_jobs::install))
+        .routes(routes!(patch_jobs::cancel))
+        .routes(routes!(patch_jobs::history))
         .routes(routes!(updates::list))
         .routes(routes!(updates::grouped))
         .routes(routes!(updates::of_device))
-        .routes(routes!(events::stream))
 }
 
 /// The routes devices use, which have no session: also under `/api/v1`.
