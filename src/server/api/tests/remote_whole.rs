@@ -539,7 +539,7 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
                 input: Recorder::default(),
                 held: Held::default(),
                 clipboard: clipboard::Pretend::default(),
-                has_no_encoder: false,
+                ..Pretend::default()
             }),
         });
     };
@@ -922,7 +922,7 @@ async fn switches_go_along_and_come_back(pool: PgPool) {
             input: input.clone(),
             held: held.clone(),
             clipboard: clipboard::Pretend::default(),
-            has_no_encoder: false,
+            ..Pretend::default()
         }),
     });
     say.send(Command::Show(StartStream {
@@ -1063,7 +1063,7 @@ async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
         input: input.clone(),
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
-        has_no_encoder: false,
+        ..Pretend::default()
     });
     let real = Real::with(pool, kit, input).await;
     let options = real.start(&real.bed.server).await;
@@ -1083,6 +1083,7 @@ async fn our_own_codec_takes_over_when_no_encoder_works(pool: PgPool) {
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
         has_no_encoder: true,
+        ..Pretend::default()
     });
     let real = Real::with(pool, kit, input).await;
     let options = real.start(&real.bed.server).await;
@@ -1150,7 +1151,7 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         input: input.clone(),
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
-        has_no_encoder: false,
+        ..Pretend::default()
     });
     let real = Real::with(pool, kit, input).await;
     for software in [true, false] {
@@ -1401,7 +1402,7 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
                 input: input.clone(),
                 held: Held::default(),
                 clipboard: clipboard::Pretend::default(),
-                has_no_encoder: false,
+                ..Pretend::default()
             };
             Real::with(pool, Encoded(pretend), input).await
         }
@@ -1582,6 +1583,7 @@ async fn a_device_without_h264_uses_our_own_codec(pool: PgPool) {
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
         has_no_encoder: true,
+        ..Pretend::default()
     };
     let real = Real::with(pool, kit, Recorder::default()).await;
     let mut options = real.start(&real.bed.server).await;

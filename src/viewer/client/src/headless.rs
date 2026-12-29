@@ -59,6 +59,8 @@ pub struct Report {
     pub viewer: Vec<Usage>,
     /// How long input took until the device had acted on it, in microseconds.
     pub input: Vec<i64>,
+    /// How late sound was heard, now and then, in microseconds.
+    pub sound: Vec<i64>,
     pub round_trip_us: i64,
     pub notices: Vec<String>,
     pub ended: String,
@@ -120,13 +122,16 @@ impl fmt::Display for Report {
                 )?;
             }
         }
-        let mut input = self.input.clone();
-        if let (Some(median), Some(most)) =
-            (percentile(&mut input, 0.5), percentile(&mut input, 0.95))
-        {
+        for (name, all) in [("Input", &self.input), ("Sound", &self.sound)] {
+            let mut all = all.clone();
+            let (Some(median), Some(most)) =
+                (percentile(&mut all, 0.5), percentile(&mut all, 0.95))
+            else {
+                continue;
+            };
             writeln!(
                 f,
-                "Input      {:>9.2} {:>8.2}",
+                "{name:<10} {:>9.2} {:>8.2}",
                 median as f64 / 1e3,
                 most as f64 / 1e3
             )?;

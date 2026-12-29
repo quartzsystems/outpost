@@ -37,6 +37,7 @@ pub struct Real {
     pub input: Recorder,
     pub held: Held,
     pub clipboard: clipboard::Pretend,
+    pub sound: sound::Pretend,
     pub stage: InProcess,
     pub policy: watch::Sender<Option<wire::Policy>>,
     pub busy: watch::Sender<bool>,
@@ -154,17 +155,20 @@ impl Real {
     pub async fn new(pool: PgPool) -> Self {
         let (input, held) = (Recorder::default(), Held::default());
         let clipboard = clipboard::Pretend::default();
+        let sound = sound::Pretend::default();
         let kit = Pretend {
             desk: Desk::of(&[(320, 180)]),
             input: input.clone(),
             held: held.clone(),
             clipboard: clipboard.clone(),
-            has_no_encoder: false,
+            sound: sound.clone(),
+            ..Pretend::default()
         };
         let real = Self::with(pool, kit, input).await;
         Self {
             held,
             clipboard,
+            sound,
             ..real
         }
     }
@@ -177,7 +181,7 @@ impl Real {
             input: input.clone(),
             held: Held::default(),
             clipboard: clipboard::Pretend::default(),
-            has_no_encoder: false,
+            ..Pretend::default()
         };
         (Self::with(pool, kit, input).await, desk)
     }
@@ -217,6 +221,7 @@ impl Real {
             input,
             held: Held::default(),
             clipboard: clipboard::Pretend::default(),
+            sound: sound::Pretend::default(),
             stage: InProcess::new(Arc::new(kit)),
             policy,
             busy: watch::Sender::new(false),

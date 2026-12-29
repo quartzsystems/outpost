@@ -27,7 +27,7 @@ use wire::remote::{
     blob_part::Kind,
 };
 
-use crate::{helper::Do, kit::Kit, outgoing::Outgoing};
+use crate::{hearing::Hearing, helper::Do, kit::Kit, outgoing::Outgoing};
 
 /// Windows locks a device whose policy says so when nobody has touched it for
 /// some time, awake or not: this often somebody does.
@@ -52,6 +52,8 @@ pub struct Switches {
     /// The viewer takes pictures as well: it is not an older one.
     takes_pictures: Arc<AtomicBool>,
     cannot_cover: String,
+    sound: Option<Hearing>,
+    cannot_listen: String,
     /// The viewer is there to be told.
     viewing: bool,
 }
@@ -73,6 +75,8 @@ impl Switches {
             pictures: Blobs::default(),
             takes_pictures: Arc::default(),
             cannot_cover,
+            sound: None,
+            cannot_listen: String::new(),
             viewing: false,
         }
     }
@@ -102,6 +106,7 @@ impl Switches {
                 ),
                 state(Switch::StayAwake, self.awake.is_some(), ""),
                 state(Switch::ShareClipboard, self.clipboard.is_some(), ""),
+                state(Switch::Sound, self.sound.is_some(), &self.cannot_listen),
             ],
         });
     }
@@ -112,6 +117,7 @@ impl Switches {
         self.coming = Texts::default();
         self.pictures = Blobs::default();
         self.takes_pictures.store(takes_pictures, Ordering::Relaxed);
+        self.cannot_listen = self.kit.can_listen().err().unwrap_or_default();
         let mut ended = None;
         if !self.clipboard_set {
             // The only one that is on by itself.
@@ -128,8 +134,9 @@ impl Switches {
             Switch::BlankScreens => self.blank(set.on),
             Switch::StayAwake => self.keep_awake(set.on),
             Switch::ShareClipboard => self.share_clipboard(set.on),
+            Switch::Sound => self.hear(set.on),
             // From a newer viewer.
-            Switch::Printing | Switch::Sound | Switch::Unspecified => return,
+            Switch::Printing | Switch::Unspecified => return,
         };
         if let Err(reason) = &done {
             tracing::warn!(?switch, reason, "a switch does not work");
@@ -161,6 +168,15 @@ impl Switches {
             self.awake = None;
         } else if self.awake.is_none() {
             self.awake = Some(self.kit.stay_awake()?);
+        }
+        Ok(())
+    }
+
+    fn hear(&mut self, on: bool) -> Result<(), String> {
+        if !on {
+            self.sound = None;
+        } else if self.sound.is_none() {
+            self.sound = Some(Hearing::begin(self.kit.clone(), self.out.clone())?);
         }
         Ok(())
     }

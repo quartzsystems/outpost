@@ -155,7 +155,7 @@ mod tests {
             input: input::Recorder::default(),
             held: Held::default(),
             clipboard: input::clipboard::Pretend::default(),
-            has_no_encoder: false,
+            ..Pretend::default()
         })));
         let dir = tempfile::tempdir().unwrap();
         let of = |id: &str| Credentials::new(stage.clone(), dir.path(), id);

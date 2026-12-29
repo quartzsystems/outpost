@@ -31,9 +31,9 @@ use wire::{
         AWAY_LIMIT, Abilities, CredentialsState, CursorMoved, CursorShape, DeviceKey,
         DeviceMessage, Display, Ended, FileExists, FileOutcome, Folder, Frame as WireFrame,
         FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, RESTART_LIMIT, Relay,
-        RestartWanted, Resume, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked,
-        Usage, ViewerHello, ViewerMessage, ViewerWelcome, blob_part::Kind, device_message, relay,
-        viewer_hello::Who, viewer_message,
+        RestartWanted, Resume, SoundPart, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR,
+        TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome, blob_part::Kind,
+        device_message, relay, viewer_hello::Who, viewer_message,
     },
 };
 
@@ -144,6 +144,8 @@ pub enum Event {
     Copied(String),
     /// This has arrived whole: a copied picture, a screenshot or printed pages.
     Blob(Blob),
+    /// 20 ms of what the device plays, with when by this machine's clock.
+    Sound(SoundPart),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
     /// What the device can do beyond showing its screen; not said by an older
@@ -727,6 +729,10 @@ impl Coming {
                 if let Some(text) = self.texts.add(&part) {
                     tell(Event::Copied(text));
                 }
+            }
+            Some(Body::SoundPart(mut part)) => {
+                part.captured_us = self.clock.ours(part.captured_us).unwrap_or(received_us);
+                tell(Event::Sound(part));
             }
             Some(Body::BlobPart(part)) => {
                 if let Some(blob) = self.blobs.add(part) {

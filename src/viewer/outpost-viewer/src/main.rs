@@ -13,6 +13,7 @@ mod args;
 mod choice;
 mod decode;
 mod draw;
+mod hearing;
 mod home;
 mod pane;
 mod place;

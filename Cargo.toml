@@ -20,6 +20,7 @@ members = [
     "src/remote/session",
     "src/remote/files",
     "src/platform/service",
+    "src/platform/sound",
     "src/platform/updates",
     "src/platform/video",
     "src/platform/capture",
@@ -100,4 +101,8 @@ opt-level = 3
 
 # Nor are files, which are hashed as they go.
 [profile.dev.package.sha2]
+opt-level = 3
+
+# Nor is sound.
+[profile.dev.package.ropus]
 opt-level = 3

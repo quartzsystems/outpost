@@ -49,6 +49,14 @@ pub trait Kit: Send + Sync {
     /// Listens to the device's clipboard for as long as what this gives is
     /// there.
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String>;
+    /// Why nobody can hear what the device plays, for people.
+    fn can_listen(&self) -> Result<(), String> {
+        Err("there is no sound output".into())
+    }
+    /// Listens to what it plays, on the thread that asks.
+    fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
+        Err("there is no sound output".into())
+    }
     /// Knows where on the screen somebody signs in.
     fn prompts(&self) -> Box<dyn Prompts>;
 }
@@ -124,12 +132,13 @@ impl Held {
 
 /// A device without a screen: a moving picture on each display that is not
 /// encoded, and input that is written down.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Pretend {
     pub desk: Desk,
     pub input: Recorder,
     pub held: Held,
     pub clipboard: clipboard::Pretend,
+    pub sound: sound::Pretend,
     /// As a system that has none.
     pub has_no_encoder: bool,
 }
@@ -185,6 +194,14 @@ impl Kit for Pretend {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Ok(self.clipboard.open(hear))
+    }
+
+    fn can_listen(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
+        Ok(self.sound.listen())
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

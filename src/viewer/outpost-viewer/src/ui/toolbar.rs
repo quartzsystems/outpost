@@ -16,6 +16,7 @@ use super::{
     icons::Icon,
     information::{self, Facts},
     parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
+    sound::{self, SoundWish},
 };
 use crate::{
     pane::Shows,
@@ -29,9 +30,10 @@ pub const VIEW: usize = 0;
 const ESSENTIALS: usize = 1;
 const FILES: usize = 2;
 const CAPTURE: usize = 3;
+const SOUND: usize = 4;
 /// And the Information panel's.
-pub const INFORMATION: usize = 4;
-const BUTTONS: [Button; 5] = [
+pub const INFORMATION: usize = 5;
+const BUTTONS: [Button; 6] = [
     Button {
         icon: Icon::DeviceDesktop,
         name: "View",
@@ -47,6 +49,10 @@ const BUTTONS: [Button; 5] = [
     Button {
         icon: Icon::Camera,
         name: "Capture",
+    },
+    Button {
+        icon: Icon::Volume,
+        name: "Sound",
     },
     Button {
         icon: Icon::InfoCircle,
@@ -68,6 +74,7 @@ pub enum Wish {
     Files(FileWish),
     Credentials(CredentialsWish),
     Shot(ShotWish),
+    Sound(SoundWish),
     /// Open the device's page in the web UI.
     OpenPage,
     SecureAttention,
@@ -120,6 +127,19 @@ pub struct About<'a> {
     /// The monitor a screenshot is taken of.
     pub shot_of: u32,
     pub facts: &'a Facts,
+    /// How loud the device is heard, in percent.
+    pub volume: u8,
+}
+
+impl About<'_> {
+    /// What a switch's tile does now.
+    fn does(&self, switch: Switch) -> Does<'_> {
+        match self.switches.iter().find(|s| s.switch() == switch) {
+            None => Does::Not("The device has not said whether it can."),
+            Some(s) if !s.unavailable.is_empty() => Does::Not(&s.unavailable),
+            Some(s) => Does::Switch(s.on),
+        }
+    }
 }
 
 /// Draws the toolbar; what was asked for.
@@ -134,6 +154,7 @@ pub fn show(
     let busy = |i| match i {
         FILES => about.files.is_running(),
         CAPTURE => about.shots.is_waiting(),
+        SOUND => about.does(Switch::Sound) == Does::Switch(true),
         _ => false,
     };
     let buttons: Vec<_> = (0..).zip(BUTTONS).map(|(i, b)| (b, busy(i))).collect();
@@ -164,6 +185,10 @@ pub fn show(
             let (monitors, of) = (about.monitors, about.shot_of);
             let shot = capture::panel(ui, about.shots, monitors, of, about.no_shots);
             wish = shot.map(Wish::Shot);
+        }
+        SOUND => {
+            let does = about.does(Switch::Sound);
+            wish = sound::panel(ui, does, about.volume).map(Wish::Sound);
         }
         _ => wish = information::panel(ui, about.facts).then_some(Wish::OpenPage),
     });
@@ -245,12 +270,7 @@ fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wis
             (Switch::StayAwake, Icon::Coffee),
             (Switch::ShareClipboard, Icon::Clipboard),
         ] {
-            let state = about.switches.iter().find(|s| s.switch() == switch);
-            let does = match state {
-                None => Does::Not("The device has not said whether it can."),
-                Some(s) if !s.unavailable.is_empty() => Does::Not(&s.unavailable),
-                Some(s) => Does::Switch(s.on),
-            };
+            let does = about.does(switch);
             if tile(ui, icon, name(switch), does) {
                 wish = Some(Wish::Switch(switch, does == Does::Switch(false)));
             }

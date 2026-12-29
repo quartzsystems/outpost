@@ -98,6 +98,7 @@ pub struct Scene<'a> {
     pub no_shots: Option<&'a str>,
     pub shot_of: u32,
     pub facts: &'a Facts,
+    pub volume: u8,
 }
 
 /// What came of drawing a window.
@@ -352,6 +353,7 @@ impl Pane {
                         no_shots: scene.no_shots,
                         shot_of: scene.shot_of,
                         facts: scene.facts,
+                        volume: scene.volume,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
                 } else {

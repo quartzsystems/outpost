@@ -27,8 +27,8 @@ use remote_bed::{LIMIT, Line, Real};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
 use wire::remote::{
-    ForgetCredentials, ScreenshotWanted, SendCredentials, StartStream, StoreCredentials,
-    ViewerMessage, blob_part::Kind,
+    ForgetCredentials, ScreenshotWanted, SendCredentials, SetSwitch, SoundPart, StartStream,
+    StoreCredentials, Switch, ViewerMessage, blob_part::Kind,
 };
 
 /// A viewer that keeps what it hears, but for pictures.
@@ -96,6 +96,31 @@ impl Viewer {
             _ => None,
         });
         state.await
+    }
+
+    fn switches(&self, switch: Switch, on: bool) {
+        let switch = switch.into();
+        self.says(SetSwitch { switch, on });
+    }
+
+    /// Until the device says that it is so.
+    async fn is(&self, switch: Switch, on: bool) {
+        self.hears("the switch", |e| match e {
+            Event::Switches(all) => all
+                .iter()
+                .any(|s| s.switch() == switch && s.on == on)
+                .then_some(()),
+            _ => None,
+        })
+        .await;
+    }
+
+    async fn sound(&self) -> SoundPart {
+        self.hears("any sound", |e| match e {
+            Event::Sound(part) => Some(part.clone()),
+            _ => None,
+        })
+        .await
     }
 
     /// The next thing of this kind that arrives whole.
@@ -311,4 +336,53 @@ async fn a_copied_picture_is_on_both_sides(pool: PgPool) {
     assert!(said.await.contains("larger than 20 MB"));
     assert!(!line.heard(&png[..64]));
     viewer.ends().await;
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_the_device_plays_is_heard_in_order_while_it_is_on(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    real.sound.play(true);
+    viewer.is(Switch::Sound, false).await;
+    assert!(!real.sound.is_heard(), "nobody has asked for it");
+    viewer.switches(Switch::Sound, true);
+    viewer.is(Switch::Sound, true).await;
+    let mut unpacker = sound::Unpacker::new().unwrap();
+    let mut last: Option<SoundPart> = None;
+    let mut loud = 0;
+    for _ in 0..50 {
+        let part = viewer.sound().await;
+        if let Some(last) = &last {
+            // Some may be left out where there is no time for them.
+            assert!(part.number > last.number && part.captured_us > last.captured_us);
+        }
+        let samples = unpacker.unpack(&part.data).unwrap();
+        loud += usize::from(samples.iter().any(|s| *s > 7000));
+        last = Some(part);
+    }
+    assert!(loud > 45, "{loud}");
+    assert!(!line.heard(&last.unwrap().data[..32]));
+    // Silence is not sent, and said once it is over.
+    real.sound.play(false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    viewer.heard.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let any = |heard: &Mutex<Vec<Event>>| {
+        let heard = heard.lock().unwrap();
+        heard.iter().any(|e| matches!(e, Event::Sound(_)))
+    };
+    assert!(!any(&viewer.heard));
+    real.sound.play(true);
+    assert!(viewer.sound().await.after_silence);
+    // It goes on once the viewer is back, and ends with the session.
+    line.cut();
+    viewer.is(Switch::Sound, true).await;
+    viewer.sound().await;
+    viewer.ends().await;
+    let since = Instant::now();
+    while real.sound.is_heard() {
+        assert!(since.elapsed() < LIMIT, "it is heard after the session");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }

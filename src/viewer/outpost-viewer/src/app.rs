@@ -38,7 +38,7 @@ use winit::{
 use wire::remote::{
     Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, ForgetCredentials,
     InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved, PointerWheel, Preview,
-    ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream, StreamStarted,
+    ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream, StreamStarted, Switch,
     SwitchState, TypeText, Usage, ViewerMessage, What, blob_part, pointer_button::Button,
 };
 
@@ -46,6 +46,7 @@ use crate::{
     choice::{self, Choice, Memory, Spot},
     decode::{self, Decoded, Made, Work},
     draw::Gpu,
+    hearing::Hearing,
     home,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
     shots::{self, ShotWish, To},
@@ -54,6 +55,7 @@ use crate::{
         credentials::{CredentialsWish, Form},
         information::Facts,
         overlay::Numbers,
+        sound::SoundWish,
         toolbar::{self, View, Wish},
     },
 };
@@ -87,6 +89,8 @@ pub enum Happened {
     /// Into this folder here go screenshots, and one is wanted at once.
     #[cfg_attr(not(windows), allow(dead_code))]
     ShotsInto(PathBuf, bool),
+    /// This computer cannot play what the device does.
+    NoSound(String),
     /// A screenshot was saved there, or not.
     Saved(Result<PathBuf, String>),
     /// Fetching the newer viewer came to this.
@@ -181,6 +185,9 @@ pub struct App {
     about: Device,
     shots: shots::State,
     facts: Facts,
+    /// While the device is heard, and how loud that is, in percent.
+    hearing: Option<Hearing>,
+    volume: u8,
     /// Since when there is a session.
     joined: Option<Instant>,
     notice: Option<(String, Instant)>,
@@ -244,6 +251,8 @@ impl App {
             about: Device::default(),
             shots: shots::State::into(choice::shots_folder()),
             facts: Facts::default(),
+            hearing: None,
+            volume: 100,
             joined: None,
             notice: None,
             stats: Stats::default(),
@@ -420,6 +429,7 @@ impl App {
             no_shots: self.lacks(|a| a.screenshots),
             shot_of: self.shot_of(),
             facts: &self.facts,
+            volume: self.volume,
         }
     }
 
@@ -594,6 +604,7 @@ impl App {
                         self.asking = None;
                         self.files.over();
                         self.shots.over();
+                        self.hearing = None;
                         for pane in &mut self.panes {
                             pane.form = None;
                         }
@@ -663,6 +674,7 @@ impl App {
                     self.say_notice(format!("{name} is off: {}", sentence(&s.ended)));
                 }
                 self.switches = switches;
+                self.hear();
             }
             Event::Copied(text) => {
                 #[cfg(windows)]
@@ -671,6 +683,12 @@ impl App {
                 }
                 #[cfg(not(windows))]
                 drop(text);
+                return;
+            }
+            Event::Sound(part) => {
+                if let Some(hearing) = &self.hearing {
+                    hearing.take(part);
+                }
                 return;
             }
             Event::Blob(blob) => self.came(blob),
@@ -766,6 +784,37 @@ impl App {
                 let _ = proxy.send_event(picked);
             }
         });
+    }
+
+    /// Plays what comes for as long as the device's sound is on.
+    fn hear(&mut self) {
+        let mut switches = self.switches.iter();
+        let on = switches.any(|s| s.switch() == Switch::Sound && s.on);
+        if !on {
+            self.hearing = None;
+        } else if self.hearing.is_none() {
+            let proxy = self.proxy.clone();
+            let failed = move |reason| {
+                let _ = proxy.send_event(Happened::NoSound(reason));
+            };
+            self.hearing = Some(Hearing::begin(f32::from(self.volume) / 100.0, failed));
+        }
+    }
+
+    fn sound(&mut self, wish: SoundWish) {
+        match wish {
+            SoundWish::Hear(on) => self.tell(SetSwitch {
+                switch: Switch::Sound.into(),
+                on,
+            }),
+            SoundWish::Volume(volume) => {
+                self.volume = volume;
+                if let Some(hearing) = &self.hearing {
+                    hearing.set_volume(f32::from(volume) / 100.0);
+                }
+            }
+        }
+        self.redraw();
     }
 
     /// The monitor a screenshot is taken of: the chosen one, or what is looked
@@ -1053,7 +1102,7 @@ impl App {
     fn copied(&mut self, copied: input::clipboard::Copied) {
         use input::clipboard::Copied;
         let mut switches = self.switches.iter();
-        let shared = switches.any(|s| s.switch() == wire::remote::Switch::ShareClipboard && s.on);
+        let shared = switches.any(|s| s.switch() == Switch::ShareClipboard && s.on);
         match copied {
             Copied::Text(text) if shared && self.state == State::Joined => {
                 let _ = self.say.send(Command::Copy(text));
@@ -1332,6 +1381,11 @@ impl App {
             },
         );
         lines.push(("Path", round));
+        if let Some(late) = self.hearing.as_ref().and_then(Hearing::delay_us) {
+            self.report.sound.push(late);
+            let text = format!("Heard {} ms after it is played", late / 1000);
+            lines.push(("Sound", text));
+        }
         lines.push(("Device", used(self.usage)));
         lines.push(("Viewer", used(self.ours)));
         self.numbers.lines = lines;
@@ -1553,6 +1607,7 @@ impl App {
             }
             Wish::Credentials(wish) => self.credentials(wish),
             Wish::Shot(wish) => self.shot(wish),
+            Wish::Sound(wish) => self.sound(wish),
             Wish::OpenPage => self.open_page(),
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
@@ -1699,6 +1754,10 @@ impl ApplicationHandler<Happened> for App {
                     self.take_shot(To::Folder(folder));
                 }
                 self.redraw();
+            }
+            Happened::NoSound(reason) => {
+                self.say_notice(format!("The device is not heard: {}", sentence(&reason)));
+                self.sound(SoundWish::Hear(false));
             }
             Happened::Saved(Ok(path)) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();

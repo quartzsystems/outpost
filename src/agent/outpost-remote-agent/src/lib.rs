@@ -19,6 +19,7 @@
 mod console;
 mod credentials;
 mod glance;
+mod hearing;
 pub mod helper;
 mod kit;
 mod orders;

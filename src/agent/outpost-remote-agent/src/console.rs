@@ -236,6 +236,14 @@ impl Kit for Screen {
         input::clipboard::open(hear).map_err(|e| e.0)
     }
 
+    fn can_listen(&self) -> Result<(), String> {
+        sound::can_listen().map_err(|e| e.0)
+    }
+
+    fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
+        sound::listen().map_err(|e| e.0)
+    }
+
     fn prompts(&self) -> Box<dyn Prompts> {
         sign_in::open()
     }

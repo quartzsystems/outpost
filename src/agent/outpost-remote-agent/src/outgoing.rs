@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! What a helper sends: small things first, then the pictures of all displays
-//! in the order they were made, and what was copied and screenshots when there
+//! in the order they were made, then sound, and what was copied and screenshots when there
 //! is nothing else. They share one line, and so one count and one rate.
 
 use std::{
@@ -17,9 +17,15 @@ use session::{
     frames::Frame,
     rate::{Rate, Target},
 };
-use wire::remote::{DeviceMessage, blob_part::Kind, device_message::Body};
+use wire::remote::{DeviceMessage, SoundPart, blob_part::Kind, device_message::Body};
 
 use crate::pipe;
+
+/// So many pieces of sound wait for the pictures: 100 ms. Later than that they
+/// are of no use.
+const MOST_SOUND: usize = 5;
+/// Below so many bits a second, sound is to take less.
+const NARROW: u32 = 2_000_000;
 
 pub struct Outgoing {
     waiting: Mutex<Waiting>,
@@ -29,6 +35,7 @@ pub struct Outgoing {
 struct Waiting {
     now: VecDeque<DeviceMessage>,
     parts: VecDeque<DeviceMessage>,
+    sound: VecDeque<DeviceMessage>,
     behind: VecDeque<DeviceMessage>,
     rate: Rate,
     /// The last frame's number, and how many pictures were given up.
@@ -45,6 +52,7 @@ impl Outgoing {
             waiting: Mutex::new(Waiting {
                 now: VecDeque::new(),
                 parts: VecDeque::new(),
+                sound: VecDeque::new(),
                 behind: VecDeque::new(),
                 rate: Rate::default(),
                 number: sent,
@@ -95,6 +103,21 @@ impl Outgoing {
         });
         waiting.behind.extend(parts);
         self.changed.notify_one();
+    }
+
+    /// When no picture waits. The oldest is left out rather than any of them
+    /// delayed.
+    pub fn sound(&self, part: SoundPart) {
+        let mut waiting = self.waiting();
+        waiting.sound.push_back(part.into());
+        if waiting.sound.len() > MOST_SOUND {
+            waiting.sound.pop_front();
+        }
+        self.changed.notify_one();
+    }
+
+    pub fn is_narrow(&self) -> bool {
+        self.waiting().rate.target().bits_per_second < NARROW
     }
 
     /// When there is nothing else to send.
@@ -160,6 +183,7 @@ impl Outgoing {
     pub fn clear(&self) {
         let mut waiting = self.waiting();
         waiting.parts.clear();
+        waiting.sound.clear();
         waiting.behind.clear();
         waiting.rate.reconnected();
     }
@@ -177,6 +201,7 @@ impl Outgoing {
                 loop {
                     let next = waiting.now.pop_front();
                     let next = next.or_else(|| waiting.parts.pop_front());
+                    let next = next.or_else(|| waiting.sound.pop_front());
                     if let Some(next) = next.or_else(|| waiting.behind.pop_front()) {
                         break next;
                     }
