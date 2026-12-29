@@ -250,6 +250,37 @@ async fn a_device_is_told_its_policy_and_says_how_it_stands(pool: PgPool) {
     }
 }
 
+/// The package has a policy for desktops only.
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_desktop_that_becomes_a_server_gives_its_policy_up(pool: PgPool) {
+    let bed = working(pool).await;
+    let device = bed.device(1).await;
+    bed.deploy(policy(|_| {})).await;
+    let mut c = device.connect_ready().await.unwrap();
+    // One that has just connected may be told what was before.
+    while told(&mut c, &device).await.1.settings.is_empty() {}
+    for device_type in [wire::DeviceType::Server, wire::DeviceType::Desktop] {
+        c.send(wire::Facts {
+            host_name: "sim-00001".into(),
+            os_family: wire::OsFamily::Linux.into(),
+            os_name: "Simulated Linux".into(),
+            os_version: "1".into(),
+            arch: "x86_64".into(),
+            device_type: device_type.into(),
+            is_virtual: true,
+            last_user: String::new(),
+            last_restart: 0,
+        })
+        .await
+        .unwrap();
+        let (_, content) = told(&mut c, &device).await;
+        assert_eq!(
+            content.settings.is_empty(),
+            device_type == wire::DeviceType::Server
+        );
+    }
+}
+
 #[sqlx::test(migrator = "db::MIGRATOR")]
 async fn installs_are_stored_once_and_progress_is_told_to_who_watches(pool: PgPool) {
     let bed = working(pool).await;
