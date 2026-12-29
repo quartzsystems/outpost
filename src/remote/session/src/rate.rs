@@ -95,7 +95,12 @@ impl Rate {
         let Some(quickest) = self.quickest() else {
             return self.on_the_way.len() < 3;
         };
-        now - oldest.at < quickest + SLACK_US
+        let window = quickest + SLACK_US;
+        // Nor more at once than the path is thought to carry in that time:
+        // some frames are far larger than others.
+        let bits: usize = self.on_the_way.iter().map(|s| s.bytes * 8).sum();
+        let carries = i64::from(self.bits) * window / 1_000_000;
+        now - oldest.at < window && i64::try_from(bits).is_ok_and(|b| b < carries)
     }
 
     pub fn sent(&mut self, number: u64, bytes: usize, now: i64) {
@@ -258,6 +263,20 @@ mod tests {
             assert!(worst - delay < 250_000, "{line}: {worst} {target:?}");
             assert!(shown >= 4, "{line}: {shown}");
         }
+    }
+
+    #[test]
+    fn frames_larger_than_the_line_go_one_by_one() {
+        let mut rate = Rate::default();
+        rate.sent(1, 1_000, 0);
+        rate.arrived(1, 200_000);
+        // 250 ms at 10 Mbit/s are 312 KB.
+        rate.sent(2, 300_000, 200_000);
+        assert!(rate.may_send(201_000));
+        rate.sent(3, 300_000, 201_000);
+        assert!(!rate.may_send(202_000));
+        rate.arrived(2, 400_000);
+        assert!(rate.may_send(401_000));
     }
 
     #[test]

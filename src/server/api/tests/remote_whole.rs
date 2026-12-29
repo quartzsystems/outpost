@@ -23,8 +23,10 @@ use sim::{Device, Machine};
 use sqlx::PgPool;
 use tokio::{
     io::copy_bidirectional,
-    net::{TcpListener, TcpStream},
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpSocket, TcpStream},
     sync::{mpsc, watch},
+    time::{Instant, sleep_until},
 };
 use wire::{
     Message as _,
@@ -53,6 +55,15 @@ struct Line {
 
 impl Line {
     async fn to(server: &str) -> Self {
+        Self::carrying(server, None).await
+    }
+
+    /// One that carries no more than so many bits a second to the viewer.
+    async fn narrow(server: &str, bits_per_second: u32) -> Self {
+        Self::carrying(server, Some(bits_per_second)).await
+    }
+
+    async fn carrying(server: &str, bits_per_second: Option<u32>) -> Self {
         let to = server.replacen("http://", "", 1);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -65,9 +76,21 @@ impl Line {
                 cut.mark_unchanged();
                 let (to, hears) = (to.clone(), hears.clone());
                 tokio::spawn(async move {
-                    let to = TcpStream::connect(to).await.unwrap();
+                    // What waits here is late: as little as in a good router.
+                    let socket = TcpSocket::new_v4().unwrap();
+                    if bits_per_second.is_some() {
+                        socket.set_recv_buffer_size(64 << 10).unwrap();
+                    }
+                    let to = socket.connect(to.parse().unwrap()).await.unwrap();
                     from.set_nodelay(true).unwrap();
                     to.set_nodelay(true).unwrap();
+                    if let Some(rate) = bits_per_second {
+                        tokio::select! {
+                            () = squeeze(from, to, rate) => {}
+                            _ = cut.changed() => {}
+                        }
+                        return;
+                    }
                     let hear = |b: &[u8]| hears.lock().unwrap().extend_from_slice(b);
                     let mut from = tokio_util::io::InspectReader::new(from, hear);
                     let mut to = tokio_util::io::InspectReader::new(to, hear);
@@ -98,6 +121,29 @@ impl Line {
 
     fn cut(&self) {
         self.cut.send_modify(|c| *c += 1);
+    }
+}
+
+/// Passes on what comes from the server only as fast as this.
+async fn squeeze(viewer: TcpStream, server: TcpStream, bits_per_second: u32) {
+    let ((mut from_viewer, mut to_viewer), (mut from_server, mut to_server)) =
+        (viewer.into_split(), server.into_split());
+    let down = async {
+        let mut piece = vec![0; 8 << 10];
+        let mut free = Instant::now();
+        while let Ok(n @ 1..) = from_server.read(&mut piece).await {
+            let takes = n as f64 * 8.0 / f64::from(bits_per_second);
+            free = free.max(Instant::now()) + Duration::from_secs_f64(takes);
+            sleep_until(free).await;
+            if to_viewer.write_all(&piece[..n]).await.is_err() {
+                break;
+            }
+        }
+    };
+    let up = tokio::io::copy(&mut from_viewer, &mut to_server);
+    tokio::select! {
+        () = down => {}
+        _ = up => {}
     }
 }
 
@@ -377,6 +423,23 @@ async fn a_lost_viewer_comes_back_to_the_picture(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_narrow_line_costs_pictures_and_not_time(pool: PgPool) {
+    let real = Real::new(pool).await;
+    // For eleven of these a second, of the sixty there are.
+    let line = Line::narrow(&real.bed.server, 20_000_000).await;
+    let options = real.start(&line.address).await;
+    let report = headless::view(options, 60, LIMIT).await;
+    println!("{report}");
+    assert_eq!((report.pictures, report.wrong, report.lost), (60, 0, 0));
+    assert!(report.dropped > 60, "{} given up", report.dropped);
+    assert_eq!(report.skipped, report.dropped);
+    // Each takes 92 ms on this line, and waits for one or two others at most.
+    let late = |s: &&client::stats::Shown| s.took()[6].is_some_and(|t| t > 700_000);
+    let late = report.shown.iter().filter(late).count();
+    assert!(late <= 3, "{late} pictures wait on the line");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
 async fn the_policy_ends_it_at_the_device_too(pool: PgPool) {
     let real = Real::new(pool).await;
     let options = real.start(&real.bed.server).await;
@@ -556,7 +619,8 @@ impl Kit for ThisScreen {
 
 /// Not a test but how `just measure-remote` measures: the viewer's own
 /// program, in its window, shows this computer's screen or, with
-/// `OUTPOST_VIEWER_OPTIONS`, whatever they say.
+/// `OUTPOST_VIEWER_OPTIONS`, whatever they say; with `OUTPOST_LINE_MBITS` over
+/// a line that carries no more than that.
 #[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "opens a window"]
@@ -567,7 +631,15 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
     capture::prepare();
     let real = Real::with(pool, ThisScreen(input.clone()), input).await;
     let ticket = real.start(&real.bed.server).await.ticket;
-    let server = real.bed.server.replacen("http://", "", 1);
+    let line = match std::env::var("OUTPOST_LINE_MBITS") {
+        Ok(rate) => {
+            let rate = rate.parse::<u32>().unwrap() * 1_000_000;
+            Some(Line::narrow(&real.bed.server, rate).await)
+        }
+        Err(_) => None,
+    };
+    let server = line.as_ref().map_or(&real.bed.server, |l| &l.address);
+    let server = server.replacen("http://", "", 1);
     let status = tokio::process::Command::new(program)
         .arg(format!("outpost://session?server={server}&ticket={ticket}"))
         .args(options.split_whitespace())
