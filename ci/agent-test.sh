@@ -1043,12 +1043,11 @@ main() {
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "the same machine became another device"
   if [ "$system" = windows ]; then
     taken_over "1 - 1 -" "with the agents back"
-    # As Installed apps does it.
-    # shellcheck disable=SC2016
-    powershell.exe -NoProfile -Command '
-      $entry = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Outpost"
-      cmd.exe /d /s /c "`"$((Get-ItemProperty $entry).QuietUninstallString)`""
-      exit $LASTEXITCODE'
+    # With the command that Installed apps runs.
+    powershell.exe -NoProfile -Command \
+      '(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Outpost).QuietUninstallString' \
+      > "$work/uninstall.cmd"
+    MSYS_NO_PATHCONV=1 cmd.exe /d /c "$(native "$work/uninstall.cmd")"
     given_back "uninstalled from Installed apps"
     expect_nothing_left "after uninstalling from Installed apps"
 
