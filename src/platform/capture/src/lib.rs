@@ -22,7 +22,8 @@ pub use windows::{Device, Texture, displays, open, open_plain, prepare};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Display {
-    /// 1 and up. 0 stands for the primary one, whichever that is.
+    /// Stays the same while others come and go. 0 stands for the primary one,
+    /// whichever that is.
     pub id: u32,
     pub name: String,
     /// Where it is on the desktop, in pixels.

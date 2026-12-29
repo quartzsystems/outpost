@@ -18,7 +18,7 @@ use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
 use common::{TestApp, bed::Bed};
 use input::{Act, Button, Recorder};
-use outpost_remote_agent::{InProcess, Kit, Pretend, sessions_on};
+use outpost_remote_agent::{Desk, InProcess, Kit, Pretend, sessions_on};
 use sim::{Device, Machine};
 use sqlx::PgPool;
 use tokio::{
@@ -151,11 +151,20 @@ impl Real {
     async fn new(pool: PgPool) -> Self {
         let input = Recorder::default();
         let kit = Pretend {
-            width: 320,
-            height: 180,
+            desk: Desk::of(&[(320, 180)]),
             input: input.clone(),
         };
         Self::with(pool, kit, input).await
+    }
+
+    /// With displays of these sizes beside each other.
+    async fn with_displays(pool: PgPool, sizes: &[(u32, u32)]) -> (Self, Desk) {
+        let (input, desk) = (Recorder::default(), Desk::of(sizes));
+        let kit = Pretend {
+            desk: desk.clone(),
+            input: input.clone(),
+        };
+        (Self::with(pool, kit, input).await, desk)
     }
 
     async fn with(pool: PgPool, kit: impl Kit + 'static, input: Recorder) -> Self {
@@ -288,7 +297,8 @@ async fn input_is_done_in_order_and_nothing_stays_held(pool: PgPool) {
     let tell = say.clone();
     let done = Mutex::new(Vec::new());
     let report = headless::view_with(options, 1000, LIMIT, say, commands, |event| match event {
-        Event::State(State::Joined) => {
+        // Before this nobody can know where to point.
+        Event::Displays(_) => {
             for n in 1..=200u64 {
                 let tag = Some(InputTag {
                     number: n,
@@ -455,6 +465,211 @@ async fn the_policy_ends_it_at_the_device_too(pool: PgPool) {
     assert_eq!(real.reason().await, reason);
 }
 
+fn showing(displays: &[u32]) -> StartStream {
+    StartStream {
+        all: displays.is_empty(),
+        displays: displays.to_vec(),
+        ..StartStream::default()
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn all_displays_are_shown_at_once(pool: PgPool) {
+    let sizes = [(320, 180), (400, 240), (240, 320)];
+    let (real, _) = Real::with_displays(pool, &sizes).await;
+    for shown in [&[][..], &[1, 3]] {
+        let mut options = real.start(&real.bed.server).await;
+        options.start = showing(shown);
+        let report = headless::view(options, 90, LIMIT).await;
+        println!("{report}");
+        // Every frame is there, whichever display it is of, and every
+        // picture is the one of its own display.
+        assert_eq!((report.pictures, report.wrong, report.lost), (90, 0, 0));
+        assert_eq!(report.skipped, report.dropped);
+        let expected: Vec<u32> = if shown.is_empty() {
+            vec![1, 2, 3]
+        } else {
+            shown.to_vec()
+        };
+        assert!(
+            report.displays.keys().eq(&expected),
+            "{:?}",
+            report.displays
+        );
+        for (id, seen) in &report.displays {
+            assert_eq!((seen.width, seen.height), sizes[*id as usize - 1]);
+            assert_eq!(seen.streams, 1);
+            assert!(seen.pictures > 10, "display {id}: {seen:?}");
+        }
+        assert_eq!(real.reason().await, "it has seen enough");
+    }
+}
+
+/// What a viewer hears of the displays, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Heard {
+    Displays(Vec<u32>),
+    Stream(u32, u32, u32),
+}
+
+/// Waits until so many pictures of this display have come since it was asked.
+struct Pictures(Mutex<std::collections::HashMap<u32, u32>>);
+
+impl Pictures {
+    fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::default()))
+    }
+
+    fn count(&self, display: u32) -> u32 {
+        self.0.lock().unwrap().get(&display).copied().unwrap_or(0)
+    }
+
+    async fn more(&self, display: u32) {
+        let enough = self.count(display) + 10;
+        let until = Instant::now() + LIMIT;
+        while self.count(display) < enough {
+            assert!(Instant::now() < until, "display {display} is not shown");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+}
+
+type Watched = (
+    mpsc::UnboundedSender<Command>,
+    Arc<Pictures>,
+    Arc<Mutex<Vec<Heard>>>,
+    tokio::task::JoinHandle<headless::Report>,
+);
+
+/// A viewer that goes on until it is told to end.
+fn watch(options: Options) -> Watched {
+    let (say, commands) = mpsc::unbounded_channel();
+    let (pictures, heard) = (Pictures::new(), Arc::new(Mutex::new(Vec::new())));
+    let (counted, hears, theirs) = (pictures.clone(), heard.clone(), say.clone());
+    let viewer = tokio::spawn(async move {
+        headless::view_with(
+            options,
+            u64::MAX,
+            LIMIT,
+            theirs,
+            commands,
+            |event| match event {
+                Event::Picture(p) => {
+                    let mut counted = counted.0.lock().unwrap();
+                    *counted.entry(p.frame.display).or_default() += 1;
+                }
+                Event::Displays(d) => {
+                    let ids = d.iter().map(|d| d.id).collect();
+                    hears.lock().unwrap().push(Heard::Displays(ids));
+                }
+                Event::Stream(s) => {
+                    let stream = Heard::Stream(s.display, s.width, s.height);
+                    hears.lock().unwrap().push(stream);
+                }
+                _ => {}
+            },
+        )
+        .await
+    });
+    (say, pictures, heard, viewer)
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_is_not_looked_at_is_not_sent_and_the_rest_goes_on(pool: PgPool) {
+    let (real, _) = Real::with_displays(pool, &[(320, 180), (400, 240)]).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start = showing(&[]);
+    let (say, pictures, _, viewer) = watch(options);
+    pictures.more(1).await;
+    pictures.more(2).await;
+    // Only the second one is looked at, as when it alone is chosen.
+    say.send(Command::Show(showing(&[2]))).unwrap();
+    pictures.more(2).await;
+    let before = pictures.count(1);
+    pictures.more(2).await;
+    assert_eq!(pictures.count(1), before, "nobody looks at it");
+    // Both again, as after its window was put back.
+    say.send(Command::Show(showing(&[2, 1]))).unwrap();
+    pictures.more(1).await;
+    pictures.more(2).await;
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!(report.wrong, 0);
+    // The one that went on being shown never began anew.
+    let streams: Vec<u32> = report.displays.values().map(|s| s.streams).collect();
+    assert_eq!(streams, [2, 1]);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_viewer_follows_a_desktop_that_changes(pool: PgPool) {
+    let sizes = [(320, 180), (400, 240), (240, 200)];
+    let (real, desk) = Real::with_displays(pool, &sizes).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start = showing(&[]);
+    let (say, pictures, heard, viewer) = watch(options);
+    for display in [1, 2, 3] {
+        pictures.more(display).await;
+    }
+    let hears = async |what: Heard| {
+        let began = Instant::now();
+        while !heard.lock().unwrap().contains(&what) {
+            assert!(began.elapsed() < Duration::from_secs(1), "{what:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        heard.lock().unwrap().clear();
+    };
+    heard.lock().unwrap().clear();
+    // One is unplugged.
+    let unplugged = desk.displays().remove(1);
+    hears(Heard::Displays(vec![1, 3])).await;
+    pictures.more(3).await;
+    let before = pictures.count(2);
+    pictures.more(1).await;
+    assert_eq!(pictures.count(2), before);
+    // One turns, and one comes back.
+    {
+        let mut displays = desk.displays();
+        (displays[1].width, displays[1].height) = (200, 240);
+    }
+    hears(Heard::Stream(3, 200, 240)).await;
+    pictures.more(3).await;
+    desk.displays().push(unplugged);
+    hears(Heard::Stream(2, 400, 240)).await;
+    pictures.more(2).await;
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!(report.wrong, 0);
+    assert!(report.notices.is_empty(), "{:?}", report.notices);
+    let streams: Vec<u32> = report.displays.values().map(|s| s.streams).collect();
+    assert_eq!(streams, [1, 2, 2]);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn input_goes_to_the_display_it_is_meant_for(pool: PgPool) {
+    let (real, desk) = Real::with_displays(pool, &[(320, 180), (400, 240)]).await;
+    // Above the first one, and to its left.
+    (desk.displays()[1].x, desk.displays()[1].y) = (-400, -240);
+    let mut options = real.start(&real.bed.server).await;
+    options.start = showing(&[]);
+    let (say, pictures, _, viewer) = watch(options);
+    pictures.more(2).await;
+    for (display, x, y) in [(1, 5, 6), (2, 5, 6), (0, 7, 8), (9, 1, 1), (2, 399, 239)] {
+        let tag = None;
+        let moved = PointerMoved { display, x, y, tag };
+        say.send(Command::Say(moved.into())).unwrap();
+    }
+    let expected = [(5, 6), (-395, -234), (7, 8), (-1, -1)];
+    let expected = expected.map(|(x, y)| Act::Move { x, y });
+    let until = Instant::now() + LIMIT;
+    while real.input.acts().len() < expected.len() {
+        assert!(Instant::now() < until, "{:?}", real.input.acts());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(*real.input.acts(), expected);
+    say.send(Command::End("done".into())).unwrap();
+    viewer.await.unwrap();
+}
+
 /// A device whose first encoder breaks after some pictures.
 struct Breaking(Pretend);
 
@@ -521,8 +736,7 @@ impl Kit for Breaking {
 async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
     let input = Recorder::default();
     let kit = Breaking(Pretend {
-        width: 320,
-        height: 180,
+        desk: Desk::of(&[(320, 180)]),
         input: input.clone(),
     });
     let real = Real::with(pool, kit, input).await;
@@ -567,8 +781,7 @@ impl Kit for Encoded {
 async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
     let input = Recorder::default();
     let kit = Encoded(Pretend {
-        width: 1280,
-        height: 720,
+        desk: Desk::of(&[(1280, 720)]),
         input: input.clone(),
     });
     let real = Real::with(pool, kit, input).await;
@@ -674,7 +887,8 @@ async fn measure_input(pool: PgPool) {
 /// Not a test but how `just measure-remote` measures: the viewer's own
 /// program, in its window, shows this computer's screen or, with
 /// `OUTPOST_VIEWER_OPTIONS`, whatever they say; with `OUTPOST_LINE_MBITS` over
-/// a line that carries no more than that.
+/// a line that carries no more than that; with `OUTPOST_DISPLAYS`, such as
+/// `1920x1080,1920x1080`, displays of these sizes that show the pattern.
 #[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "opens a window"]
@@ -683,7 +897,22 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
     let options = std::env::var("OUTPOST_VIEWER_OPTIONS").unwrap_or_default();
     let input = Recorder::default();
     capture::prepare();
-    let real = Real::with(pool, ThisScreen(input.clone()), input).await;
+    // Displays this computer does not have, each with the moving pattern.
+    let real = match std::env::var("OUTPOST_DISPLAYS") {
+        Ok(sizes) => {
+            let size = |s: &str| {
+                let (w, h) = s.split_once('x').unwrap();
+                (w.parse().unwrap(), h.parse().unwrap())
+            };
+            let desk = Desk::of(&sizes.split(',').map(size).collect::<Vec<_>>());
+            let pretend = Pretend {
+                desk,
+                input: input.clone(),
+            };
+            Real::with(pool, Encoded(pretend), input).await
+        }
+        Err(_) => Real::with(pool, ThisScreen(input.clone()), input).await,
+    };
     let ticket = real.start(&real.bed.server).await.ticket;
     let line = match std::env::var("OUTPOST_LINE_MBITS") {
         Ok(rate) => {

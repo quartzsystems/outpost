@@ -5,7 +5,7 @@
 //! A viewer without a window, for tests and measurements. It looks at every
 //! picture of the test pattern, and says whether each is the one it should be.
 
-use std::{fmt, sync::mpsc as blocking, thread, time::Duration};
+use std::{collections::BTreeMap, fmt, sync::mpsc as blocking, thread, time::Duration};
 
 use capture::{Pixels, pattern};
 use session::timing::{now_us, percentile};
@@ -16,6 +16,17 @@ use crate::{
     connection::{Command, Event, Options, State, run},
     stats::{STAGES, Shown, Summary},
 };
+
+/// What was seen of one display.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Seen {
+    pub width: u32,
+    pub height: u32,
+    /// How often its stream began.
+    pub streams: u32,
+    pub pictures: u64,
+    pub wrong: u64,
+}
 
 /// What came of a session.
 #[derive(Default)]
@@ -36,7 +47,9 @@ pub struct Report {
     pub lasted_us: i64,
     /// From the start to the first picture.
     pub first_us: i64,
+    /// The latest one that began.
     pub stream: Option<StreamStarted>,
+    pub displays: BTreeMap<u32, Seen>,
     pub decoder: String,
     pub summary: Summary,
     /// Every picture, if they are wanted.
@@ -175,8 +188,9 @@ fn look(
         checked: true,
         ..Report::default()
     };
-    let mut decoder = None;
-    let (mut last_frame, mut last_number) = (0, 0);
+    // Each display's decoder, and the number of its last picture.
+    let mut decoders = BTreeMap::new();
+    let mut last_frame = 0;
     let mut first_shown = 0;
     while let Ok(event) = events.recv() {
         match event {
@@ -188,17 +202,23 @@ fn look(
                 match video::decoder(codec, stream.width, stream.height, None) {
                     Ok(d) => {
                         report.decoder = d.name();
-                        decoder = Some(d);
+                        decoders.insert(stream.display, (d, 0));
                     }
                     Err(e) => report.notices.push(e.to_string()),
                 }
+                let seen = report.displays.entry(stream.display).or_default();
+                (seen.width, seen.height) = (stream.width, stream.height);
+                seen.streams += 1;
                 report.stream = Some(stream);
-                last_number = 0;
             }
             // More may be on their way when there were enough.
             Event::Picture(_) if report.pictures == pictures => {}
             Event::Picture(arrived) => {
-                let Some(d) = &mut decoder else { continue };
+                let display = arrived.frame.display;
+                let Some((d, last_number)) = decoders.get_mut(&display) else {
+                    continue;
+                };
+                let seen = report.displays.entry(display).or_default();
                 if last_frame != 0 {
                     report.lost += arrived.frame.number.saturating_sub(last_frame + 1);
                 }
@@ -209,6 +229,7 @@ fn look(
                     Err(e) => {
                         report.notices.push(e.to_string());
                         report.wrong += 1;
+                        seen.wrong += 1;
                         continue;
                     }
                 };
@@ -220,18 +241,22 @@ fn look(
                 }
                 report.lasted_us = decoded - first_shown;
                 report.pictures += 1;
+                seen.pictures += 1;
                 report.bytes += shown.bytes as u64;
                 report.dropped = shown.dropped;
                 match number(&pixels) {
                     // The last one again, to be sharper.
-                    Some(n) if n == last_number => {}
-                    Some(n) if n > last_number => {
-                        if last_number != 0 {
-                            report.skipped += u64::from(n - last_number - 1);
+                    Some(n) if n == *last_number => {}
+                    Some(n) if n > *last_number => {
+                        if *last_number != 0 {
+                            report.skipped += u64::from(n - *last_number - 1);
                         }
-                        last_number = n;
+                        *last_number = n;
                     }
-                    _ => report.wrong += 1,
+                    _ => {
+                        report.wrong += 1;
+                        seen.wrong += 1;
+                    }
                 }
                 report.summary.add(&shown);
                 report.shown.push(shown);

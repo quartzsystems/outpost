@@ -11,11 +11,18 @@
 //! first and then quality. While too much is on its way, nothing is encoded at
 //! all: the next frame is made when it can be sent, from what the screen shows
 //! then.
+//!
+//! All displays of a session share its line, and so one rate: those that
+//! change have equal parts of it.
 
 use std::collections::VecDeque;
 
+use wire::remote::Quality;
+
 pub const MOST_BITS: u32 = 30_000_000;
 pub const FEWEST_BITS: u32 = 500_000;
+/// For one display of several, however many there are.
+const FEWEST_SHARED: u32 = 100_000;
 const FIRST_BITS: u32 = 10_000_000;
 pub const MOST_FRAMES: u32 = 60;
 /// The steps between.
@@ -41,13 +48,28 @@ pub struct Target {
     pub frames_per_second: u32,
 }
 
+/// Nothing is to go beyond this, however much the path would carry.
+pub fn most(quality: Quality) -> Target {
+    let (bits_per_second, frames_per_second) = match quality {
+        Quality::Low => (1_500_000, 15),
+        Quality::Medium => (6_000_000, 30),
+        Quality::High | Quality::Automatic => (MOST_BITS, MOST_FRAMES),
+    };
+    Target {
+        bits_per_second,
+        frames_per_second,
+    }
+}
+
 struct Sent {
     number: u64,
+    display: u32,
     at: i64,
     bytes: usize,
 }
 
 pub struct Rate {
+    most: Target,
     bits: u32,
     step: usize,
     on_the_way: VecDeque<Sent>,
@@ -57,12 +79,13 @@ pub struct Rate {
     /// Since when nothing has waited.
     calm_since: i64,
     /// What was sent lately, to know whether the target is made use of.
-    sent: VecDeque<(i64, usize)>,
+    sent: VecDeque<(i64, u32, usize)>,
 }
 
 impl Default for Rate {
     fn default() -> Self {
         Self {
+            most: most(Quality::Automatic),
             bits: FIRST_BITS,
             step: 0,
             on_the_way: VecDeque::new(),
@@ -75,11 +98,38 @@ impl Default for Rate {
 }
 
 impl Rate {
+    /// For all displays together.
     pub fn target(&self) -> Target {
         Target {
             bits_per_second: self.bits,
-            frames_per_second: FRAMES[self.step],
+            frames_per_second: self.frames(self.step),
         }
+    }
+
+    fn frames(&self, step: usize) -> u32 {
+        FRAMES[step].min(self.most.frames_per_second)
+    }
+
+    /// For one of them: those that changed within a second share alike.
+    pub fn share(&self, display: u32, now: i64) -> Target {
+        let mut busy = vec![display];
+        for (at, d, _) in &self.sent {
+            if now - at <= 1_000_000 && !busy.contains(d) {
+                busy.push(*d);
+            }
+        }
+        let all = self.target();
+        let part = all.bits_per_second / u32::try_from(busy.len()).unwrap_or(u32::MAX);
+        Target {
+            bits_per_second: part.max(FEWEST_SHARED),
+            ..all
+        }
+    }
+
+    /// Sets what is not to be gone beyond.
+    pub fn limit(&mut self, most: Target) {
+        self.most = most;
+        self.bits = self.bits.min(most.bits_per_second);
     }
 
     fn quickest(&self) -> Option<i64> {
@@ -103,17 +153,18 @@ impl Rate {
         now - oldest.at < window && i64::try_from(bits).is_ok_and(|b| b < carries)
     }
 
-    pub fn sent(&mut self, number: u64, bytes: usize, now: i64) {
+    pub fn sent(&mut self, number: u64, display: u32, bytes: usize, now: i64) {
         self.on_the_way.push_back(Sent {
             number,
+            display,
             at: now,
             bytes,
         });
-        self.sent.push_back((now, bytes));
+        self.sent.push_back((now, display, bytes));
         while self
             .sent
             .front()
-            .is_some_and(|(at, _)| now - at > 1_000_000)
+            .is_some_and(|(at, ..)| now - at > 1_000_000)
         {
             self.sent.pop_front();
         }
@@ -164,11 +215,17 @@ impl Rate {
         let enough = 1_500_000;
         if self.bits > enough {
             self.bits = (self.bits / 10 * 7).max(enough);
-        } else if self.step + 1 < FRAMES.len() {
-            self.step += 1;
+        } else if let Some(step) = self.fewer() {
+            self.step = step;
         } else {
             self.bits = (self.bits / 10 * 7).max(FEWEST_BITS);
         }
+    }
+
+    /// The next step with fewer frames than now.
+    fn fewer(&self) -> Option<usize> {
+        let now = self.frames(self.step);
+        (self.step + 1..FRAMES.len()).find(|s| self.frames(*s) < now)
     }
 
     fn up(&mut self, now: i64) {
@@ -178,8 +235,8 @@ impl Rate {
         if self.step > 0 {
             self.step -= 1;
             self.calm_since = now;
-        } else if self.bits < MOST_BITS && self.is_used() {
-            self.bits = (self.bits / 100 * 115).min(MOST_BITS);
+        } else if self.bits < self.most.bits_per_second && self.is_used() {
+            self.bits = (self.bits / 100 * 115).min(self.most.bits_per_second);
             self.calm_since = now;
         }
     }
@@ -187,8 +244,15 @@ impl Rate {
     /// Whether what is sent comes near the target: only then does it say
     /// that the path would carry more.
     fn is_used(&self) -> bool {
-        let bytes: usize = self.sent.iter().map(|(_, b)| b).sum();
+        let bytes: usize = self.sent.iter().map(|(.., b)| b).sum();
         bytes as u64 * 8 > u64::from(self.bits) / 2
+    }
+
+    /// A display is not shown any more: its frames that were not sent yet
+    /// never arrive.
+    pub fn forget(&mut self, display: u32) {
+        self.on_the_way.retain(|s| s.display != display);
+        self.sent.retain(|(_, d, _)| *d != display);
     }
 
     /// The connection is another one: nothing sent before arrives any more.
@@ -234,7 +298,7 @@ mod tests {
             free_at = free_at.max(now) + bits * 1_000_000 / line(now);
             number += 1;
             arriving.push_back((free_at + delay, number, now));
-            rate.sent(number, usize::try_from(bits / 8).unwrap_or(0), now);
+            rate.sent(number, 1, usize::try_from(bits / 8).unwrap_or(0), now);
         }
         (worst, rate.target(), shown / 2)
     }
@@ -268,12 +332,12 @@ mod tests {
     #[test]
     fn frames_larger_than_the_line_go_one_by_one() {
         let mut rate = Rate::default();
-        rate.sent(1, 1_000, 0);
+        rate.sent(1, 1, 1_000, 0);
         rate.arrived(1, 200_000);
         // 250 ms at 10 Mbit/s are 312 KB.
-        rate.sent(2, 300_000, 200_000);
+        rate.sent(2, 1, 300_000, 200_000);
         assert!(rate.may_send(201_000));
-        rate.sent(3, 300_000, 201_000);
+        rate.sent(3, 1, 300_000, 201_000);
         assert!(!rate.may_send(202_000));
         rate.arrived(2, 400_000);
         assert!(rate.may_send(401_000));
@@ -300,7 +364,7 @@ mod tests {
         let mut rate = Rate::default();
         for i in 0..1000 {
             let now = i64::from(i) * 100_000;
-            rate.sent(i as u64, 200, now);
+            rate.sent(i as u64, 1, 200, now);
             rate.arrived(i as u64, now + 5_000);
         }
         assert_eq!(rate.target().bits_per_second, FIRST_BITS);
@@ -312,10 +376,58 @@ mod tests {
         let mut rate = Rate::default();
         for n in 0..3 {
             assert!(rate.may_send(0));
-            rate.sent(n, 1000, 0);
+            rate.sent(n, 1, 1000, 0);
         }
         assert!(!rate.may_send(10_000));
         rate.reconnected();
         assert!(rate.may_send(10_000));
+    }
+
+    #[test]
+    fn displays_that_change_share_the_line() {
+        let mut rate = Rate::default();
+        assert_eq!(rate.share(1, 0).bits_per_second, FIRST_BITS);
+        rate.sent(1, 1, 1000, 0);
+        rate.sent(2, 2, 1000, 0);
+        assert_eq!(rate.share(1, 10).bits_per_second, FIRST_BITS / 2);
+        assert_eq!(rate.share(3, 10).bits_per_second, FIRST_BITS / 3);
+        // The second one has stood still for a while.
+        rate.sent(3, 1, 1000, 2_000_000);
+        assert_eq!(rate.share(1, 2_000_000).bits_per_second, FIRST_BITS);
+        // One that is gone holds up nobody.
+        rate.sent(4, 2, 1000, 2_000_000);
+        rate.arrived(3, 2_001_000);
+        assert!(!rate.may_send(3_000_000));
+        rate.forget(2);
+        assert!(rate.may_send(3_000_000));
+    }
+
+    #[test]
+    fn nothing_goes_beyond_the_quality() {
+        for (quality, bits, frames) in [
+            (Quality::Low, 1_500_000, 15),
+            (Quality::Medium, 6_000_000, 30),
+            (Quality::High, 30_000_000, 60),
+            (Quality::Automatic, 30_000_000, 60),
+        ] {
+            let mut rate = Rate::default();
+            rate.limit(most(quality));
+            for n in 0..6000 {
+                let now = i64::try_from(n).unwrap_or(0) * 20_000;
+                rate.sent(n, 1, 100_000, now);
+                rate.arrived(n, now + 5_000);
+                let target = rate.target();
+                assert!(target.bits_per_second <= bits && target.frames_per_second <= frames);
+            }
+            let target = rate.target();
+            assert_eq!(
+                (target.bits_per_second, target.frames_per_second),
+                (bits, frames)
+            );
+        }
+        // Fewer frames than the quality has are the next step down.
+        let mut rate = Rate::default();
+        rate.limit(most(Quality::Low));
+        assert_eq!(rate.fewer().map(|s| rate.frames(s)), Some(10));
     }
 }

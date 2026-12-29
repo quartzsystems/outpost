@@ -15,11 +15,12 @@ use windows::{
     Win32::{
         Foundation::{LPARAM, RECT},
         Graphics::Gdi::{
-            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+            DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC,
+            HMONITOR, MONITORINFO, MONITORINFOEXW,
         },
-        UI::WindowsAndMessaging::MONITORINFOF_PRIMARY,
+        UI::WindowsAndMessaging::{EDD_GET_DEVICE_INTERFACE_NAME, MONITORINFOF_PRIMARY},
     },
-    core::BOOL,
+    core::{BOOL, PCWSTR},
 };
 
 pub use device::{Device, Texture};
@@ -55,7 +56,39 @@ fn name(wide: &[u16]) -> String {
     String::from_utf16_lossy(&wide[..end])
 }
 
-/// The displays of the desktop that has the input now.
+/// What Windows knows the monitor on this output by: the same for as long as
+/// it is plugged in where it is. Empty if there is none.
+fn monitor(output: &[u16]) -> String {
+    let mut device = DISPLAY_DEVICEW {
+        cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
+        ..DISPLAY_DEVICEW::default()
+    };
+    // SAFETY: the name is Windows' own and ends with a zero, and the structure
+    // is live and says how large it is.
+    let found = unsafe {
+        EnumDisplayDevicesW(
+            PCWSTR(output.as_ptr()),
+            0,
+            &raw mut device,
+            EDD_GET_DEVICE_INTERFACE_NAME,
+        )
+    };
+    if found.as_bool() {
+        name(&device.DeviceID)
+    } else {
+        String::new()
+    }
+}
+
+/// A number for a display that no other has and that it always gets again.
+/// FNV-1a.
+fn number(of: &str) -> u32 {
+    of.bytes().fold(0x811c_9dc5, |hash, b| {
+        (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// The displays of the desktop that has the input now, by their outputs.
 pub fn displays() -> Result<Vec<Display>, Error> {
     follow()?;
     let mut found: Vec<MONITORINFOEXW> = Vec::new();
@@ -71,7 +104,7 @@ pub fn displays() -> Result<Vec<Display>, Error> {
         .map(|m| {
             let r = m.monitorInfo.rcMonitor;
             Display {
-                id: 0,
+                id: number(&monitor(&m.szDevice)),
                 name: name(&m.szDevice),
                 x: r.left,
                 y: r.top,
@@ -81,9 +114,14 @@ pub fn displays() -> Result<Vec<Display>, Error> {
             }
         })
         .collect();
-    displays.sort_by(|a, b| (!a.primary, &a.name).cmp(&(!b.primary, &b.name)));
-    for (id, display) in (1..).zip(&mut displays) {
-        display.id = id;
+    // DISPLAY10 comes after DISPLAY9.
+    displays.sort_by(|a, b| (a.name.len(), &a.name).cmp(&(b.name.len(), &b.name)));
+    // Those Windows does not tell apart go by their output, and no number is
+    // the one that stands for the primary display.
+    for i in 0..displays.len() {
+        while displays[i].id == 0 || displays[..i].iter().any(|d| d.id == displays[i].id) {
+            displays[i].id = number(&format!("{} {}", displays[i].name, displays[i].id));
+        }
     }
     Ok(displays)
 }

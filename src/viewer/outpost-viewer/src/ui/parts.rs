@@ -8,10 +8,11 @@
 
 use egui::{
     Align2, Area, Color32, Context, FontId, Frame, Id, Margin, Order, Rect, Response, RichText,
-    Sense, Stroke, StrokeKind, Ui, vec2,
+    Sense, Stroke, StrokeKind, TextureId, Ui, pos2, vec2,
 };
 
 use super::{icons::Icon, theme};
+use crate::place;
 
 /// The strip's height, which a window that is not full screen keeps free.
 pub const STRIP: f32 = 40.0;
@@ -45,6 +46,29 @@ fn button(ui: &mut Ui, button: Button, open: bool) -> Response {
     }
 }
 
+/// The strip at the top edge, with whatever `fill` adds; where it is.
+pub fn strip(context: &Context, fill: impl FnOnce(&mut Ui)) -> Rect {
+    Area::new(Id::unique("strip"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_TOP, vec2(0.0, 0.0))
+        .show(context, |ui| {
+            Frame::new()
+                .fill(theme::SURFACE)
+                .stroke(Stroke::new(1.0, theme::BORDER))
+                .corner_radius(theme::RADIUS)
+                .inner_margin(Margin::symmetric(4, 3))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(BUTTON.y);
+                        fill(ui);
+                    });
+                });
+        })
+        .response
+        .rect
+}
+
 /// The strip and which of its panels is open.
 #[derive(Default)]
 pub struct Strip {
@@ -52,40 +76,24 @@ pub struct Strip {
 }
 
 impl Strip {
-    /// Draws the strip and the open panel, whose content `fill` adds. How far
-    /// down it all reaches.
+    /// Draws the strip and the open panel, whose content `fill` adds.
     pub fn show(
         &mut self,
         context: &Context,
         buttons: &[Button],
         fill: impl FnOnce(usize, &mut Ui),
-    ) -> f32 {
-        let strip = Area::new(Id::unique("strip"))
-            .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 0.0))
-            .show(context, |ui| {
-                Frame::new()
-                    .fill(theme::SURFACE)
-                    .stroke(Stroke::new(1.0, theme::BORDER))
-                    .corner_radius(theme::RADIUS)
-                    .inner_margin(Margin::symmetric(4, 3))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.horizontal(|ui| {
-                            for (i, b) in buttons.iter().enumerate() {
-                                if button(ui, *b, self.open == Some(i)).clicked() {
-                                    self.open = (self.open != Some(i)).then_some(i);
-                                }
-                            }
-                        });
-                    });
-            })
-            .response
-            .rect;
+    ) {
+        let strip = strip(context, |ui| {
+            for (i, b) in buttons.iter().enumerate() {
+                if button(ui, *b, self.open == Some(i)).clicked() {
+                    self.open = (self.open != Some(i)).then_some(i);
+                }
+            }
+        });
         let Some((open, button)) = self.open.and_then(|i| Some((i, buttons.get(i)?))) else {
-            return strip.bottom();
+            return;
         };
-        let panel = Area::new(Id::unique("panel"))
+        Area::new(Id::unique("panel"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, strip.bottom() + 6.0))
             .show(context, |ui| {
@@ -100,10 +108,113 @@ impl Strip {
                         ui.label(title.size(theme::NORMAL).color(Color32::WHITE));
                         fill(open, ui);
                     });
-            })
-            .response
-            .rect;
-        panel.bottom()
+            });
+    }
+}
+
+/// What the tiles or choices below are for.
+pub fn heading(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).size(theme::SMALL).color(theme::DIMMED));
+}
+
+/// How large the picture is shown, between the buttons that change it.
+pub fn percent(ui: &mut Ui, scale: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(44.0, 26.0), Sense::hover());
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        format!("{:.0}%", scale * 100.0),
+        FontId::proportional(theme::SMALL),
+        theme::TEXT,
+    );
+}
+
+/// Something to choose by its picture.
+pub struct Card<'a> {
+    pub label: &'a str,
+    pub more: &'a str,
+    pub chosen: bool,
+    /// A small button in its corner.
+    pub control: Option<(Icon, &'static str)>,
+}
+
+#[derive(Default)]
+pub struct CardDone {
+    pub chosen: bool,
+    pub control: bool,
+}
+
+const CARD: egui::Vec2 = vec2(148.0, 112.0);
+
+/// Draws a card. `pictures` says what is where in the room it is given, in
+/// points; without a picture there is an empty screen.
+pub fn card(
+    ui: &mut Ui,
+    card: &Card<'_>,
+    pictures: impl FnOnce(place::Area) -> Vec<(place::Area, Option<TextureId>)>,
+) -> CardDone {
+    let (rect, response) = ui.allocate_exact_size(CARD, Sense::click());
+    let fill = if response.hovered() {
+        theme::BORDER
+    } else {
+        theme::RAISED
+    };
+    let edge = if card.chosen {
+        Stroke::new(2.0, theme::ACCENT)
+    } else {
+        Stroke::new(1.0, theme::BORDER)
+    };
+    let painter = ui.painter();
+    painter.rect(rect, theme::RADIUS, fill, edge, StrokeKind::Inside);
+    let room = Rect::from_min_size(rect.min, vec2(CARD.x, 84.0)).shrink(8.0);
+    let pictures = pictures(place::Area {
+        x: room.left(),
+        y: room.top(),
+        width: room.width(),
+        height: room.height(),
+    });
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    for (at, picture) in pictures {
+        let at = Rect::from_min_size(pos2(at.x, at.y), vec2(at.width, at.height)).shrink(0.5);
+        painter.rect_filled(at, 0.0, theme::AROUND);
+        if let Some(id) = picture {
+            painter.image(id, at, whole, Color32::WHITE);
+        }
+    }
+    let line = pos2(rect.left() + 8.0, rect.bottom() - 16.0);
+    let label = painter.text(
+        line,
+        Align2::LEFT_CENTER,
+        card.label,
+        FontId::new(theme::SMALL, theme::bold()),
+        Color32::WHITE,
+    );
+    painter.text(
+        pos2(label.right() + 6.0, line.y),
+        Align2::LEFT_CENTER,
+        card.more,
+        FontId::proportional(theme::SMALL),
+        theme::DIMMED,
+    );
+    let mut control = false;
+    if let Some((icon, name)) = card.control {
+        let at = Rect::from_center_size(
+            pos2(rect.right() - 17.0, rect.bottom() - 16.0),
+            vec2(24.0, 24.0),
+        );
+        let id = ui.scope_id().with(("control", card.label));
+        let pointed = ui.interact(at, id, Sense::click()).on_hover_text(name);
+        let color = if pointed.hovered() {
+            Color32::WHITE
+        } else {
+            theme::TEXT
+        };
+        icon.paint(ui.painter(), at.shrink(4.0), color);
+        control = pointed.clicked();
+    }
+    CardDone {
+        chosen: response.clicked() && !control,
+        control,
     }
 }
 

@@ -4,7 +4,10 @@
 
 //! A session's connection, from the ticket to the reason it ended.
 
-use std::time::Duration;
+use std::{
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use link::remote::{Receiver, Sender, connect_viewer};
 use session::{
@@ -39,7 +42,7 @@ pub struct Options {
     pub server_url: String,
     pub ticket: String,
     pub version: String,
-    /// What to show.
+    /// What to show at first; see [`Command::Show`].
     pub start: StartStream,
 }
 
@@ -69,8 +72,8 @@ pub struct Arrived {
 #[derive(Debug, Clone)]
 pub enum Event {
     State(State),
-    /// The device's name.
-    Device(String),
+    /// The device's id and name.
+    Device(String, String),
     Displays(Vec<Display>),
     Stream(StreamStarted),
     Picture(Arrived),
@@ -88,6 +91,8 @@ pub enum Event {
 #[derive(Debug, Clone)]
 pub enum Command {
     Say(ViewerMessage),
+    /// This is wanted from now on, also after the connection was lost.
+    Show(StartStream),
     /// Go on with this version.
     NotNow,
     /// End the session, with this reason for its record.
@@ -98,6 +103,22 @@ pub enum Command {
 struct Known {
     welcome: ViewerWelcome,
     agreed: Option<Agreed>,
+}
+
+/// What is wanted now.
+struct Wanted(Mutex<StartStream>);
+
+impl Wanted {
+    fn get(&self) -> StartStream {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set(&self, start: StartStream) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = start;
+    }
 }
 
 enum End {
@@ -125,12 +146,15 @@ async fn hold(
         Err(e) => return e.to_string(),
     };
     tell(Event::State(State::Connecting));
+    let wanted = Wanted(Mutex::new(options.start.clone()));
     let mut known = None;
     let mut until = Instant::now() + AWAY_LIMIT;
     let mut tries = 0;
     loop {
         let lost = {
-            let once = once(options, &half, &mut known, commands, tell, &mut tries);
+            let once = once(
+                options, &wanted, &half, &mut known, commands, tell, &mut tries,
+            );
             match once.await {
                 End::Over(reason) => return reason,
                 End::Lost(reason) => reason,
@@ -161,6 +185,7 @@ async fn hold(
                 command = commands.recv() => match command {
                     Some(Command::End(reason)) => return reason,
                     None => return String::new(),
+                    Some(Command::Show(start)) => wanted.set(start),
                     // What is done now is not done later.
                     Some(_) => {}
                 },
@@ -189,6 +214,7 @@ async fn send(to: &mut Sender, message: impl Into<Relay>) -> Result<(), String> 
 /// One connection, for as long as it lasts.
 async fn once(
     options: &Options,
+    wanted: &Wanted,
     half: &Half,
     known: &mut Option<Known>,
     commands: &mut mpsc::UnboundedReceiver<Command>,
@@ -226,6 +252,7 @@ async fn once(
                         match timeout(TICKET_GOOD_FOR, commands.recv()).await {
                             Ok(Some(Command::NotNow)) => break,
                             Ok(Some(Command::Say(_))) => {}
+                            Ok(Some(Command::Show(start))) => wanted.set(start),
                             Ok(Some(Command::End(reason))) => return End::Over(reason),
                             Ok(None) => return End::Over(String::new()),
                             Err(_) => {
@@ -254,7 +281,8 @@ async fn once(
             known
         }
         None => {
-            tell(Event::Device(welcome.device_name.clone()));
+            let (id, name) = (welcome.device_id.clone(), welcome.device_name.clone());
+            tell(Event::Device(id, name));
             known.insert(Known {
                 welcome,
                 agreed: None,
@@ -262,7 +290,7 @@ async fn once(
         }
     };
     tell(Event::State(State::WaitingForDevice));
-    let end = talk(options, half, known, &mut to, &mut from, commands, tell).await;
+    let end = talk(wanted, half, known, &mut to, &mut from, commands, tell).await;
     if let End::Over(reason) = &end {
         let ended = Ended {
             reason: reason.clone(),
@@ -298,7 +326,7 @@ enum Say {
 
 /// Carries both directions.
 async fn talk(
-    options: &Options,
+    wanted: &Wanted,
     half: &Half,
     known: &mut Known,
     to: &mut Sender,
@@ -321,7 +349,7 @@ async fn talk(
                         (ask, asked) = (Instant::now(), 0);
                         // Everything begins anew: whoever was gone has missed
                         // something.
-                        options.start.into()
+                        wanted.get().into()
                     }
                     Some(Say::Apart) => {
                         sealer = None;
@@ -332,6 +360,10 @@ async fn talk(
                 },
                 command = commands.recv() => match command {
                     Some(Command::Say(message)) => message,
+                    Some(Command::Show(start)) => {
+                        wanted.set(start.clone());
+                        start.into()
+                    }
                     Some(Command::NotNow) => continue,
                     Some(Command::End(reason)) => return End::Over(reason),
                     None => return End::Over(String::new()),

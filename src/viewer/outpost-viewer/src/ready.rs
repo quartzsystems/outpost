@@ -5,7 +5,7 @@
 //! The small window of a viewer that was started without a session: it is
 //! ready, or says what is wrong.
 
-use std::{process::ExitCode, sync::Arc};
+use std::{process::ExitCode, rc::Rc, sync::Arc};
 
 use egui::ViewportId;
 use winit::{
@@ -17,9 +17,9 @@ use winit::{
 };
 
 use crate::{
-    app::PACE,
-    draw::Canvas,
+    draw::{Canvas, Gpu},
     home::{self, Ready},
+    pane::PACE,
     ui::{overlay, theme},
 };
 
@@ -70,7 +70,9 @@ impl Small {
             .create_window(attributes)
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
-        let (canvas, _) = Canvas::new(window.clone())?;
+        let (gpu, surface) = Gpu::new(&window)?;
+        let size = window.inner_size();
+        let canvas = Canvas::new(Rc::new(gpu), surface, size.width, size.height);
         let context = egui::Context::default();
         theme::apply(&context)?;
         let input =

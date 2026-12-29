@@ -20,10 +20,12 @@ mod console;
 pub mod helper;
 mod kit;
 mod orders;
+mod outgoing;
 mod pipe;
 mod session;
+mod show;
 mod stage;
 
-pub use kit::{Kit, Pretend};
+pub use kit::{Desk, Kit, Pretend};
 pub use orders::{sessions, sessions_on};
 pub use stage::{Helper, InProcess, Stage};

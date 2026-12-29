@@ -4,13 +4,15 @@
 
 //! A session and its windows.
 //!
-//! The window's thread draws and hears people; the session's connection and
-//! the decoder have threads of their own, and tell it with [`Happened`].
+//! The windows' thread draws and hears people; the session's connection and
+//! each display's decoder have threads of their own, and tell it with
+//! [`Happened`].
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs::File,
     io::BufWriter,
+    rc::Rc,
     sync::{Arc, mpsc::Sender},
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -22,45 +24,37 @@ use client::{
     headless::Report,
     stats::{Record, Shown, Stats},
 };
-use egui::{Color32, Rect, TextureHandle, ViewportId, pos2};
 use session::timing::now_us;
 use tokio::sync::mpsc::UnboundedSender;
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalSize, PhysicalPosition},
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
-    window::{Fullscreen, Window, WindowId},
+    window::{Window, WindowId},
 };
 use wire::remote::{
-    CursorMoved, CursorShape, InputTag, KeyFrameWanted, PointerButton, PointerMoved, PointerWheel,
-    ReleaseAll, SecureAttention, StreamStarted, Usage, ViewerMessage, pointer_button::Button,
+    CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, PointerButton, PointerMoved,
+    PointerWheel, ReleaseAll, SecureAttention, StartStream, StreamStarted, Usage, ViewerMessage,
+    pointer_button::Button,
 };
 
 use crate::{
+    choice::{Choice, Memory, Spot},
     decode::{self, Decoded, Made, Work},
-    draw::Canvas,
+    draw::Gpu,
     home,
-    place::{Area, Placed, place},
+    pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
     ui::{
-        overlay::{self, Numbers},
-        parts::{STRIP, Strip},
-        theme,
-        toolbar::{self, View, Wish},
+        overlay::Numbers,
+        toolbar::{View, Wish},
     },
 };
 
 /// How long a notice stays.
 const NOTICE: Duration = Duration::from_secs(6);
-/// How near the top edge the pointer brings the toolbar back, in points.
-const EDGE: f32 = 4.0;
-/// Nothing but a new picture is drawn sooner after the last time than this.
-/// The display does not hold drawing up, so something else has to.
-pub const PACE: Duration = Duration::from_millis(8);
 /// How long the session gets to say goodbye when the window is closed.
 const GOODBYE: Duration = Duration::from_secs(3);
-/// The Statistics overlay is kept up to date this often.
-const COUNT_EVERY: Duration = Duration::from_millis(500);
 
 /// What the other threads tell the windows'.
 pub enum Happened {
@@ -78,45 +72,19 @@ pub struct Plan {
     pub record: Option<Record<BufWriter<File>>>,
     /// Opens with the Statistics overlay.
     pub statistics: bool,
+    /// Every monitor but the first gets a window of its own, for measuring.
+    pub pop_out: bool,
     /// When it is to close by itself, for measuring.
     pub until: Option<Instant>,
     /// Starts the viewer again after an update, with the same arguments.
     pub link: Vec<String>,
 }
 
-/// One display of the device in a window of its own.
-struct Pane {
-    /// Which one: known when its pictures begin.
-    display: u32,
-    window: Arc<Window>,
-    canvas: Canvas,
-    context: egui::Context,
-    input: egui_winit::State,
+/// One display whose pictures arrive.
+struct Screen {
     works: Sender<Work>,
-    #[cfg(windows)]
-    keyboard: Option<window::Keyboard>,
-    /// Somebody gave the keyboard back to this computer.
-    keys_freed: bool,
-    strip: Strip,
-    view: View,
-    full_screen: bool,
-    stream: Option<StreamStarted>,
+    stream: StreamStarted,
     decoder: String,
-    placed: Placed,
-    pointer: (f32, f32),
-    /// The pointer was moved, which the device is yet to be told.
-    moved: bool,
-    /// The interface has the pointer, not the picture.
-    over_interface: bool,
-    /// Buttons that are held on the device.
-    pressed: Vec<Button>,
-    /// The device's cursor.
-    cursor: Option<(TextureHandle, CursorShape)>,
-    cursor_at: CursorMoved,
-    /// The picture that was taken and is yet to be drawn.
-    fresh: Option<Shown>,
-    draw_again: Option<Instant>,
-    drawn: Option<Instant>,
 }
 
 pub struct App {
@@ -125,8 +93,28 @@ pub struct App {
     say: UnboundedSender<Command>,
     connection: Option<JoinHandle<()>>,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<Command>>,
-    /// Several windows may show one session, each a display. Now it is one.
+    gpu: Option<Rc<Gpu>>,
+    /// The first has the toolbar, and each of the others one display.
     panes: Vec<Pane>,
+    /// The one that has the keyboard.
+    focused: Option<WindowId>,
+    /// Somebody gave the keyboard back to this computer.
+    keys_freed: bool,
+    /// The device's displays, as it arranges them.
+    displays: Vec<Display>,
+    choice: Choice,
+    /// What the device was last asked for.
+    wanted: StartStream,
+    memory: Option<Memory>,
+    /// The windows of the last time were opened again.
+    restored: bool,
+    screens: HashMap<u32, Screen>,
+    latest: HashMap<u32, Latest>,
+    pictures: u64,
+    cursors: HashMap<u32, CursorMoved>,
+    shape: Option<CursorShape>,
+    /// Whether to end the session, with more than one window open.
+    asking: bool,
     state: State,
     /// A newer viewer is being fetched.
     updating: bool,
@@ -154,12 +142,26 @@ impl App {
     pub fn new(plan: Plan, proxy: EventLoopProxy<Happened>) -> Self {
         let (say, commands) = tokio::sync::mpsc::unbounded_channel();
         Self {
+            wanted: plan.options.start.clone(),
             plan,
             proxy,
             say,
             connection: None,
             commands: Some(commands),
+            gpu: None,
             panes: Vec::new(),
+            focused: None,
+            keys_freed: false,
+            displays: Vec::new(),
+            choice: Choice::default(),
+            memory: None,
+            restored: false,
+            screens: HashMap::new(),
+            latest: HashMap::new(),
+            pictures: 0,
+            cursors: HashMap::new(),
+            shape: None,
+            asking: false,
             state: State::Connecting,
             updating: false,
             device: String::new(),
@@ -185,56 +187,54 @@ impl App {
         &self.plan.link
     }
 
-    fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let attributes = Window::default_attributes()
+    /// Opens a window, at this spot if it can be seen there.
+    fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        shows: Shows,
+        spot: Option<Spot>,
+    ) -> Result<(), String> {
+        let main = self.panes.is_empty();
+        let mut attributes = Window::default_attributes()
             .with_title("Outpost")
             .with_window_icon(home::icon())
-            .with_inner_size(LogicalSize::new(1280.0, 760.0))
             .with_min_inner_size(LogicalSize::new(480.0, 320.0));
+        let seen = |s: &Spot| {
+            event_loop.available_monitors().any(|m| {
+                let (at, size) = (m.position(), m.size());
+                s.is_on((at.x, at.y), (size.width, size.height))
+            })
+        };
+        attributes = match spot.filter(seen) {
+            Some(spot) => attributes
+                .with_position(PhysicalPosition::new(spot.x, spot.y))
+                .with_inner_size(PhysicalSize::new(spot.width, spot.height)),
+            None => attributes.with_inner_size(LogicalSize::new(1280.0, 760.0)),
+        };
         let window = event_loop
             .create_window(attributes)
             .map(Arc::new)
             .map_err(|e| format!("There is no window: {e}."))?;
-        let (canvas, bench) = Canvas::new(window.clone())?;
-        let context = egui::Context::default();
-        theme::apply(&context)?;
-        let input =
-            egui_winit::State::new(context.clone(), ViewportId::ROOT, &window, None, None, None);
-        let proxy = self.proxy.clone();
-        let works = decode::start(bench, move |made| {
-            let _ = proxy.send_event(Happened::Made(made));
-        });
+        let (gpu, surface) = if let Some(gpu) = &self.gpu {
+            (gpu.clone(), gpu.surface(&window)?)
+        } else {
+            let (gpu, surface) = Gpu::new(&window)?;
+            (self.gpu.insert(Rc::new(gpu)).clone(), surface)
+        };
+        let view = View {
+            statistics: main && self.plan.statistics,
+            ..View::default()
+        };
+        let mut pane = Pane::new(gpu, surface, window, shows, main, view)?;
         #[cfg(windows)]
-        let keyboard = self.keyboard(&window);
-        self.panes.push(Pane {
-            display: 0,
-            window,
-            canvas,
-            context,
-            input,
-            works,
-            #[cfg(windows)]
-            keyboard,
-            keys_freed: false,
-            strip: Strip::default(),
-            view: View {
-                statistics: self.plan.statistics,
-                ..View::default()
-            },
-            full_screen: false,
-            stream: None,
-            decoder: String::new(),
-            placed: Placed::default(),
-            pointer: (0.0, 0.0),
-            moved: false,
-            over_interface: false,
-            pressed: Vec::new(),
-            cursor: None,
-            cursor_at: CursorMoved::default(),
-            fresh: None,
-            draw_again: Some(Instant::now()),
-            drawn: None,
-        });
+        {
+            pane.keyboard = self.keyboard(&pane.window);
+        }
+        if let Some(shape) = &self.shape {
+            pane.shape(shape.clone());
+        }
+        self.panes.push(pane);
+        self.keys();
         Ok(())
     }
 
@@ -304,7 +304,152 @@ impl App {
         self.redraw();
     }
 
-    fn session(&mut self, event: Event) {
+    fn scene<'a>(&'a self, message: Option<&'a Message>) -> Scene<'a> {
+        Scene {
+            displays: &self.displays,
+            popped: &self.choice.popped,
+            latest: &self.latest,
+            cursors: &self.cursors,
+            joined: self.state == State::Joined,
+            message,
+            notice: self.notice.as_ref().map(|(text, _)| text.as_str()),
+            numbers: &self.numbers,
+        }
+    }
+
+    /// Asks the device for just what the windows show, if that has changed.
+    fn want(&mut self) {
+        let (all, displays) = self.choice.wanted(&self.displays);
+        let wanted = StartStream {
+            all,
+            displays,
+            ..self.wanted.clone()
+        };
+        if wanted != self.wanted {
+            self.wanted = wanted.clone();
+            let _ = self.say.send(Command::Show(wanted));
+        }
+        // What is not shown any more is not kept either.
+        let shown = |id: &u32| self.wanted.all || self.wanted.displays.contains(id);
+        let there = |id: &u32| self.displays.iter().any(|d| d.id == *id);
+        self.screens.retain(|id, _| shown(id) && there(id));
+        let screens = &self.screens;
+        self.latest.retain(|id, _| screens.contains_key(id));
+        self.cursors.retain(|id, _| screens.contains_key(id));
+        // Where the pointer is on which display.
+        let displays = (self.displays.clone(), self.choice.popped.clone());
+        for pane in &mut self.panes {
+            pane.follow(&displays.0, &displays.1);
+        }
+        self.titles();
+        self.redraw();
+    }
+
+    fn titles(&self) {
+        for pane in &self.panes {
+            let title = match pane.shows {
+                _ if self.device.is_empty() => continue,
+                Shows::One(id) if !pane.main => {
+                    let number = self.displays.iter().position(|d| d.id == id).unwrap_or(0) + 1;
+                    format!("{} – Monitor {number} – Outpost", self.device)
+                }
+                _ => format!("{} – Outpost", self.device),
+            };
+            pane.window.set_title(&title);
+        }
+    }
+
+    /// The device has these displays now.
+    fn desktop(&mut self, displays: Vec<Display>, event_loop: &ActiveEventLoop) {
+        let numbers: Vec<u32> = self.displays.iter().map(|d| d.id).collect();
+        self.displays = displays;
+        for gone in self.choice.follow(&self.displays) {
+            self.panes.retain(|p| p.main || p.shows != Shows::One(gone));
+            let number = numbers.iter().position(|id| *id == gone).unwrap_or(0) + 1;
+            self.say_notice(format!(
+                "Monitor {number} is not there any more, so its window was closed."
+            ));
+        }
+        if !std::mem::replace(&mut self.restored, true) {
+            let known = if self.plan.pop_out {
+                self.displays.iter().skip(1).map(|d| (d.id, None)).collect()
+            } else {
+                let popped = self.memory.as_ref().map(Memory::popped).unwrap_or_default();
+                let popped = popped.into_iter().map(|(id, spot)| (id, Some(spot)));
+                popped.collect::<Vec<_>>()
+            };
+            // One alone is not taken out of the only window it could be in.
+            for (id, spot) in known {
+                if self.displays.len() > 1 && self.displays.iter().any(|d| d.id == id) {
+                    self.pop_out(id, spot, event_loop);
+                }
+            }
+        }
+        self.show_in_main();
+    }
+
+    /// The first window shows what was chosen for it.
+    fn show_in_main(&mut self) {
+        if let Some(main) = self.panes.first_mut() {
+            main.shows = self.choice.shows;
+        }
+        self.want();
+    }
+
+    fn pop_out(&mut self, display: u32, spot: Option<Spot>, event_loop: &ActiveEventLoop) {
+        if !self.choice.pop_out(display) {
+            return;
+        }
+        if let Err(e) = self.open(event_loop, Shows::One(display), spot) {
+            self.choice.put_back(display);
+            self.say_notice(e);
+        }
+        self.show_in_main();
+        self.remember();
+    }
+
+    /// Closes a display's own window.
+    fn put_back(&mut self, display: u32) {
+        self.choice.put_back(display);
+        self.panes
+            .retain(|p| p.main || p.shows != Shows::One(display));
+        if let Some(memory) = &self.memory {
+            memory.forget(display);
+        }
+        self.show_in_main();
+    }
+
+    /// Where the monitors' own windows are, for the next time.
+    fn remember(&self) {
+        let Some(memory) = self.memory.as_ref().filter(|_| !self.plan.pop_out) else {
+            return;
+        };
+        for pane in &self.panes {
+            let (Shows::One(id), false) = (pane.shows, pane.main) else {
+                continue;
+            };
+            // Full screen, it is where it would be without.
+            if pane.view.full_screen || pane.window.is_minimized() == Some(true) {
+                continue;
+            }
+            if let Ok(at) = pane.window.outer_position() {
+                let size = pane.window.inner_size();
+                let (x, y) = (at.x, at.y);
+                let (width, height) = (size.width, size.height);
+                memory.keep(
+                    id,
+                    Spot {
+                        x,
+                        y,
+                        width,
+                        height,
+                    },
+                );
+            }
+        }
+    }
+
+    fn session(&mut self, event: Event, event_loop: &ActiveEventLoop) {
         match event {
             Event::State(state) => {
                 tracing::info!(?state, "the session");
@@ -314,7 +459,10 @@ impl App {
                             self.say_notice("Ctrl+Alt+Shift+Q gives the keyboard back.");
                         }
                     }
-                    State::Ended(reason) => self.report.ended.clone_from(reason),
+                    State::Ended(reason) => {
+                        self.report.ended.clone_from(reason);
+                        self.asking = false;
+                    }
                     _ => {}
                 }
                 self.state = state;
@@ -324,34 +472,23 @@ impl App {
                 }
                 self.keys();
             }
-            Event::Device(name) => {
-                for pane in &self.panes {
-                    pane.window.set_title(&format!("{name} – Outpost"));
-                }
+            Event::Device(id, name) => {
                 self.device = name;
+                self.memory = Memory::of(&id);
+                self.titles();
             }
-            // R0 has one window, for the primary display.
-            Event::Displays(_) => {}
-            Event::Stream(stream) => {
-                self.report.stream = Some(stream.clone());
-                if let Some(pane) = self.panes.first_mut() {
-                    pane.display = stream.display;
-                    pane.canvas.forget();
-                    pane.fresh = None;
-                    pane.stream = Some(stream.clone());
-                    let _ = pane.works.send(Work::Stream(stream));
-                }
-            }
+            Event::Displays(displays) => self.desktop(displays, event_loop),
+            Event::Stream(stream) => self.stream(stream),
             Event::Picture(arrived) => return self.arrived(arrived),
+            // Whichever display it is on, there is one cursor.
             Event::CursorShape(shape) => {
-                if let Some(pane) = self.pane_of(shape.display) {
-                    pane.shape(shape);
+                for pane in &mut self.panes {
+                    pane.shape(shape.clone());
                 }
+                self.shape = Some(shape);
             }
             Event::CursorMoved(at) => {
-                if let Some(pane) = self.pane_of(at.display) {
-                    pane.cursor_at = at;
-                }
+                self.cursors.insert(at.display, at);
             }
             Event::InputDone(number, at) => {
                 while let Some((n, made)) = self.waiting.pop_front_if(|(n, _)| *n <= number) {
@@ -381,30 +518,77 @@ impl App {
     }
 
     fn pane_of(&mut self, display: u32) -> Option<&mut Pane> {
-        self.panes.iter_mut().find(|p| p.display == display)
+        self.panes.iter_mut().find(|p| p.has_display(display))
+    }
+
+    /// Another stream begins for a display.
+    fn stream(&mut self, stream: StreamStarted) {
+        self.report.stream = Some(stream.clone());
+        let Some(gpu) = &self.gpu else { return };
+        gpu.forget(stream.display);
+        let display = stream.display;
+        if let Some(screen) = self.screens.get_mut(&display) {
+            screen.stream = stream.clone();
+        } else {
+            let proxy = self.proxy.clone();
+            let works = decode::start(gpu.bench(), move |made| {
+                let _ = proxy.send_event(Happened::Made(made));
+            });
+            self.screens.insert(
+                display,
+                Screen {
+                    works,
+                    stream: stream.clone(),
+                    decoder: String::new(),
+                },
+            );
+        }
+        let _ = self.screens[&display].works.send(Work::Stream(stream));
     }
 
     fn arrived(&mut self, arrived: Arrived) {
-        if let Some(pane) = self.pane_of(arrived.frame.display) {
-            let _ = pane.works.send(Work::Picture(arrived));
+        if let Some(screen) = self.screens.get(&arrived.frame.display) {
+            let _ = screen.works.send(Work::Picture(arrived));
         }
+    }
+
+    /// Takes a picture, to be drawn from now on.
+    fn take(&mut self, decoded: Decoded) -> Result<(), String> {
+        let display = decoded.display;
+        // It may have been decoded after its display was given up.
+        let (Some(gpu), true) = (&self.gpu, self.screens.contains_key(&display)) else {
+            return Ok(());
+        };
+        let texture = gpu.texture(&decoded)?;
+        self.pictures += 1;
+        let latest = Latest {
+            count: self.pictures,
+            texture,
+            pixels: decoded.pixels,
+        };
+        self.latest.insert(display, latest);
+        if let Some(pane) = self.pane_of(display) {
+            pane.take(display, decoded.way);
+        }
+        Ok(())
     }
 
     fn made(&mut self, made: Made) {
         match made {
-            Made::Decoder { name, hardware } => {
+            Made::Decoder {
+                display,
+                name,
+                hardware,
+            } => {
                 let kind = if hardware { "hardware" } else { "software" };
                 let decoder = format!("{name} ({kind})");
                 self.report.decoder.clone_from(&decoder);
-                if let Some(pane) = self.panes.first_mut() {
-                    pane.decoder = decoder;
+                if let Some(screen) = self.screens.get_mut(&display) {
+                    screen.decoder = decoder;
                 }
             }
             Made::Picture(decoded) => {
-                let Some(pane) = self.pane_of(decoded.display) else {
-                    return;
-                };
-                if let Err(e) = pane.take(&decoded) {
+                if let Err(e) = self.take(*decoded) {
                     self.say_notice(format!("The picture cannot be shown: {e}."));
                 }
             }
@@ -418,9 +602,22 @@ impl App {
         #[cfg(windows)]
         for pane in &self.panes {
             if let Some(keyboard) = &pane.keyboard {
-                keyboard.take(self.state == State::Joined && !pane.keys_freed);
+                keyboard.take(self.state == State::Joined && !self.keys_freed && !self.asking);
             }
         }
+    }
+
+    /// The display somebody types at: the device gives keys to whatever has its
+    /// focus, wherever that is.
+    #[cfg(windows)]
+    fn typed_at(&self) -> u32 {
+        let pane = self
+            .panes
+            .iter()
+            .find(|p| Some(p.window.id()) == self.focused)
+            .or(self.panes.first());
+        pane.and_then(|p| p.desk.displays.first())
+            .map_or(0, |d| d.id)
     }
 
     #[cfg(windows)]
@@ -432,7 +629,7 @@ impl App {
                 down,
             } => {
                 let tag = self.tag();
-                let display = self.panes.first().map_or(0, |p| p.display);
+                let display = self.typed_at();
                 self.tell(wire::remote::KeyChanged {
                     display,
                     scan_code: code.into(),
@@ -444,9 +641,8 @@ impl App {
             window::Pressed::Left => self.tell(ReleaseAll {}),
             window::Pressed::Freed => {
                 self.tell(ReleaseAll {});
-                for pane in &mut self.panes {
-                    pane.keys_freed = true;
-                }
+                self.keys_freed = true;
+                self.keys();
                 self.say_notice(
                     "The keyboard is this computer's again. Click the picture to type there.",
                 );
@@ -462,11 +658,12 @@ impl App {
                 continue;
             }
             // Outside the picture it only goes on with a button held.
-            let inside = pane.placed.has(pane.pointer) && !pane.over_interface;
-            if pane.stream.is_none() || !(inside || !pane.pressed.is_empty()) {
+            if !pane.at_picture() && pane.pressed.is_empty() {
                 continue;
             }
-            let ((x, y), display) = (pane.placed.pixel(pane.pointer), pane.display);
+            let Some((display, x, y)) = pane.pixel() else {
+                continue;
+            };
             let tag = self.tag();
             self.tell(PointerMoved { display, x, y, tag });
         }
@@ -485,23 +682,21 @@ impl App {
         let pane = &mut self.panes[i];
         let held = pane.pressed.contains(&button);
         if down {
-            if self.state != State::Joined
-                || pane.stream.is_none()
-                || pane.over_interface
-                || !pane.placed.has(pane.pointer)
-            {
+            if self.state != State::Joined || !pane.at_picture() {
                 return;
             }
             pane.strip.open = None;
-            pane.keys_freed = false;
+            self.keys_freed = false;
             pane.pressed.push(button);
         } else if held {
             pane.pressed.retain(|b| *b != button);
         } else {
             return;
         }
-        let ((x, y), display) = (pane.placed.pixel(pane.pointer), pane.display);
         pane.moved = false;
+        let Some((display, x, y)) = pane.pixel() else {
+            return;
+        };
         self.keys();
         let tag = self.tag();
         self.tell(PointerButton {
@@ -518,14 +713,16 @@ impl App {
     #[allow(clippy::cast_possible_truncation)]
     fn wheel(&mut self, i: usize, delta: MouseScrollDelta) {
         let pane = &self.panes[i];
-        if self.state != State::Joined || pane.over_interface || !pane.placed.has(pane.pointer) {
+        if self.state != State::Joined || !pane.at_picture() {
             return;
         }
         let (x, y) = match delta {
             MouseScrollDelta::LineDelta(x, y) => (x * 120.0, y * 120.0),
             MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32),
         };
-        let display = pane.display;
+        let Some((display, ..)) = pane.pixel() else {
+            return;
+        };
         let tag = self.tag();
         self.tell(PointerWheel {
             display,
@@ -570,15 +767,35 @@ impl App {
             ),
             ("Given up", format!("{} by the device", self.stats.dropped)),
         ];
-        if let Some(pane) = self.panes.first() {
-            if let Some(s) = &pane.stream {
-                let kind = if s.hardware { "hardware" } else { "software" };
-                lines.push(("Resolution", format!("{} × {}", s.width, s.height)));
-                lines.push(("Capture", s.capture.clone()));
-                lines.push(("Encoder", format!("{} ({kind})", s.encoder)));
-            }
-            lines.push(("Decoder", pane.decoder.clone()));
-            lines.push(("Drawn by", pane.canvas.adapter.clone()));
+        // In the order the device has them, not as they happen to be kept.
+        let screens = self.displays.iter().filter_map(|d| self.screens.get(&d.id));
+        let screens: Vec<&Screen> = screens.collect();
+        let each = |what: &dyn Fn(&Screen) -> String| {
+            let mut all: Vec<String> = screens.iter().map(|s| what(s)).collect();
+            all.dedup();
+            all.join(", ")
+        };
+        if !screens.is_empty() {
+            lines.push((
+                "Resolution",
+                each(&|s| format!("{} × {}", s.stream.width, s.stream.height)),
+            ));
+            lines.push(("Capture", each(&|s| s.stream.capture.clone())));
+            lines.push((
+                "Encoder",
+                each(&|s| {
+                    let kind = if s.stream.hardware {
+                        "hardware"
+                    } else {
+                        "software"
+                    };
+                    format!("{} ({kind})", s.stream.encoder)
+                }),
+            ));
+            lines.push(("Decoder", each(&|s| s.decoder.clone())));
+        }
+        if let Some(gpu) = &self.gpu {
+            lines.push(("Drawn by", gpu.name.clone()));
         }
         let used = |u: Usage| {
             format!(
@@ -603,51 +820,68 @@ impl App {
         self.numbers.lines = lines;
     }
 
-    /// What is said in the middle of the window: a title, more about it,
-    /// whether something goes on, and what can be done.
-    fn message(&self) -> Option<(String, String, bool, &'static [&'static str])> {
+    /// What is said in the middle of a window.
+    fn message(&self, pane: &Pane) -> Option<Message> {
         let device = if self.device.is_empty() {
             "the device"
         } else {
             &self.device
         };
-        let more = String::new();
+        let going_on = |title: String| Message {
+            title,
+            more: String::new(),
+            busy: true,
+            choices: &[],
+        };
         Some(match &self.state {
             State::Joined => {
-                if self.panes.iter().any(|p| p.canvas.picture_id().is_some()) {
+                if self.asking && pane.main {
+                    return Some(Message {
+                        title: "End the session?".into(),
+                        more: format!("It has {} windows open.", self.panes.len()),
+                        busy: false,
+                        choices: &["End Session", "Cancel"],
+                    });
+                }
+                let shown = &pane.desk.displays;
+                if shown.is_empty() && !self.displays.is_empty() {
+                    return Some(Message {
+                        title: "Every monitor has its own window".into(),
+                        more: "Put one back to see it here.".into(),
+                        busy: false,
+                        choices: &[],
+                    });
+                }
+                if shown.iter().any(|d| self.latest.contains_key(&d.id)) {
                     return None;
                 }
-                (format!("Waiting for {device}'s screen"), more, true, &[])
+                going_on(format!("Waiting for {device}'s screen"))
             }
-            State::Connecting => ("Connecting".into(), more, true, &[]),
-            State::WaitingForDevice => (format!("Waiting for {device}"), more, true, &[]),
-            State::Reconnecting(times) => (
-                "Reconnecting".into(),
-                format!("The connection was lost. Attempt {times}."),
-                true,
-                &[],
-            ),
-            State::UpdateOffered(version) if self.updating => (
-                format!("Fetching version {version}"),
-                "The session opens when it is here.".into(),
-                true,
-                &[],
-            ),
-            State::UpdateOffered(version) => (
-                "There is a newer viewer".into(),
-                format!(
+            State::Connecting => going_on("Connecting".into()),
+            State::WaitingForDevice => going_on(format!("Waiting for {device}")),
+            State::Reconnecting(times) => Message {
+                more: format!("The connection was lost. Attempt {times}."),
+                ..going_on("Reconnecting".into())
+            },
+            State::UpdateOffered(version) if self.updating => Message {
+                more: "The session opens when it is here.".into(),
+                ..going_on(format!("Fetching version {version}"))
+            },
+            State::UpdateOffered(version) => Message {
+                title: "There is a newer viewer".into(),
+                more: format!(
                     "The server has version {version}, and this is {}.",
                     release::VERSION
                 ),
-                false,
-                &["Update", "Not Now"],
-            ),
-            State::Ended(reason) => (
-                "The session has ended".into(),
-                sentence(reason),
-                false,
-                &["Close"],
-            ),
+                busy: false,
+                choices: &["Update", "Not Now"],
+            },
+            State::Ended(reason) => Message {
+                title: "The session has ended".into(),
+                more: sentence(reason),
+                busy: false,
+                choices: &["Close"],
+            },
         })
     }
 
@@ -664,6 +898,11 @@ impl App {
                 let _ = self.say.send(Command::NotNow);
             }
             (State::Ended(_), _) => event_loop.exit(),
+            (State::Joined, 0) if self.asking => event_loop.exit(),
+            (State::Joined, _) => {
+                self.asking = false;
+                self.keys();
+            }
             _ => {}
         }
         self.redraw();
@@ -671,26 +910,63 @@ impl App {
 
     fn draw(&mut self, i: usize, event_loop: &ActiveEventLoop) {
         self.count();
-        let message = self.message();
-        if self
-            .notice
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > NOTICE)
-        {
+        let old = self.notice.as_ref();
+        if old.is_some_and(|(_, at)| at.elapsed() > NOTICE) {
             self.notice = None;
         }
-        let notice = self.notice.as_ref().map(|(text, _)| text.as_str());
-        let joined = self.state == State::Joined;
-        let (chosen, wish, shown) =
-            self.panes[i].draw(joined, message.as_ref(), notice, &self.numbers);
-        if let Some(shown) = shown {
-            self.shown(&shown);
+        // Out of the list while it is drawn: it is shown what all of them have
+        // in common.
+        let mut pane = self.panes.remove(i);
+        let message = self.message(&pane);
+        let drawn = pane.draw(&self.scene(message.as_ref()));
+        let id = pane.window.id();
+        self.panes.insert(i, pane);
+        for shown in &drawn.shown {
+            self.shown(shown);
         }
-        if wish == Some(Wish::SecureAttention) {
-            self.tell(SecureAttention {});
-        }
-        if let Some(choice) = chosen {
+        if let Some(choice) = drawn.chosen {
             self.choose(choice, event_loop);
+        }
+        if let Some(wish) = drawn.wish {
+            self.wish(wish, id, event_loop);
+        }
+    }
+
+    fn wish(&mut self, wish: Wish, from: WindowId, event_loop: &ActiveEventLoop) {
+        match wish {
+            Wish::SecureAttention => self.tell(SecureAttention {}),
+            Wish::Show(Shows::One(id)) if self.choice.popped.contains(&id) => {
+                let own = self
+                    .panes
+                    .iter()
+                    .find(|p| !p.main && p.shows == Shows::One(id));
+                if let Some(pane) = own {
+                    pane.window.set_minimized(false);
+                    pane.window.focus_window();
+                }
+            }
+            Wish::Show(shows) => {
+                self.choice.shows = shows;
+                self.show_in_main();
+            }
+            Wish::PopOut(id) => self.pop_out(id, None, event_loop),
+            Wish::PutBack => self.close(from, event_loop),
+        }
+    }
+
+    /// Closes a window: a monitor's own, or the session with the first one.
+    fn close(&mut self, id: WindowId, event_loop: &ActiveEventLoop) {
+        let Some(pane) = self.panes.iter().find(|p| p.window.id() == id) else {
+            return;
+        };
+        match pane.shows {
+            Shows::One(display) if !pane.main => self.put_back(display),
+            _ if self.panes.len() > 1 && self.state == State::Joined => {
+                self.asking = true;
+                self.keys();
+                self.redraw();
+            }
+            _ => event_loop.exit(),
         }
     }
 
@@ -720,6 +996,7 @@ impl App {
 
     /// Ends the session, and waits until the server knows.
     pub fn finish(&mut self) {
+        self.remember();
         let _ = self.say.send(Command::End("the viewer was closed".into()));
         self.panes.clear();
         if let Some(connection) = self.connection.take() {
@@ -750,182 +1027,12 @@ fn sentence(reason: &str) -> String {
     }
 }
 
-impl Pane {
-    /// Has the window drawn after `delay`, or sooner if that was asked for.
-    fn redraw(&mut self, delay: Duration) {
-        let Some(at) = Instant::now().checked_add(delay) else {
-            return;
-        };
-        let at = self.drawn.map_or(at, |drawn| at.max(drawn + PACE));
-        self.draw_again = Some(self.draw_again.map_or(at, |before| before.min(at)));
-    }
-
-    fn take(&mut self, decoded: &Decoded) -> Result<(), String> {
-        self.canvas.picture(decoded)?;
-        self.fresh = Some(decoded.way.clone());
-        self.window.request_redraw();
-        Ok(())
-    }
-
-    fn shape(&mut self, shape: CursorShape) {
-        let size = [shape.width as usize, shape.height as usize];
-        if size[0] * size[1] * 4 != shape.rgba.len() || shape.rgba.is_empty() {
-            return;
-        }
-        let image = egui::ColorImage::from_rgba_unmultiplied(size, &shape.rgba);
-        let texture = self
-            .context
-            .load_texture("cursor", image, egui::TextureOptions::LINEAR);
-        self.cursor = Some((texture, shape));
-    }
-
-    #[allow(clippy::type_complexity)]
-    fn draw(
-        &mut self,
-        joined: bool,
-        message: Option<&(String, String, bool, &'static [&'static str])>,
-        notice: Option<&str>,
-        numbers: &Numbers,
-    ) -> (Option<usize>, Option<Wish>, Option<Shown>) {
-        let input = self.input.take_egui_input(&self.window);
-        let context = self.context.clone();
-        let scale = egui_winit::pixels_per_point(&context, &self.window);
-        let size = self.window.inner_size();
-        self.canvas.resize(size.width, size.height);
-        let (mut chosen, mut wish) = (None, None);
-        let strip = if self.full_screen { 0.0 } else { STRIP };
-        #[allow(clippy::cast_precision_loss)]
-        let (width, height) = (size.width as f32, size.height as f32);
-        let top = (strip * scale).round();
-        let room = Area {
-            x: 0.0,
-            y: top,
-            width,
-            height: (height - top).max(1.0),
-        };
-        if let Some(stream) = &self.stream {
-            self.placed = place(
-                (stream.width, stream.height),
-                room,
-                self.view.zoom,
-                self.pointer,
-            );
-        }
-        let output = context.run_ui(input, |ui| {
-            let context = ui.ctx().clone();
-            let painter = ui.painter().clone();
-            let all = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(width, height) / scale);
-            painter.rect_filled(all, 0.0, theme::AROUND);
-            if let Some(id) = self.canvas.picture_id() {
-                self.picture(&painter.with_clip_rect(all), id, scale, joined);
-            }
-            if strip > 0.0 {
-                let bar = Rect::from_min_size(all.min, egui::vec2(all.width(), strip));
-                painter.rect_filled(bar, 0.0, theme::PAGE);
-            }
-            if self.view.statistics {
-                overlay::statistics(&context, numbers, strip);
-            }
-            let wanted = !self.full_screen
-                || self.strip.open.is_some()
-                || self.pointer.1 / scale < EDGE
-                || (self.over_interface && self.pointer.1 / scale < STRIP + EDGE);
-            if wanted {
-                (_, wish) =
-                    toolbar::show(&context, &mut self.strip, &mut self.view, self.placed.scale);
-            }
-            if let Some((title, more, busy, choices)) = message {
-                if self.canvas.picture_id().is_some() {
-                    let dim = Color32::from_black_alpha(150);
-                    painter.rect_filled(all, 0.0, dim);
-                }
-                chosen = overlay::state(&context, title, more, *busy, choices);
-            }
-            if let Some(text) = notice {
-                overlay::notice(&context, text);
-                context.request_repaint_after(Duration::from_millis(500));
-            }
-            if self.view.statistics {
-                context.request_repaint_after(COUNT_EVERY);
-            }
-        });
-        self.over_interface =
-            context.is_pointer_over_egui() || (message.is_some() && !joined) || self.in_bar(top);
-        self.input
-            .handle_platform_output(&self.window, output.platform_output);
-        // The device's own cursor is there instead.
-        let hidden = joined
-            && self.cursor.is_some()
-            && !self.over_interface
-            && self.placed.has(self.pointer);
-        self.window.set_cursor_visible(!hidden);
-        if self.view.full_screen != self.full_screen {
-            self.full_screen = self.view.full_screen;
-            let full = self.full_screen.then_some(Fullscreen::Borderless(None));
-            self.window.set_fullscreen(full);
-        }
-        let delay = output
-            .viewport_output
-            .values()
-            .map(|v| v.repaint_delay)
-            .min()
-            .unwrap_or(Duration::MAX);
-        self.draw_again = None;
-        self.drawn = Some(Instant::now());
-        self.redraw(delay);
-        let jobs = context.tessellate(output.shapes, output.pixels_per_point);
-        let drawn = self
-            .canvas
-            .draw(&jobs, output.textures_delta, output.pixels_per_point);
-        let shown = self.fresh.take_if(|_| drawn).map(|mut shown| {
-            shown.at[6] = now_us();
-            shown
-        });
-        (chosen, wish, shown)
-    }
-
-    fn in_bar(&self, top: f32) -> bool {
-        self.pointer.1 < top
-    }
-
-    fn picture(&self, painter: &egui::Painter, id: egui::TextureId, scale: f32, joined: bool) {
-        let point = |x: f32, y: f32| pos2(x / scale, y / scale);
-        let at = self.placed.at;
-        let rect = Rect::from_min_max(point(at.x, at.y), point(at.x + at.width, at.y + at.height));
-        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(id, rect, whole, Color32::WHITE);
-        let Some((texture, shape)) = self.cursor.as_ref().filter(|_| joined) else {
-            return;
-        };
-        if !self.cursor_at.visible {
-            return;
-        }
-        #[allow(clippy::cast_precision_loss)]
-        {
-            let (x, y) = self.placed.point((self.cursor_at.x, self.cursor_at.y));
-            let size = self.placed.scale;
-            let (x, y) = (
-                (x - shape.hot_x as f32 * size).round(),
-                (y - shape.hot_y as f32 * size).round(),
-            );
-            let (w, h) = (shape.width as f32 * size, shape.height as f32 * size);
-            let rect = Rect::from_min_max(point(x, y), point(x + w, y + h));
-            painter
-                .with_clip_rect(Rect::from_min_max(
-                    point(at.x, at.y),
-                    point(at.x + at.width, at.y + at.height),
-                ))
-                .image(texture.id(), rect, whole, Color32::WHITE);
-        }
-    }
-}
-
 impl ApplicationHandler<Happened> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if !self.panes.is_empty() {
             return;
         }
-        match self.open(event_loop) {
+        match self.open(event_loop, Shows::All, None) {
             Ok(()) => self.connect(),
             Err(e) => {
                 self.trouble = Some(e);
@@ -936,7 +1043,7 @@ impl ApplicationHandler<Happened> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, happened: Happened) {
         match happened {
-            Happened::Session(event) => self.session(event),
+            Happened::Session(event) => self.session(event, event_loop),
             Happened::Made(made) => self.made(made),
             #[cfg(windows)]
             Happened::Key(pressed) => self.key(pressed),
@@ -968,7 +1075,7 @@ impl ApplicationHandler<Happened> for App {
             pane.redraw(Duration::ZERO);
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.close(id, event_loop),
             WindowEvent::CursorMoved {
                 position: PhysicalPosition { x, y },
                 ..
@@ -985,6 +1092,7 @@ impl ApplicationHandler<Happened> for App {
                 self.moves();
                 self.wheel(i, delta);
             }
+            WindowEvent::Focused(true) => self.focused = Some(id),
             WindowEvent::Focused(false) => {
                 pane.pressed.clear();
                 self.tell(ReleaseAll {});

@@ -19,6 +19,7 @@ Outpost Viewer
   --statistics      open with the statistics
   --software        have the device leave its hardware encoders alone
   --pattern WxH     show a moving test pattern of this size instead of the screen
+  --pop-out         give every monitor but the first a window of its own
   --headless        no window: check the pattern's pictures and say how it went
   --seconds N       stop after so long; 60 with --headless
   --pictures N      with --headless: stop after so many pictures";
@@ -30,6 +31,7 @@ pub struct Options {
     pub statistics: bool,
     pub software: bool,
     pub pattern: Option<(u32, u32)>,
+    pub pop_out: bool,
     pub headless: bool,
     pub pictures: Option<u64>,
     pub seconds: Option<u64>,
@@ -78,6 +80,7 @@ pub fn parse(arguments: &[String]) -> Result<What, String> {
             "--record" => options.record = Some(value()?.into()),
             "--statistics" => options.statistics = true,
             "--software" => options.software = true,
+            "--pop-out" => options.pop_out = true,
             "--headless" => options.headless = true,
             "--pattern" => {
                 let v = value()?;

@@ -309,7 +309,7 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
         None => {}
         Some(body) => {
             if let Body::StartStream(start) = &body {
-                *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(*start);
+                *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());
             }
             helpers.tell(ViewerMessage { body: Some(body) });
         }
@@ -450,7 +450,7 @@ impl Helpers {
             }
             let _ = ended.send(generation);
         });
-        let start = *self.start.lock().unwrap_or_else(|p| p.into_inner());
+        let start = self.start.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(start) = start {
             let _ = tell.send(start.into());
         }

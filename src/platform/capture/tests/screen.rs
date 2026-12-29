@@ -27,7 +27,15 @@ fn the_primary_display_is_captured_both_ways() {
     capture::prepare();
     let displays = capture::displays().unwrap();
     let primary = displays.iter().find(|d| d.primary).unwrap();
-    assert_eq!((primary.id, primary.x, primary.y), (1, 0, 0));
+    assert_eq!((primary.x, primary.y), (0, 0));
+    assert_eq!(
+        capture::displays().unwrap(),
+        displays,
+        "the same every time"
+    );
+    for d in &displays {
+        assert!(d.id != 0 && displays.iter().filter(|o| o.id == d.id).count() == 1);
+    }
     for mut source in [
         capture::open(0).unwrap(),
         capture::open_plain(primary).unwrap(),

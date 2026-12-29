@@ -39,6 +39,7 @@ pub struct Decoded {
 pub enum Made {
     /// Decoding begins, with this decoder.
     Decoder {
+        display: u32,
         name: String,
         hardware: bool,
     },
@@ -119,6 +120,7 @@ fn decode(works: &Receiver<Work>, mut bench: Box<dyn Bench>, tell: &impl Fn(Made
                 match video::decoder(codec, stream.width, stream.height, device) {
                     Ok(made) => {
                         tell(Made::Decoder {
+                            display: stream.display,
                             name: made.name(),
                             hardware: made.hardware(),
                         });

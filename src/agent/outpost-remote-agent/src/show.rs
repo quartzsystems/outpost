@@ -1,0 +1,544 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Showing displays: exactly those the viewer looks at, each on a thread of
+//! its own, and what becomes of them when the desktop changes.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, mpsc},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use capture::{Change, Display, Picture, Source, pattern::Pattern};
+use session::{frames::Frame, rate::most, timing::now_us};
+use video::{Encoder, Settings};
+use wire::remote::{
+    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, StartStream, StreamStarted,
+    Usage,
+};
+
+use crate::{kit::Kit, outgoing::Outgoing};
+
+/// How often the desktop is looked at for displays that come, go or change.
+const DESKTOP_EVERY: Duration = Duration::from_millis(250);
+/// While nothing is waiting to be sent.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+/// While something is.
+const LOOK_SOON: Duration = Duration::from_millis(2);
+/// Before a screen that cannot be captured is tried again.
+const OPEN_AGAIN: Duration = Duration::from_millis(100);
+/// When the screen stands still its last picture is sent again, so often and
+/// so far apart, to be as sharp as it can be.
+const REFINE: u32 = 4;
+const REFINE_EVERY_US: i64 = 120_000;
+const USAGE_EVERY: Duration = Duration::from_secs(1);
+
+pub enum Order {
+    /// All that the viewer wants to see. What is shown already goes on.
+    Start(StartStream),
+    /// Of this display; 0: of all.
+    KeyFrame(u32),
+    /// Nobody is watching for now.
+    Pause,
+    /// A display was lost: the desktop has probably changed.
+    Look,
+    End,
+}
+
+/// Where each display begins on the desktop; 0 is the primary one.
+#[derive(Default)]
+pub struct Origins(Mutex<HashMap<u32, (i32, i32)>>);
+
+impl Origins {
+    fn set(&self, displays: &[Display]) {
+        let mut origins = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        origins.clear();
+        for d in displays {
+            origins.insert(d.id, (d.x, d.y));
+            if d.primary {
+                origins.insert(0, (d.x, d.y));
+            }
+        }
+    }
+
+    /// The place on the desktop. `None` for a display that is not there.
+    pub fn place(&self, display: u32, x: u32, y: u32) -> Option<(i32, i32)> {
+        let origins = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let (left, top) = origins.get(&display)?;
+        Some((left.checked_add_unsigned(x)?, top.checked_add_unsigned(y)?))
+    }
+}
+
+/// What people are told of once, not each time it happens again.
+#[derive(Default)]
+struct Trouble(Option<String>);
+
+impl Trouble {
+    fn say(&mut self, out: &Outgoing, reason: String) {
+        tracing::warn!(reason, "the screen cannot be shown");
+        if self.0.as_ref() != Some(&reason) {
+            out.now(Notice {
+                text: format!("The screen cannot be shown: {reason}."),
+            });
+            self.0 = Some(reason);
+        }
+    }
+}
+
+/// One display that is shown. Its thread ends when `tell` is dropped.
+struct Running {
+    display: Display,
+    /// It is to begin with a key frame.
+    tell: mpsc::Sender<()>,
+    thread: JoinHandle<()>,
+}
+
+/// Decides which displays are shown.
+pub struct Director {
+    kit: Arc<dyn Kit>,
+    out: Arc<Outgoing>,
+    origins: Arc<Origins>,
+    again: mpsc::Sender<Order>,
+    displays: Vec<Display>,
+    running: HashMap<u32, Running>,
+    trouble: Trouble,
+}
+
+impl Director {
+    pub fn new(
+        kit: Arc<dyn Kit>,
+        out: Arc<Outgoing>,
+        origins: Arc<Origins>,
+        again: mpsc::Sender<Order>,
+    ) -> Self {
+        Self {
+            kit,
+            out,
+            origins,
+            again,
+            displays: Vec::new(),
+            running: HashMap::new(),
+            trouble: Trouble::default(),
+        }
+    }
+
+    /// Works until it is told to end.
+    pub fn run(mut self, orders: &mpsc::Receiver<Order>) {
+        let mut wanted: Option<StartStream> = None;
+        let mut usage = Usages::default();
+        loop {
+            let order = if wanted.is_some() {
+                match orders.recv_timeout(DESKTOP_EVERY) {
+                    Ok(order) => order,
+                    Err(mpsc::RecvTimeoutError::Timeout) => Order::Look,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => Order::End,
+                }
+            } else {
+                orders.recv().unwrap_or(Order::End)
+            };
+            match order {
+                Order::Start(start) => {
+                    // Another way of showing them, so all begin anew.
+                    if wanted.as_ref().is_some_and(|w| manner(w) != manner(&start)) {
+                        self.stop(|_| true);
+                    }
+                    self.out.limit(most(start.quality()));
+                    self.arrange(&start);
+                    wanted = Some(start);
+                }
+                Order::Look => {
+                    if let Some(start) = &wanted {
+                        self.arrange(start);
+                    }
+                }
+                Order::KeyFrame(display) => {
+                    for (id, running) in &self.running {
+                        if display == 0 || display == *id {
+                            let _ = running.tell.send(());
+                        }
+                    }
+                }
+                Order::Pause => {
+                    self.stop(|_| true);
+                    self.out.clear();
+                    // Whoever comes back has to be told again.
+                    self.displays.clear();
+                    wanted = None;
+                }
+                Order::End => {
+                    self.stop(|_| true);
+                    return;
+                }
+            }
+            if wanted.is_some()
+                && let Some(usage) = usage.look()
+            {
+                self.out.now(usage);
+            }
+        }
+    }
+
+    /// Ends those, and waits until they have.
+    fn stop(&mut self, which: impl Fn(&Display) -> bool) {
+        let ending: Vec<Running> = self
+            .running
+            .extract_if(|_, r| which(&r.display))
+            .map(|(_, r)| r)
+            .collect();
+        // All are told before any is waited for.
+        let ending: Vec<_> = ending.into_iter().map(|r| (r.display, r.thread)).collect();
+        for (display, thread) in ending {
+            let _ = thread.join();
+            self.out.forget(display.id);
+        }
+    }
+
+    /// Has just those displays shown that are wanted and there.
+    fn arrange(&mut self, start: &StartStream) {
+        let now = if start.pattern {
+            Ok(vec![
+                Pattern::new(start.pattern_width, start.pattern_height).display(),
+            ])
+        } else {
+            self.kit.displays()
+        };
+        match now {
+            Ok(now) => {
+                self.trouble = Trouble::default();
+                if now != self.displays {
+                    // Those that changed begin anew, as they are now.
+                    self.stop(|d| !now.iter().any(|n| same(n, d)));
+                    self.origins.set(&now);
+                    self.out.now(Displays {
+                        displays: now.iter().map(described).collect(),
+                    });
+                    self.displays = now;
+                }
+            }
+            // While the desktop changes hands nobody can say. What is shown
+            // goes on.
+            Err(e) if self.running.is_empty() => self.trouble.say(&self.out, e.to_string()),
+            Err(_) => {}
+        }
+        let shown: Vec<u32> = self
+            .displays
+            .iter()
+            .filter(|d| wants(start, d))
+            .map(|d| d.id)
+            .collect();
+        self.stop(|d| !shown.contains(&d.id));
+        for display in &self.displays {
+            if !shown.contains(&display.id) || self.running.contains_key(&display.id) {
+                continue;
+            }
+            let (tell, told) = mpsc::channel();
+            let show = Show {
+                kit: self.kit.clone(),
+                out: self.out.clone(),
+                again: self.again.clone(),
+                told,
+                display: display.clone(),
+                start: start.clone(),
+            };
+            let running = Running {
+                display: display.clone(),
+                tell,
+                thread: thread::spawn(move || show.run()),
+            };
+            self.running.insert(display.id, running);
+        }
+    }
+}
+
+/// What all displays that are shown have in common.
+fn manner(s: &StartStream) -> (i32, bool, u32, u32, bool) {
+    (
+        s.quality,
+        s.pattern,
+        s.pattern_width,
+        s.pattern_height,
+        s.software,
+    )
+}
+
+fn wants(start: &StartStream, display: &Display) -> bool {
+    if start.all {
+        true
+    } else if start.displays.is_empty() {
+        display.id == start.display || start.display == 0 && display.primary
+    } else {
+        start.displays.contains(&display.id)
+    }
+}
+
+/// Whether nothing has changed that matters to who shows it.
+fn same(a: &Display, b: &Display) -> bool {
+    (a.id, a.x, a.y, a.width, a.height) == (b.id, b.x, b.y, b.width, b.height)
+}
+
+/// Captures, encodes and sends one display.
+struct Show {
+    kit: Arc<dyn Kit>,
+    out: Arc<Outgoing>,
+    again: mpsc::Sender<Order>,
+    told: mpsc::Receiver<()>,
+    display: Display,
+    start: StartStream,
+}
+
+/// Why a stream ended.
+enum Over {
+    /// The display changed, or the encoder failed: once more.
+    Again(Option<String>),
+    /// It is not to be shown any more.
+    End,
+}
+
+impl Show {
+    fn run(self) {
+        // Encoders that did not work, and what was last complained of.
+        let mut failed = Vec::new();
+        let mut trouble = Trouble::default();
+        loop {
+            match self.stream(&mut failed, &mut trouble) {
+                Over::End => return,
+                Over::Again(None) => {}
+                Over::Again(Some(reason)) => trouble.say(&self.out, reason),
+            }
+            // It may be gone, or another one now.
+            let _ = self.again.send(Order::Look);
+            thread::sleep(OPEN_AGAIN);
+            if self.is_over() {
+                return;
+            }
+        }
+    }
+
+    fn is_over(&self) -> bool {
+        loop {
+            match self.told.try_recv() {
+                Ok(()) => {}
+                Err(e) => return e == mpsc::TryRecvError::Disconnected,
+            }
+        }
+    }
+
+    fn open(&self) -> Result<Box<dyn Source>, capture::Error> {
+        if self.start.pattern {
+            let (width, height) = (self.start.pattern_width, self.start.pattern_height);
+            return Ok(Box::new(Pattern::new(width, height)));
+        }
+        self.kit.open(self.display.id)
+    }
+
+    /// Shows the display for as long as it stays as it is.
+    fn stream(&self, failed: &mut Vec<String>, trouble: &mut Trouble) -> Over {
+        let id = self.display.id;
+        let mut source = match self.open() {
+            Ok(source) => source,
+            Err(capture::Error::Lost(reason)) => {
+                tracing::info!(reason, "the display is not there now");
+                return Over::Again(None);
+            }
+            Err(capture::Error::Failed(reason)) => return Over::Again(Some(reason)),
+        };
+        let (width, height) = source.size();
+        let mut target = self.out.target(id, now_us());
+        let settings = Settings {
+            width,
+            height,
+            bits_per_second: target.bits_per_second,
+            frames_per_second: target.frames_per_second,
+        };
+        let software = self.start.software;
+        let device = source.device();
+        let mut encoder = match self
+            .kit
+            .encoder(settings, device.as_ref(), software, failed)
+        {
+            Ok(encoder) => encoder,
+            Err(e) => {
+                // Perhaps the display was changing: from the first again.
+                failed.clear();
+                return Over::Again(Some(e.to_string()));
+            }
+        };
+        self.started(&*source, &*encoder);
+
+        let mut key = true;
+        // The newest picture, and whether it has yet to be sent.
+        let mut latest: Option<Picture> = None;
+        let mut fresh = false;
+        let mut dropped = 0;
+        let mut refined = REFINE;
+        let mut last_sent = 0;
+        loop {
+            loop {
+                match self.told.try_recv() {
+                    Ok(()) => key = true,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => return Over::End,
+                }
+            }
+            let waiting = latest.is_some() && (fresh || key);
+            let change = match source.next(if waiting { LOOK_SOON } else { LOOK_EVERY }) {
+                Ok(change) => change,
+                Err(capture::Error::Lost(reason)) => {
+                    tracing::info!(reason, "the display changed");
+                    return Over::Again(None);
+                }
+                Err(capture::Error::Failed(reason)) => return Over::Again(Some(reason)),
+            };
+            if let Some(picture) = self.changed(change) {
+                dropped += u64::from(fresh);
+                latest = Some(picture);
+                fresh = true;
+                refined = 0;
+            }
+            let Some(picture) = &latest else { continue };
+            let now = now_us();
+            let refine = refined < REFINE && now - last_sent > REFINE_EVERY_US;
+            if !(fresh || key || refine) {
+                continue;
+            }
+            let pace = 1_000_000 / i64::from(target.frames_per_second);
+            // Screens are not in step with us: a little early will do.
+            if now - last_sent < pace - 3_000 {
+                continue;
+            }
+            if !self.out.may_send(now) {
+                continue;
+            }
+            let share = self.out.target(id, now);
+            if share != target {
+                target = share;
+                encoder.set_rate(target.bits_per_second, target.frames_per_second);
+            }
+            if let Err(e) = self.send(picture, &mut *encoder, key, fresh, dropped) {
+                failed.push(encoder.name());
+                tracing::warn!(error = %e, encoder = encoder.name(), "an encoder failed");
+                return Over::Again(None);
+            }
+            *trouble = Trouble::default();
+            if !fresh {
+                refined += 1;
+            }
+            (key, fresh, dropped, last_sent) = (false, false, 0, now);
+        }
+    }
+
+    /// Says what the next pictures are.
+    fn started(&self, source: &dyn Source, encoder: &dyn Encoder) {
+        let (width, height) = source.size();
+        self.out.after(StreamStarted {
+            display: self.display.id,
+            codec: match encoder.codec() {
+                video::Codec::H264 => Codec::H264.into(),
+                video::Codec::Plain => Codec::Plain.into(),
+            },
+            width,
+            height,
+            encoder: encoder.name(),
+            hardware: encoder.hardware(),
+            capture: source.name().to_owned(),
+        });
+        tracing::info!(
+            display = self.display.name,
+            width,
+            height,
+            encoder = encoder.name(),
+            capture = source.name(),
+            "showing a display"
+        );
+    }
+
+    /// Passes on what the cursor does; the new picture, if there is one.
+    fn changed(&self, change: Change) -> Option<Picture> {
+        let display = self.display.id;
+        if let Some(s) = change.shape {
+            self.out.now(CursorShape {
+                display,
+                width: s.width,
+                height: s.height,
+                hot_x: s.hot_x,
+                hot_y: s.hot_y,
+                rgba: s.rgba,
+            });
+        }
+        if let Some(c) = change.cursor {
+            self.out.now(CursorMoved {
+                display,
+                x: c.x,
+                y: c.y,
+                visible: c.visible,
+            });
+        }
+        change.picture
+    }
+
+    fn send(
+        &self,
+        picture: &Picture,
+        encoder: &mut dyn Encoder,
+        key: bool,
+        fresh: bool,
+        dropped: u64,
+    ) -> Result<(), video::Error> {
+        let packet = encoder.encode(picture, key)?;
+        let frame = Frame {
+            display: self.display.id,
+            number: 0,
+            key: packet.key,
+            data: packet.data.into(),
+            times: FrameTimes {
+                // The same again says nothing about how long a change takes.
+                changed_us: if fresh { picture.changed_us } else { 0 },
+                captured_us: if fresh { picture.captured_us } else { 0 },
+                encoded_us: now_us(),
+                sent_us: 0,
+                dropped: 0,
+            },
+        };
+        self.out.frame(frame, dropped);
+        Ok(())
+    }
+}
+
+fn described(d: &Display) -> wire::remote::Display {
+    wire::remote::Display {
+        id: d.id,
+        name: d.name.clone(),
+        x: d.x,
+        y: d.y,
+        width: d.width,
+        height: d.height,
+        primary: d.primary,
+    }
+}
+
+/// How much this process uses, once a second.
+#[derive(Default)]
+struct Usages {
+    last: Option<(Instant, Duration)>,
+}
+
+impl Usages {
+    fn look(&mut self) -> Option<Usage> {
+        if self.last.is_some_and(|(at, _)| at.elapsed() < USAGE_EVERY) {
+            return None;
+        }
+        let used = service::usage::now()?;
+        let now = Instant::now();
+        let before = self.last.replace((now, used.cpu));
+        let (at, cpu) = before?;
+        Some(Usage {
+            cpu_percent: used.cpu.saturating_sub(cpu).as_secs_f32()
+                / now.duration_since(at).as_secs_f32()
+                * 100.0,
+            memory_bytes: used.memory,
+        })
+    }
+}

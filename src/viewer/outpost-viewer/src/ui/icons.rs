@@ -18,9 +18,12 @@ pub enum Icon {
     Keyboard,
     Plus,
     Minus,
+    ExternalLink,
+    ArrowBackUp,
+    Minimize,
 }
 
-const ALL: [Icon; 7] = [
+const ALL: [Icon; 10] = [
     Icon::DeviceDesktop,
     Icon::Tools,
     Icon::Maximize,
@@ -28,6 +31,9 @@ const ALL: [Icon; 7] = [
     Icon::Keyboard,
     Icon::Plus,
     Icon::Minus,
+    Icon::ExternalLink,
+    Icon::ArrowBackUp,
+    Icon::Minimize,
 ];
 
 /// Tabler draws on 24 by 24, with lines 2 wide.
@@ -55,6 +61,14 @@ impl Icon {
             }
             Self::Plus => "M12 5l0 14M5 12l14 0",
             Self::Minus => "M5 12l14 0",
+            Self::ExternalLink => {
+                "M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6M11 13l9 -9M15 4h5v5"
+            }
+            Self::ArrowBackUp => "M9 14l-4 -4l4 -4M5 10h11a4 4 0 1 1 0 8h-1",
+            Self::Minimize => {
+                "M15 19v-2a2 2 0 0 1 2 -2h2M15 5v2a2 2 0 0 0 2 2h2M5 15h2a2 2 0 0 1 2 2v2\
+                 M5 9h2a2 2 0 0 0 2 -2v-2"
+            }
         }
     }
 

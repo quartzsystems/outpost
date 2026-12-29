@@ -138,8 +138,11 @@ enum Quality {
   QUALITY_HIGH = 3;
 }
 
+// All that the viewer wants to see, whenever that changes. What is shown
+// already goes on as it is, unless it is to be shown in another way.
 message StartStream {
-  // 0: the primary display.
+  // The one display to show, if neither `all` nor `displays` says more; 0: the
+  // primary one.
   uint32 display = 1;
   Quality quality = 2;
   // The Windows session to show; 0: the one at the console.
@@ -151,9 +154,14 @@ message StartStream {
   uint32 pattern_height = 6;
   // Leave the hardware's encoders alone, to compare.
   bool software = 7;
+  // Every display there is, also those that are plugged in later.
+  bool all = 8;
+  // Just these. A display that is in no such message costs the device nothing.
+  repeated uint32 displays = 9;
 }
 
 message KeyFrameWanted {
+  // 0: of every display.
   uint32 display = 1;
 }
 
@@ -244,11 +252,15 @@ message DeviceMessage {
   }
 }
 
+// Said at the start, and whenever the desktop changes: before anything that is
+// shown of it.
 message Displays {
   repeated Display displays = 1;
 }
 
 message Display {
+  // Stays the same for as long as the display is the same one, also from one
+  // session to the next.
   uint32 id = 1;
   string name = 2;
   sint32 x = 3;
@@ -281,7 +293,9 @@ message StreamStarted {
 // Frames are cut in parts so that nothing waits long behind one.
 message FramePart {
   uint32 display = 1;
-  // Counts up by one for every frame of the session that is sent.
+  // Counts up by one for every frame of the session, of whichever display.
+  // Those that were never sent because their display was no longer looked at
+  // leave a gap.
   uint64 number = 2;
   // Where in the frame this part is.
   uint32 offset = 3;

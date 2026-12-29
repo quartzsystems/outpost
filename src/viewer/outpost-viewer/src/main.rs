@@ -10,9 +10,11 @@
 
 mod app;
 mod args;
+mod choice;
 mod decode;
 mod draw;
 mod home;
+mod pane;
 mod place;
 mod ready;
 mod ui;
@@ -87,6 +89,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
             pattern: options.pattern.is_some(),
             pattern_width: width,
             pattern_height: height,
+            all: true,
             ..StartStream::default()
         },
     };
@@ -110,6 +113,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
         options: theirs,
         record,
         statistics: options.statistics,
+        pop_out: options.pop_out,
         until: options
             .seconds
             .map(|s| std::time::Instant::now() + Duration::from_secs(s)),
