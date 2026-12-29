@@ -7,8 +7,8 @@ It has two components in one service: the RMM (`rmm`) and remote desktop (`remot
 Each is a crate with its own routes, mounted by `api`, and each has an agent on every
 device. So far devices enroll, connect, report what they are and how they are doing,
 run the checks of their policy, run tasks, open terminals, update themselves and, on
-Windows, have their system's updates installed; remote sessions come in a later
-milestone (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
+Windows, have their system's updates installed and show their screen in a remote desktop
+session. Outpost is the sister product of Papyrus, whose foundation it started
 from; the two share no code or database.
 
 ## Processes and runtime
@@ -24,6 +24,8 @@ browser ──HTTPS──> reverse proxy ──HTTP──> outpost serve ──>
 outpost-agent ─────────WSS──> reverse proxy ──> /api/v1/rmm/agent
         └ for each terminal ─> reverse proxy ──> /api/v1/rmm/agent/terminal
 outpost-remote-agent ──WSS──> reverse proxy ──> /api/v1/remote/agent
+        └ for a session ────> reverse proxy ──> /api/v1/remote/agent/session
+outpost-viewer ────────WSS──> reverse proxy ──> /api/v1/remote/viewer
 ```
 
 - `outpost serve` listens on plain HTTP (`listen`, default `127.0.0.1:8090`). TLS is
@@ -51,13 +53,18 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
 | `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
 | `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules, terminals, packages, groups of devices, updates and exclusions | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
-| `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `remote/remote` | The remote desktop component: sessions between viewers and devices, their tickets, orders and records, and the relay between the two |
+| `remote/session` | What a session's two ends share: the key exchange and the sealed channel, frames in parts, the rate, clocks and their comparison | `signing`, `wire` | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; with `platform/pty` and `platform/updates` the only crates with `unsafe` | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
+| `platform/capture` | The screen and the cursor: Desktop Duplication on Windows, GDI where there is none, and a moving test pattern that carries its number | `platform/service` |
+| `platform/video` | H.264 through Media Foundation, hardware first, and a codec that passes pixels on for tests | `platform/capture` |
+| `platform/input` | Mouse, keyboard and Ctrl+Alt+Del, and one that only writes down what it was told | `platform/service` |
+| `platform/window` | What the viewer's window needs of Windows: the keyboard before Windows takes it, and pictures shared between two graphics interfaces | nothing |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
@@ -65,9 +72,11 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
 | `agent/patcher` | A device's updates: assessing, downloading, installing and restarting by the policy or when asked, and what is told of it | `agent`, `core/patching`, `platform/facts`, `platform/updates`, `signing`, `wire` |
 | `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
-| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals`; `capture`, `video`, `input`, `session` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
-| `agent/sim` | Simulated devices for the tests and the load test | `core/patching`, `signing`, `wire` |
+| `agent/sim` | Simulated devices for the tests and the load test | `core/patching`, `session`, `signing`, `wire` |
+| `viewer/client` | A viewer without its window: the link, the connection, the statistics, and a headless one that checks the test pattern | `link`, `session`, `video`, `signing`, `wire` |
+| `viewer/outpost-viewer` | The viewer: window, drawing, toolbar, its place on a computer, updating itself | `client`, `platform/window`, `update` |
 
 `core/` and `security/` crates do no network or database I/O and do not depend on
 axum or sqlx, so they are unit-tested without a database.
@@ -76,7 +85,7 @@ Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, 
 authz, vault}`; anything may use `release`. `rmm` and `remote` never depend on each
 other: what both need lives in `core/`, `security/`, `database/` or `server/http`.
 Nothing in `core/` or `security/` depends on `db`, `http`, `api` or axum. What runs on
-devices (`agent/`, `platform/`) never depends on the server's crates, axum or sqlx.
+devices and technicians' computers (`agent/`, `platform/`, `viewer/`) never depends on the server's crates, axum or sqlx.
 `ci/layers.sh`, part of `just check`, reads `cargo metadata` and fails when one of
 these is broken.
 
@@ -143,7 +152,7 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
   `Path` allows only `__Secure-`.
 
 - Tables a component owns are prefixed `rmm_` (`rmm_devices`,
-  `rmm_enrollment_tokens`) or `remote_` (none yet). Shared tables
+  `rmm_enrollment_tokens`) or `remote_` (`remote_sessions`). Shared tables
   have no prefix.
 
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
@@ -309,6 +318,66 @@ after 30 minutes without input, when the user is signed out or loses the right, 
 policy turns Terminal off, or with the device's connection. The shell and all it started
 end with it. `rmm_terminal_sessions` says who had one, not what was typed.
 
+## Remote desktop
+
+From Windows to Windows for now.
+
+**Starting.** `POST /remote/devices/{id}/sessions` checks the right, the company, the
+policy's Remote Access, that the remote agent is online and that nobody else has a session
+there. It answers with an `outpost://` link that holds a ticket, good once and for 60
+seconds, of which only the hash is kept. Windows opens the viewer with the link; the viewer
+connects, presents the ticket and its key. The server then sends the device a **session
+order** over its standing connection, signed as every command is. The agent checks it,
+opens a connection of its own for the session and proves who it is. From then on one task
+for each session (`remote/relay.rs`) passes frames on, a bounded number at a time: a viewer
+that reads slowly slows the device down and costs the server nothing.
+
+**Ending.** By the viewer, the server going away, a side that does not come back within 30
+seconds, or at the server's next look, which it takes every 5 seconds and whenever something
+changes: the user has lost the right, the policy turned Remote Access off,
+the device was archived, or somebody ended it. Signing out of the web UI does not end it. `remote_sessions` keeps who, from where, when,
+why it ended, how many bytes, and how the screen was captured and encoded; not what was seen
+or typed. A side that comes back in time goes on with new keys and a whole picture.
+
+**What the encryption gives, and what not.** Viewer and agent each make an X25519 key for
+every session. The viewer's half travels in the signed order, the agent's half back signed
+with the device's own key, whose public half the server gives the viewer. HKDF-SHA-256 makes
+from the exchange one key for each direction and each time the two are joined, and every
+message is sealed with ChaCha20-Poly1305, numbered by a counter; one that does not open ends
+the session. The cryptography is `x25519-dalek`'s and RustCrypto's. So a reverse proxy that ends TLS, whoever records what
+passes behind it, and the relay's own memory have only ciphertext, and neither can change,
+repeat or leave out a message unnoticed. A recording cannot be opened later either, as the
+keys are gone with the session. It does **not** protect from a server that has been taken
+over: the server introduces the two sides, so it could give the viewer another device's key,
+and send the device an order with a key of its own. Nor does it hide when a session takes
+place, between whom, and how much is sent.
+
+**On the device** the service has no screen. For a session it starts a helper, the same
+program, in the Windows session that owns the console, as SYSTEM, so that it can show the
+sign-in screen, the lock screen and elevation prompts. The helper captures, encodes and
+types, and talks to the service through pipes only. It moves when the console changes hands,
+and ends with the session. Without a session there is none.
+
+**A picture's way.** Desktop Duplication hands over the screen as a texture when it has
+changed; the adapter turns it into NV12 and encodes it, without the picture passing through
+main memory. Where an adapter cannot, the next one is tried, and Microsoft's software
+encoder last. The frame is cut into parts of 32 KB, sealed and sent. The viewer decodes it on
+its adapter and draws that texture. A picture that stands still is sent a few times more,
+sharper each time, and then nothing is sent. The cursor travels by itself.
+
+**Rate.** The viewer says when it has a frame; one that took longer than the quickest lately
+has waited somewhere. When frames wait the helper lowers quality, then frames per second,
+and while too much is on its way it encodes nothing: the next picture is what the screen
+shows then. When they do not, it goes back up. At most 60
+frames a second and 30 Mbit/s.
+
+**The viewer** is one file. Started by itself it stores itself for this user and registers
+the scheme; no administrator is needed. If the server is newer it fetches that viewer,
+verified as agents verify theirs, before it uses the ticket. `--headless` holds a session
+without a window and checks every picture of the test pattern; `--record` writes when each
+was captured, encoded, sent, decoded and shown. `just measure-remote` does both ends on one
+computer.
+
 ## Groups of devices
 
 A group is static, holding what a person put in it, or dynamic, holding what matches its
@@ -451,9 +520,9 @@ data key, with the owning row id as associated data.
    `rust-embed` and links a fully static binary. Debug builds do not embed: they
    proxy UI requests to the Vite dev server.
 3. `ci/agents.sh` builds the agents and `outpost-setup` on a runner of each system
-   (static musl on Linux, static runtime on Windows, one universal file on macOS), and
-   signs their manifest.
-4. `ci/package.sh` wraps the server and the agents into a `.deb` (cargo-deb) and an `.rpm`
+   (static musl on Linux, static runtime on Windows, one universal file on macOS), the
+   viewer on Windows, and signs their manifest.
+4. `ci/package.sh` wraps the server, the agents and the viewer into a `.deb` (cargo-deb) and an `.rpm`
    (cargo-generate-rpm), versioned from `VERSION`, and writes `SHA256SUMS`.
 5. `install.sh` fetches the newest package, verifies its checksum, and hands it to
    `apt-get`/`dnf`. Package scripts own all install and upgrade behaviour.
@@ -467,7 +536,8 @@ on 2,000 while they stay, while 500 of them leave at different moments and while
 server is killed, compares every run with what its device did, and has 50 terminals show
 1 MB each. `ci/load-test.sh BIN updates` has 2,000 devices report 460 updates each and
 install what they need while some leave and some restart, and compares every install and
-every count. The agents' test also runs a task of each kind, a schedule and a terminal; on
+every count. `ci/load-test.sh BIN remote` holds 50 remote desktop sessions of 5 Mbit/s for
+five minutes beside 2,000 working agents, and compares every frame. The agents' test also runs a task of each kind, a schedule and a terminal; on
 Windows it compares the settings of Windows Update before and after each way in which
 Outpost gives them back, and has a real assessment. It installs no updates and restarts
 nothing: that is tested against a fake updater.

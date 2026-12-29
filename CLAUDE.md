@@ -33,8 +33,9 @@ logos or their UI assets anywhere in code, docs or UI.
   Every mutation writes an `audit_log` row in the same transaction.
 - `src/web/app/src/api/schema.d.ts` is generated (`just gen-api`); never edit it.
 - **Agents.** What runs on devices is in `src/agent` and `src/platform` and never
-  depends on the server's crates. `unsafe` is allowed only in `platform/service`,
-  `platform/pty` and `platform/updates`, each block with a `SAFETY` comment. A device does nothing the server
+  depends on the server's crates; neither does the viewer in `src/viewer`. `unsafe` is
+  allowed only in `platform/service`, `platform/pty`, `platform/updates`, `platform/capture`,
+  `platform/video`, `platform/input` and `platform/window`, each block with a `SAFETY` comment. A device does nothing the server
   has not signed (`signing::Command`), and starts a run once at most. Never generate, read or ask for the agent signing key's
   private half; tests make throwaway keys.
 - **Components.** RMM code goes in `src/rmm`, remote desktop code in `src/remote`.
@@ -89,6 +90,10 @@ src/platform/service services on Windows, macOS and Linux; programs that end wit
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back
+src/platform/capture the screen and the cursor; also a moving test pattern
+src/platform/video   H.264 through the system's codecs; also one that passes pixels on
+src/platform/input   mouse, keyboard, Ctrl+Alt+Del; also one that only writes them down
+src/platform/window  what the viewer needs of Windows: keyboard hook, shared pictures
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log
@@ -100,6 +105,9 @@ src/agent/terminals  terminals on a device
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
 src/agent/sim        simulated devices; bins tls-proxy, load-test and terminal
+src/remote/session   what a session's two ends share: the sealed channel, frames, rate, clocks
+src/viewer/client    a viewer without its window: link, connection, statistics, headless
+src/viewer/outpost-viewer  the viewer: window, drawing, toolbar, updating itself
 src/server/http      what api, rmm and remote share: Problem errors, extractors,
                      the session a handler reads, client address, rate limits,
                      the mailer
@@ -142,7 +150,9 @@ just package-next   the same build as the next patch version, into dist-next/
 just install-test IMAGE   install/update test in a container
 just load-test      2,000 simulated agents against a release build, about 20 minutes;
                     `just load-test tasks` for tasks and terminals, about 2;
-                    `just load-test updates` for updates, about 5
+                    `just load-test updates` for updates, about 5;
+                    `just load-test remote` for remote desktop sessions, about 7
+just measure-remote this Windows computer's screen in the viewer, and how long each stage took
 ```
 
 `DATABASE_URL` defaults to the dev database,

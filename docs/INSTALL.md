@@ -286,6 +286,39 @@ look at who has these permissions under Settings, Roles:
   updated itself; tasks wait until then.
 - Terminals are WebSocket connections, which the reverse proxy must pass (see above).
 
+### Remote desktop
+
+See and use the screen of a Windows device, from a computer with Windows. The device needs
+nothing beyond its agents; on **Windows Server** also Media Foundation, without which it
+cannot send pictures. Add it once, with administrator rights, and restart if it says so:
+
+```powershell
+Install-WindowsFeature Server-Media-Foundation
+```
+
+The first time on your own computer, download **Outpost Viewer** from
+`https://your-outpost/download/viewer/windows` and open it. It stores itself for your user,
+needs no administrator, and from then on opens by itself when you start a session. It
+updates itself with the server. It is **not yet signed** by Microsoft, so Windows
+SmartScreen warns about the download (More info, Run anyway).
+
+- A session shows the device's primary screen as somebody sitting there sees it, also the
+  sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
+  somebody is connected, for now.
+- One person at a time can be connected to a device. A session whose connection is lost
+  goes on if it is back within 30 seconds.
+- Keys such as Alt+Tab and the Windows key go to the device while its window is in front.
+  Ctrl+Alt+Shift+Q gives them back to your computer; clicking the picture passes them on
+  again. Ctrl+Alt+Del is under Essentials.
+- The policy of a device has a switch for **Remote Access**; turning it off ends a session
+  within seconds. The permission is `remote.connect`.
+- What is shown and typed is encrypted between viewer and device: neither your reverse
+  proxy nor Outpost itself can read it. That does not protect from somebody who controls the
+  Outpost server, who could connect to devices anyway.
+- Sessions are WebSocket connections, which the reverse proxy must pass (see above). Expect
+  1 to 10 Mbit/s while the screen changes, 30 at most, and next to nothing while it does not.
+  All of it goes through the server.
+
 ### Patching
 
 Outpost can keep Windows devices up to date. It does nothing to a device's updates until
