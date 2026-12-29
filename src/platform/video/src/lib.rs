@@ -9,9 +9,14 @@
 //! after them. Outpost brings no codec. [`Plain`] leaves pictures as they are,
 //! for tests on every system.
 
+#[cfg(any(windows, test))]
+mod color;
+#[cfg(windows)]
+mod windows;
+
 use std::sync::Arc;
 
-use capture::{Bitmap, Picture, Pixels};
+use capture::{Bitmap, Device, Picture, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Codec {
@@ -118,19 +123,48 @@ impl Decoder for Plain {
     }
 }
 
-/// The best encoder of H.264 there is, except those that failed.
-pub fn encoder(
-    _: Settings,
-    _software: bool,
-    _failed: &[String],
-) -> Result<Box<dyn Encoder>, Error> {
-    Err(Error("not on this system yet".into()))
+/// The names of all encoders of H.264 this system has, and whether each is
+/// hardware.
+pub fn encoders() -> Vec<(String, bool)> {
+    #[cfg(windows)]
+    return windows::encoders();
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
-/// A decoder for pictures of this size.
-pub fn decoder(codec: Codec, width: u32, height: u32) -> Result<Box<dyn Decoder>, Error> {
+/// The best encoder of H.264 there is, except those that failed. `device` is
+/// the adapter that has the pictures, if it is not memory that does.
+pub fn encoder(
+    settings: Settings,
+    device: Option<&Device>,
+    software: bool,
+    failed: &[String],
+) -> Result<Box<dyn Encoder>, Error> {
+    #[cfg(windows)]
+    return windows::encoder(settings, device, software, failed);
+    #[cfg(not(windows))]
+    {
+        let _ = (settings, device, software, failed);
+        Err(Error("not on this system yet".into()))
+    }
+}
+
+/// A decoder for pictures of this size, which it leaves on `device` if there
+/// is one and that can decode.
+pub fn decoder(
+    codec: Codec,
+    width: u32,
+    height: u32,
+    device: Option<&Device>,
+) -> Result<Box<dyn Decoder>, Error> {
     match codec {
         Codec::Plain => Ok(Box::new(Plain::new(width, height))),
-        Codec::H264 => Err(Error("not on this system yet".into())),
+        #[cfg(windows)]
+        Codec::H264 => windows::decoder(width, height, device),
+        #[cfg(not(windows))]
+        Codec::H264 => {
+            let _ = device;
+            Err(Error("not on this system yet".into()))
+        }
     }
 }

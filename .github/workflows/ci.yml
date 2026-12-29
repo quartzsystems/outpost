@@ -120,6 +120,9 @@ jobs:
       # On Linux `just check` runs these.
       - name: Test the agents' crates
         if: matrix.system != 'linux'
+        env:
+          # Takes the runner's own mouse and keyboard.
+          OUTPOST_TEST_INPUT: 1
         run: >-
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
           -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p capture -p video -p input -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup
@@ -157,6 +160,9 @@ jobs:
         run: cargo build --locked -p outpost -p sim -p signing
       - name: Start PostgreSQL
         run: ci/test-postgres.sh
+      - name: Hold whole remote desktop sessions through the system's codecs
+        if: matrix.system == 'windows'
+        run: cargo nextest run --locked -p api --test remote_whole --no-capture
       - name: Install, update and remove the agents
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}

@@ -18,7 +18,7 @@ use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
 use common::{TestApp, bed::Bed};
 use input::{Act, Button, Recorder};
-use outpost_remote_agent::{InProcess, Pretend, sessions_on};
+use outpost_remote_agent::{InProcess, Kit, Pretend, sessions_on};
 use sim::{Device, Machine};
 use sqlx::PgPool;
 use tokio::{
@@ -91,6 +91,16 @@ impl Line {
 
 impl Real {
     async fn new(pool: PgPool) -> Self {
+        let input = Recorder::default();
+        let kit = Pretend {
+            width: 320,
+            height: 180,
+            input: input.clone(),
+        };
+        Self::with(pool, kit, input).await
+    }
+
+    async fn with(pool: PgPool, kit: impl Kit + 'static, input: Recorder) -> Self {
         let app = TestApp::with_state(pool, |mut s| {
             s.remote = s.remote.with_limits(remote::Limits {
                 ticket: Duration::from_secs(10),
@@ -118,12 +128,7 @@ impl Real {
         }));
         let (say, messages) = mpsc::unbounded_channel();
         let busy = watch::Sender::new(false);
-        let input = Recorder::default();
-        let stage = InProcess(Arc::new(Pretend {
-            width: 320,
-            height: 180,
-            input: input.clone(),
-        }));
+        let stage = InProcess(Arc::new(kit));
         tokio::spawn(sessions_on(
             agent::Sessions {
                 outbox: link::Outbox::default(),
@@ -348,4 +353,137 @@ async fn the_policy_ends_it_at_the_device_too(pool: PgPool) {
     let reason = "this device's policy has Remote Access off";
     assert_eq!(report.ended, reason);
     assert_eq!(real.reason().await, reason);
+}
+
+/// A device whose first encoder breaks after some pictures.
+struct Breaking(Pretend);
+
+struct Broken(video::Plain, u32);
+
+impl video::Encoder for Broken {
+    fn codec(&self) -> video::Codec {
+        video::Codec::Plain
+    }
+
+    fn name(&self) -> String {
+        "Broken".into()
+    }
+
+    fn hardware(&self) -> bool {
+        true
+    }
+
+    fn set_rate(&mut self, _: u32, _: u32) {}
+
+    fn encode(
+        &mut self,
+        picture: &capture::Picture,
+        key: bool,
+    ) -> Result<video::Packet, video::Error> {
+        self.1 += 1;
+        if self.1 > 10 {
+            return Err(video::Error("the driver went away".into()));
+        }
+        self.0.encode(picture, key)
+    }
+}
+
+impl Kit for Breaking {
+    fn displays(&self) -> Result<Vec<capture::Display>, capture::Error> {
+        self.0.displays()
+    }
+
+    fn open(&self, display: u32) -> Result<Box<dyn capture::Source>, capture::Error> {
+        self.0.open(display)
+    }
+
+    fn encoder(
+        &self,
+        settings: video::Settings,
+        device: Option<&capture::Device>,
+        software: bool,
+        failed: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        if failed.is_empty() {
+            let plain = video::Plain::new(settings.width, settings.height);
+            return Ok(Box::new(Broken(plain, 0)));
+        }
+        assert_eq!(failed, ["Broken"]);
+        self.0.encoder(settings, device, software, failed)
+    }
+
+    fn input(&self) -> Box<dyn input::Input + Send> {
+        self.0.input()
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
+    let input = Recorder::default();
+    let kit = Breaking(Pretend {
+        width: 320,
+        height: 180,
+        input: input.clone(),
+    });
+    let real = Real::with(pool, kit, input).await;
+    let options = real.start(&real.bed.server).await;
+    let report = headless::view(options, 30, LIMIT).await;
+    println!("{report}");
+    assert_eq!((report.pictures, report.wrong, report.lost), (30, 0, 0));
+    assert_eq!(report.stream.as_ref().unwrap().encoder, "None");
+}
+
+/// The system's own codecs behind the test pattern.
+#[cfg(windows)]
+struct Encoded(Pretend);
+
+#[cfg(windows)]
+impl Kit for Encoded {
+    fn displays(&self) -> Result<Vec<capture::Display>, capture::Error> {
+        self.0.displays()
+    }
+
+    fn open(&self, display: u32) -> Result<Box<dyn capture::Source>, capture::Error> {
+        self.0.open(display)
+    }
+
+    fn encoder(
+        &self,
+        settings: video::Settings,
+        device: Option<&capture::Device>,
+        software: bool,
+        failed: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        video::encoder(settings, device, software, failed)
+    }
+
+    fn input(&self) -> Box<dyn input::Input + Send> {
+        self.0.input()
+    }
+}
+
+#[cfg(windows)]
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
+    let input = Recorder::default();
+    let kit = Encoded(Pretend {
+        width: 1280,
+        height: 720,
+        input: input.clone(),
+    });
+    let real = Real::with(pool, kit, input).await;
+    for software in [true, false] {
+        let mut options = real.start(&real.bed.server).await;
+        options.start.software = software;
+        let report = headless::view(options, 90, LIMIT).await;
+        println!("{report}");
+        assert_eq!((report.pictures, report.wrong, report.lost), (90, 0, 0));
+        let stream = report.stream.as_ref().unwrap();
+        assert!(!(software && stream.hardware));
+        assert_eq!(stream.codec(), wire::remote::Codec::H264);
+        real.reason().await;
+        let mut busy = real.busy.subscribe();
+        let idle = busy.wait_for(|b| !b);
+        tokio::time::timeout(LIMIT, idle).await.unwrap().unwrap();
+    }
 }

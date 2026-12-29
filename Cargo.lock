@@ -137,6 +137,7 @@ dependencies = [
  "authn",
  "authz",
  "axum",
+ "capture",
  "client",
  "db",
  "futures-util",
@@ -169,6 +170,7 @@ dependencies = [
  "utoipa-axum",
  "uuid",
  "vault",
+ "video",
  "wire",
 ]
 
@@ -1451,7 +1453,9 @@ dependencies = [
 name = "input"
 version = "0.1.0"
 dependencies = [
+ "service",
  "thiserror",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3959,6 +3963,8 @@ version = "0.1.0"
 dependencies = [
  "capture",
  "thiserror",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

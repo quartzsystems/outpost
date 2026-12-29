@@ -4,6 +4,9 @@
 
 //! Mouse and keyboard, as if somebody were at the device.
 
+#[cfg(windows)]
+mod windows;
+
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex, MutexGuard},
@@ -138,6 +141,9 @@ impl Input for Recorder {
 
 /// This session's mouse and keyboard.
 pub fn open() -> Box<dyn Input + Send> {
+    #[cfg(windows)]
+    return Box::new(windows::Session);
+    #[cfg(not(windows))]
     Box::new(Recorder::default())
 }
 

@@ -9,20 +9,10 @@ use std::time::Duration;
 
 use windows::{
     Win32::{
-        Foundation::HMODULE,
         Graphics::{
-            Direct3D::D3D_DRIVER_TYPE_UNKNOWN,
-            Direct3D11::{
-                D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice,
-                ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
-            },
+            Direct3D11::ID3D11Texture2D,
             Dxgi::{
-                Common::{
-                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY,
-                    DXGI_MODE_ROTATION_UNSPECIFIED, DXGI_SAMPLE_DESC,
-                },
+                Common::{DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED},
                 CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE,
                 DXGI_ERROR_SESSION_DISCONNECTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
                 DXGI_OUTDUPL_POINTER_SHAPE_INFO, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR,
@@ -36,12 +26,11 @@ use windows::{
     core::Interface,
 };
 
-use super::{Texture, cursor, failed};
+use super::{Device, Texture, cursor, failed};
 use crate::{Change, Cursor, Display, Error, Picture, Pixels, Shape, Source, now_us};
 
 pub struct Duplication {
-    device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    device: Device,
     duplication: IDXGIOutputDuplication,
     /// Pictures are copied here in turn: the one before may still be needed.
     copies: [ID3D11Texture2D; 2],
@@ -80,46 +69,10 @@ impl Duplication {
     pub fn open(display: &Display) -> Result<Self, Error> {
         let (adapter, output) = find(&display.name)?
             .ok_or_else(|| Error::Failed("no graphics adapter has the display".into()))?;
-        let (mut device, mut context) = (None, None);
-        // SAFETY: the adapter is alive, and the out-pointers are to live
-        // variables of the types the call writes.
-        unsafe {
-            D3D11CreateDevice(
-                &adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&raw mut device),
-                None,
-                Some(&raw mut context),
-            )
-            .or_else(|_| {
-                D3D11CreateDevice(
-                    &adapter,
-                    D3D_DRIVER_TYPE_UNKNOWN,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    None,
-                    D3D11_SDK_VERSION,
-                    Some(&raw mut device),
-                    None,
-                    Some(&raw mut context),
-                )
-            })
-            .map_err(failed("Direct3D"))?;
-        }
-        let missing = || Error::Failed("Direct3D gave nothing".into());
-        let (device, context) = (device.ok_or_else(missing)?, context.ok_or_else(missing)?);
-        if let Ok(threads) = context.cast::<ID3D11Multithread>() {
-            // Encoders use it from threads of their own.
-            // SAFETY: a plain call on an interface that is alive.
-            let _ = unsafe { threads.SetMultithreadProtected(true) };
-        }
-        // SAFETY: as before.
+        let device = Device::on(&adapter)?;
+        // SAFETY: plain calls on interfaces that are alive.
         let (duplication, desc) = unsafe {
-            let duplication = output.DuplicateOutput(&device).map_err(|e| {
+            let duplication = output.DuplicateOutput(&device.device).map_err(|e| {
                 let reason = format!("Desktop Duplication: {}", e.message());
                 match e.code() {
                     // The desktop is being switched, or too many capture.
@@ -140,35 +93,9 @@ impl Duplication {
             return Err(Error::Failed("the display is turned".into()));
         }
         let (width, height) = (desc.ModeDesc.Width, desc.ModeDesc.Height);
-        let copy = || {
-            #[allow(clippy::cast_sign_loss)]
-            let bind = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: width,
-                Height: height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: bind,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let mut texture = None;
-            // SAFETY: both pointers are to live variables of the types the
-            // call reads and writes.
-            unsafe { device.CreateTexture2D(&raw const desc, None, Some(&raw mut texture)) }
-                .map_err(failed("a texture"))?;
-            texture.ok_or_else(missing)
-        };
         Ok(Self {
-            copies: [copy()?, copy()?],
+            copies: [device.empty(width, height)?, device.empty(width, height)?],
             device,
-            context,
             duplication,
             next: 0,
             width,
@@ -234,6 +161,10 @@ impl Source for Duplication {
         (self.width, self.height)
     }
 
+    fn device(&self) -> Option<Device> {
+        Some(self.device.clone())
+    }
+
     fn next(&mut self, wait: Duration) -> Result<Change, Error> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
@@ -272,7 +203,7 @@ impl Source for Duplication {
             let copy = &self.copies[self.next];
             // SAFETY: both are textures of this device, of the same size and
             // format.
-            unsafe { self.context.CopyResource(copy, &texture) };
+            unsafe { self.device.context.CopyResource(copy, &texture) };
             self.next = 1 - self.next;
             let captured_us = now_us();
             change.picture = Some(Picture {
@@ -287,7 +218,6 @@ impl Source for Duplication {
                 pixels: Pixels::Texture(Texture {
                     texture: copy.clone(),
                     device: self.device.clone(),
-                    context: self.context.clone(),
                 }),
             });
             self.first = false;

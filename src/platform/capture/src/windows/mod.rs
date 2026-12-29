@@ -7,87 +7,27 @@
 #![allow(unsafe_code)]
 
 mod cursor;
+mod device;
 mod duplication;
 mod gdi;
 
 use windows::{
     Win32::{
         Foundation::{LPARAM, RECT},
-        Graphics::{
-            Direct3D11::{
-                D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
-                D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext,
-                ID3D11Texture2D,
-            },
-            Gdi::{
-                EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
-            },
+        Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
         },
         UI::WindowsAndMessaging::MONITORINFOF_PRIMARY,
     },
     core::BOOL,
 };
 
-use crate::{Bitmap, Display, Error, Source};
+pub use device::{Device, Texture};
 
-/// A picture on the graphics adapter: blue, green, red and a byte that means
-/// nothing. What is done with it is done with this device.
-#[derive(Clone)]
-pub struct Texture {
-    pub texture: ID3D11Texture2D,
-    pub device: ID3D11Device,
-    pub context: ID3D11DeviceContext,
-}
+use crate::{Display, Error, Source};
 
 fn failed(what: &str) -> impl FnOnce(windows::core::Error) -> Error {
     move |e| Error::Failed(format!("{what}: {}", e.message()))
-}
-
-impl Texture {
-    /// Copies the picture into memory.
-    pub fn read(&self) -> Result<Bitmap, Error> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        // SAFETY: writes the live structure it is given.
-        unsafe { self.texture.GetDesc(&raw mut desc) };
-        let (width, height) = (desc.Width, desc.Height);
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.BindFlags = 0;
-        desc.MiscFlags = 0;
-        #[allow(clippy::cast_sign_loss)]
-        {
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-        }
-        let mut staging = None;
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        // SAFETY: all interfaces are of this device, and every pointer is to
-        // a live variable of the type the call reads or writes.
-        let staging = unsafe {
-            self.device
-                .CreateTexture2D(&raw const desc, None, Some(&raw mut staging))
-                .map_err(failed("a texture"))?;
-            let staging = staging.ok_or(Error::Failed("no texture".into()))?;
-            self.context.CopyResource(&staging, &self.texture);
-            self.context
-                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))
-                .map_err(failed("reading a picture"))?;
-            staging
-        };
-        let mut bitmap = Bitmap::new(width, height);
-        let row = bitmap.row();
-        for (y, line) in bitmap.data.chunks_exact_mut(row).enumerate() {
-            // SAFETY: the texture is mapped, with `height` rows of at least
-            // `row` bytes that are `RowPitch` apart.
-            line.copy_from_slice(unsafe {
-                std::slice::from_raw_parts(
-                    mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize),
-                    row,
-                )
-            });
-        }
-        // SAFETY: it is mapped, and nothing of it is used after this.
-        unsafe { self.context.Unmap(&staging, 0) };
-        Ok(bitmap)
-    }
 }
 
 /// Before anything else that has to do with the screen.

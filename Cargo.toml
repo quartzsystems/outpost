@@ -73,3 +73,10 @@ opt-level = 3
 
 [profile.dev.package.poly1305]
 opt-level = 3
+
+# Nor are pictures, pixel by pixel.
+[profile.dev.package.capture]
+opt-level = 3
+
+[profile.dev.package.video]
+opt-level = 3

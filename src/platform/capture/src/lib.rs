@@ -18,7 +18,7 @@ mod windows;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(windows)]
-pub use windows::{Texture, displays, open, open_plain, prepare};
+pub use windows::{Device, Texture, displays, open, open_plain, prepare};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Display {
@@ -126,9 +126,18 @@ pub trait Source {
     /// How it captures, for people.
     fn name(&self) -> &'static str;
     fn size(&self) -> (u32, u32);
+    /// The graphics adapter its pictures are on, if they are not in memory.
+    fn device(&self) -> Option<Device> {
+        None
+    }
     /// Waits up to `wait` for something new. The first picture comes at once.
     fn next(&mut self, wait: Duration) -> Result<Change, Error>;
 }
+
+/// There are none here yet.
+#[cfg(not(windows))]
+#[derive(Clone, PartialEq, Eq)]
+pub enum Device {}
 
 /// This machine's clock, in microseconds since 1970.
 pub fn now_us() -> i64 {

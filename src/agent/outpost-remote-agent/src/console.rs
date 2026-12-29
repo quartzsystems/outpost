@@ -8,7 +8,7 @@
 
 use std::io;
 
-use capture::{Display, Error, Source};
+use capture::{Device, Display, Error, Source};
 use input::Input;
 use service::contained::{Program, start_in_session};
 use video::{Encoder, Settings};
@@ -77,10 +77,11 @@ impl Kit for Screen {
     fn encoder(
         &self,
         settings: Settings,
+        device: Option<&Device>,
         software: bool,
         failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error> {
-        video::encoder(settings, software, failed)
+        video::encoder(settings, device, software, failed)
     }
 
     fn input(&self) -> Box<dyn Input + Send> {

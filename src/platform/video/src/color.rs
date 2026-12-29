@@ -1,0 +1,152 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Between the colors of screens and those of video: blue, green and red with
+//! all 256 steps each, and NV12, BT.709 with the steps from 16 to 235.
+//!
+//! In memory, for when there is no graphics adapter to do it.
+
+use std::thread;
+
+use capture::Bitmap;
+
+/// Rows that are worth a thread of their own.
+const ROWS: usize = 256;
+
+fn clamp(v: i32) -> u8 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let v = v.clamp(0, 255) as u8;
+    v
+}
+
+/// Rounds up to what video can have: its colors are shared by four pixels.
+pub fn even(v: u32) -> u32 {
+    v.next_multiple_of(2)
+}
+
+fn threads(rows: usize) -> usize {
+    let most = thread::available_parallelism().map_or(1, usize::from);
+    (rows / ROWS).clamp(1, most.min(4))
+}
+
+/// One pixel's brightness.
+fn luma(p: [u8; 4]) -> u8 {
+    let [b, g, r, _] = p.map(i32::from);
+    clamp(((47 * r + 157 * g + 16 * b + 128) >> 8) + 16)
+}
+
+/// The size in bytes of an NV12 picture whose rows are `row` bytes.
+pub fn nv12_size(row: usize, height: u32) -> usize {
+    row * height as usize * 3 / 2
+}
+
+/// Writes a picture as NV12 of the next even size, without gaps.
+pub fn to_nv12(from: &Bitmap, to: &mut [u8]) {
+    let (width, height) = (from.width as usize, from.height as usize);
+    let (w, h) = (width.next_multiple_of(2), height.next_multiple_of(2));
+    let (y_plane, uv_plane) = to.split_at_mut(w * h);
+    let line = |y: usize| {
+        let start = y.min(height - 1) * from.row();
+        from.data[start..start + from.row()].as_chunks::<4>().0
+    };
+    // Whole pairs of rows to each thread.
+    let rows = h.div_ceil(threads(h)).next_multiple_of(2);
+    thread::scope(|scope| {
+        let parts = y_plane
+            .chunks_mut(rows * w)
+            .zip(uv_plane.chunks_mut(rows / 2 * w));
+        for (i, (ys, uvs)) in parts.enumerate() {
+            let line = &line;
+            scope.spawn(move || {
+                for (y, row) in ys.chunks_exact_mut(w).enumerate() {
+                    let from = line(i * rows + y);
+                    for (to, p) in row.iter_mut().zip(from) {
+                        *to = luma(*p);
+                    }
+                    if w > width {
+                        row[w - 1] = row[width - 1];
+                    }
+                }
+                for (y, row) in uvs.chunks_exact_mut(w).enumerate() {
+                    let (a, b) = (line(i * rows + y * 2), line(i * rows + y * 2 + 1));
+                    for (x, to) in row.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                        let (x, next) = (x * 2, (x * 2 + 1).min(width - 1));
+                        let sum = |c: usize| {
+                            i32::from(a[x][c])
+                                + i32::from(a[next][c])
+                                + i32::from(b[x][c])
+                                + i32::from(b[next][c])
+                        };
+                        let (b, g, r) = (sum(0), sum(1), sum(2));
+                        *to = [
+                            clamp(((-26 * r - 86 * g + 112 * b + 512) >> 10) + 128),
+                            clamp(((112 * r - 102 * g - 10 * b + 512) >> 10) + 128),
+                        ];
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Reads an NV12 picture whose rows are `row` bytes and whose colors begin
+/// after `rows` of them.
+pub fn from_nv12(from: &[u8], row: usize, rows: usize, width: u32, height: u32) -> Bitmap {
+    let mut bitmap = Bitmap::new(width, height);
+    let bytes = bitmap.row();
+    let part = (height as usize)
+        .div_ceil(threads(height as usize))
+        .next_multiple_of(2);
+    let (y_plane, uv_plane) = from.split_at(row * rows);
+    thread::scope(|scope| {
+        for (i, to) in bitmap.data.chunks_mut(part * bytes).enumerate() {
+            scope.spawn(move || {
+                for (y, to) in to.chunks_exact_mut(bytes).enumerate() {
+                    let y = i * part + y;
+                    let light = &y_plane[y * row..];
+                    let color = &uv_plane[y / 2 * row..];
+                    for (x, to) in to.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        let c = 298 * (i32::from(light[x]) - 16) + 128;
+                        let u = i32::from(color[x & !1]) - 128;
+                        let v = i32::from(color[x | 1]) - 128;
+                        *to = [
+                            clamp((c + 541 * u) >> 8),
+                            clamp((c - 55 * u - 136 * v) >> 8),
+                            clamp((c + 459 * v) >> 8),
+                            255,
+                        ];
+                    }
+                }
+            });
+        }
+    });
+    bitmap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_come_back() {
+        for (width, height) in [(64, 48), (31, 17), (640, 1100)] {
+            let mut bitmap = Bitmap::new(width, height);
+            let colors = [[0, 0, 0], [255; 3], [0, 0, 255], [255, 0, 0], [20, 200, 90]];
+            let row = bitmap.row();
+            for (y, line) in bitmap.data.chunks_exact_mut(row).enumerate() {
+                for (x, p) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    p[..3].copy_from_slice(&colors[(x / 8 + y / 8) % colors.len()]);
+                    p[3] = 255;
+                }
+            }
+            let (w, h) = (even(width) as usize, even(height));
+            let mut nv12 = vec![0; nv12_size(w, h)];
+            to_nv12(&bitmap, &mut nv12);
+            let back = from_nv12(&nv12, w, h as usize, width, height);
+            for (a, b) in bitmap.data.iter().zip(&back.data) {
+                assert!(a.abs_diff(*b) <= 4, "{a} {b} at {width} x {height}");
+            }
+        }
+    }
+}

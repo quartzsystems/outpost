@@ -155,7 +155,7 @@ fn look(
                     Codec::H264 => video::Codec::H264,
                     _ => video::Codec::Plain,
                 };
-                match video::decoder(codec, stream.width, stream.height) {
+                match video::decoder(codec, stream.width, stream.height, None) {
                     Ok(d) => {
                         report.decoder = d.name();
                         decoder = Some(d);
@@ -165,6 +165,8 @@ fn look(
                 report.stream = Some(stream);
                 last_number = 0;
             }
+            // More may be on their way when there were enough.
+            Event::Picture(_) if report.pictures == pictures => {}
             Event::Picture(arrived) => {
                 let Some(d) = &mut decoder else { continue };
                 if last_frame != 0 {

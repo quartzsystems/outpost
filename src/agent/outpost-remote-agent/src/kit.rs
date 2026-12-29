@@ -4,7 +4,7 @@
 
 //! What a helper works with.
 
-use capture::{Display, Error, Source, pattern::Pattern};
+use capture::{Device, Display, Error, Source, pattern::Pattern};
 use input::{Input, Recorder};
 use video::{Encoder, Plain, Settings};
 
@@ -14,11 +14,12 @@ pub trait Kit: Send + Sync {
     fn displays(&self) -> Result<Vec<Display>, Error>;
     /// Opens a display by its id.
     fn open(&self, display: u32) -> Result<Box<dyn Source>, Error>;
-    /// The best encoder there is for pictures of this source, except those
-    /// that failed before, by their names.
+    /// The best encoder there is for pictures on this adapter, or in memory,
+    /// except those that failed before, by their names.
     fn encoder(
         &self,
         settings: Settings,
+        device: Option<&Device>,
         software: bool,
         failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error>;
@@ -46,6 +47,7 @@ impl Kit for Pretend {
     fn encoder(
         &self,
         settings: Settings,
+        _device: Option<&Device>,
         _software: bool,
         _failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error> {

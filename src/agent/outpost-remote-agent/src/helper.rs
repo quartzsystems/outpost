@@ -408,14 +408,18 @@ impl Show {
             bits_per_second: target.bits_per_second,
             frames_per_second: target.frames_per_second,
         };
-        let mut encoder = match self.kit.encoder(settings, start.software, failed) {
-            Ok(encoder) => encoder,
-            Err(e) => {
-                // Perhaps the display was changing: from the first again.
-                failed.clear();
-                return Over::Again(Some(e.to_string()));
-            }
-        };
+        let mut encoder =
+            match self
+                .kit
+                .encoder(settings, source.device().as_ref(), start.software, failed)
+            {
+                Ok(encoder) => encoder,
+                Err(e) => {
+                    // Perhaps the display was changing: from the first again.
+                    failed.clear();
+                    return Over::Again(Some(e.to_string()));
+                }
+            };
         self.out.after(Displays {
             displays: displays.iter().map(described).collect(),
         });
