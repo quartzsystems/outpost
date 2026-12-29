@@ -33,9 +33,8 @@ use winit::{
     window::{Fullscreen, Window, WindowId},
 };
 use wire::remote::{
-    CursorMoved, CursorShape, InputTag, KeyChanged, KeyFrameWanted, PointerButton, PointerMoved,
-    PointerWheel, ReleaseAll, SecureAttention, StreamStarted, Usage, ViewerMessage,
-    pointer_button::Button,
+    CursorMoved, CursorShape, InputTag, KeyFrameWanted, PointerButton, PointerMoved, PointerWheel,
+    ReleaseAll, SecureAttention, StreamStarted, Usage, ViewerMessage, pointer_button::Button,
 };
 
 use crate::{
@@ -434,7 +433,7 @@ impl App {
             } => {
                 let tag = self.tag();
                 let display = self.panes.first().map_or(0, |p| p.display);
-                self.tell(KeyChanged {
+                self.tell(wire::remote::KeyChanged {
                     display,
                     scan_code: code.into(),
                     extended,

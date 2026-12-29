@@ -30,6 +30,7 @@ pub struct Decoded {
     pub pixels: Pixels,
     /// When the graphics adapter is done with it, as its fence counts; 0: it
     /// is.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub done: u64,
     /// Its way so far; it is shown when it is shown.
     pub way: Shown,
@@ -52,6 +53,7 @@ pub trait Bench: Send {
     /// The window's own adapter, if pictures can go from there to the window.
     fn device(&self) -> Option<&Device>;
     /// Called after each picture there; see [`Decoded::done`].
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn done(&mut self) -> Result<u64, String>;
 }
 

@@ -26,8 +26,9 @@ use tokio::{
     net::{TcpListener, TcpStream},
     sync::{mpsc, watch},
 };
-use wire::remote::{
-    InputTag, KeyChanged, PointerButton, PointerMoved, StartStream, pointer_button,
+use wire::{
+    Message as _,
+    remote::{InputTag, KeyChanged, PointerButton, PointerMoved, StartStream, pointer_button},
 };
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -59,7 +60,7 @@ impl Line {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let (cuts, hears) = (cut.clone(), heard.clone());
         tokio::spawn(async move {
-            while let Ok((mut from, _)) = listener.accept().await {
+            while let Ok((from, _)) = listener.accept().await {
                 let mut cut = cuts.subscribe();
                 cut.mark_unchanged();
                 let (to, hears) = (to.clone(), hears.clone());
@@ -67,9 +68,9 @@ impl Line {
                     let to = TcpStream::connect(to).await.unwrap();
                     from.set_nodelay(true).unwrap();
                     to.set_nodelay(true).unwrap();
-                    let mut to = tokio_util::io::InspectReader::new(to, |b: &[u8]| {
-                        hears.lock().unwrap().extend_from_slice(b);
-                    });
+                    let hear = |b: &[u8]| hears.lock().unwrap().extend_from_slice(b);
+                    let mut from = tokio_util::io::InspectReader::new(from, hear);
+                    let mut to = tokio_util::io::InspectReader::new(to, hear);
                     tokio::select! {
                         _ = copy_bidirectional(&mut from, &mut to) => {}
                         _ = cut.changed() => {}
@@ -82,6 +83,17 @@ impl Line {
             cut,
             heard,
         }
+    }
+
+    /// Whether this went through, in either direction. A viewer's WebSocket
+    /// masks what it sends with four bytes again and again, which fall out
+    /// when every byte is compared with the fourth after it.
+    fn heard(&self, what: &[u8]) -> bool {
+        let unmasked =
+            |b: &[u8]| -> Vec<u8> { b.iter().zip(&b[4..]).map(|(a, b)| a ^ b).collect() };
+        let what = unmasked(what);
+        let heard = unmasked(&self.heard.lock().unwrap());
+        heard.windows(what.len()).any(|w| w == what)
     }
 
     fn cut(&self) {
@@ -313,10 +325,28 @@ async fn a_lost_viewer_comes_back_to_the_picture(pool: PgPool) {
     let real = Real::new(pool).await;
     let line = Line::to(&real.bed.server).await;
     let options = real.start(&line.address).await;
+    let ticket = options.ticket.clone();
+    let typed = InputTag {
+        number: 0x1122_3344_5566_7788,
+        at_us: 0x1234_5678_9abc_def0,
+    };
     let (say, commands) = mpsc::unbounded_channel();
+    let tell = say.clone();
+    let done = Mutex::new(0);
     let (seen, joined) = (Mutex::new(0u32), Mutex::new(0u32));
     let report = headless::view_with(options, 120, LIMIT, say, commands, |event| match event {
-        Event::State(State::Joined) => *joined.lock().unwrap() += 1,
+        Event::State(State::Joined) => {
+            *joined.lock().unwrap() += 1;
+            let key = KeyChanged {
+                display: 1,
+                scan_code: 0x1e,
+                extended: false,
+                down: true,
+                tag: Some(typed),
+            };
+            tell.send(Command::Say(key.into())).unwrap();
+        }
+        Event::InputDone(number, _) if *number == typed.number => *done.lock().unwrap() += 1,
         Event::Picture(_) => {
             let mut seen = seen.lock().unwrap();
             *seen += 1;
@@ -332,7 +362,14 @@ async fn a_lost_viewer_comes_back_to_the_picture(pool: PgPool) {
     assert_eq!((report.pictures, report.wrong), (120, 0));
     assert_eq!(real.reason().await, "it has seen enough");
     // Whoever listens on the way, TLS or not, finds nothing to look at: not
-    // what is shown, not even that it is a picture.
+    // what is shown, not even that it is a picture, nor what is typed. The
+    // ticket is for the server, which reads it.
+    assert!(*done.lock().unwrap() > 0);
+    assert!(line.heard(ticket.as_bytes()), "this does not listen");
+    assert!(
+        !line.heard(&typed.encode_to_vec()),
+        "keys can be read on the way"
+    );
     let heard = line.heard.lock().unwrap();
     assert!(heard.len() > 100 * 320 * 180 * 4);
     let white = heard.windows(64).any(|w| w == [0xff; 64]);
