@@ -6,7 +6,7 @@
 //! to it, and storing what it says it needs, has and installed.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -50,6 +50,11 @@ const TRIES: u32 = 30;
 const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
 /// More than any system has; the rest is left out.
 const MOST_UPDATES: usize = 20_000;
+/// So many devices are asked for their lists at a time. Storing one takes a
+/// while, and a device whose messages wait hears nothing meanwhile.
+const LISTS_AT_ONCE: usize = 32;
+/// Another device is asked when one has not sent its list by then.
+const LIST_WITHIN: Duration = Duration::from_secs(30);
 /// Parts that stopped coming are forgotten after this long.
 const GIVE_UP: Duration = Duration::from_secs(5 * 60);
 
@@ -91,10 +96,47 @@ struct Partial {
     since: Instant,
 }
 
+/// Whose lists the server does not have.
+#[derive(Default)]
+struct Wanted {
+    /// Those that were asked, and when.
+    asked: HashMap<DeviceId, Instant>,
+    waiting: VecDeque<DeviceId>,
+}
+
+impl Wanted {
+    fn add(&mut self, device: DeviceId) {
+        // One that was asked and comes again has lost its connection since.
+        self.asked.remove(&device);
+        if !self.waiting.contains(&device) {
+            self.waiting.push_back(device);
+        }
+    }
+
+    /// Whom to ask now, of those that are there.
+    fn next(&mut self, is_there: impl Fn(DeviceId) -> bool) -> Vec<DeviceId> {
+        let now = Instant::now();
+        self.asked
+            .retain(|d, at| now < *at + LIST_WITHIN && is_there(*d));
+        let mut next = Vec::new();
+        while self.asked.len() < LISTS_AT_ONCE
+            && let Some(device) = self.waiting.pop_front()
+        {
+            // One that is not says what it has when it is back.
+            if is_there(device) {
+                self.asked.insert(device, now);
+                next.push(device);
+            }
+        }
+        next
+    }
+}
+
 /// What is shared by what devices say of their updates.
 #[derive(Clone)]
 pub struct Updates {
     told: mpsc::Sender<Reported>,
+    wanted: Arc<Mutex<Wanted>>,
     arriving: Arc<Mutex<HashMap<DeviceId, Partial>>>,
     progress: Arc<Mutex<HashMap<DeviceId, UpdateProgressView>>>,
     /// Held while policies are sent, so that the last one sent is the latest.
@@ -105,6 +147,7 @@ pub fn channel() -> (Updates, mpsc::Receiver<Reported>) {
     let (told, reported) = mpsc::channel(WAITING);
     let updates = Updates {
         told,
+        wanted: Arc::default(),
         arriving: Arc::default(),
         progress: Arc::default(),
         sending: Arc::default(),
@@ -326,10 +369,19 @@ impl Rmm {
         sha256: &[u8],
     ) -> Result<(), db::Error> {
         if sha256.len() == 32 && !db::updates::has_report(&self.pool, peer.device, sha256).await? {
-            self.agents
-                .say(peer.device, AgentKind::Rmm, UpdateReportWanted {});
+            locked(&self.updates.wanted).add(peer.device);
+            self.ask_for_lists();
         }
         Ok(())
+    }
+
+    fn ask_for_lists(&self) {
+        let is_there = |d| self.agents.is_online(d, AgentKind::Rmm);
+        let next = locked(&self.updates.wanted).next(is_there);
+        for device in next {
+            self.agents
+                .say(device, AgentKind::Rmm, UpdateReportWanted {});
+        }
     }
 
     pub(crate) async fn update_report_part(&self, peer: Peer, part: UpdateReportPart) {
@@ -401,6 +453,15 @@ impl Rmm {
                     sleep(Duration::from_secs(1)).await;
                 }
             }
+            {
+                let mut wanted = locked(&self.updates.wanted);
+                for (peer, told) in &messages {
+                    if matches!(told, Told::Report(_)) {
+                        wanted.asked.remove(&peer.device);
+                    }
+                }
+            }
+            self.ask_for_lists();
             messages.clear();
         }
     }
@@ -472,6 +533,8 @@ impl Rmm {
     /// Keeps what applies to each device current, and tells it.
     pub(crate) async fn keep_updates(self) {
         loop {
+            // In case one that was asked did not answer.
+            self.ask_for_lists();
             match self.settle_updates().await {
                 Ok(true) => sleep(LOOK_EVERY).await,
                 Ok(false) => {}
@@ -559,5 +622,31 @@ impl Rmm {
             }
             sleep(TIDY_EVERY).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn few_devices_are_asked_at_a_time() {
+        let mut wanted = Wanted::default();
+        let devices: Vec<DeviceId> = (0..LISTS_AT_ONCE + 3).map(|_| DeviceId::new()).collect();
+        for d in devices.iter().chain(&devices) {
+            wanted.add(*d);
+        }
+        // The first is not connected any more.
+        let there = |d| d != devices[0];
+        assert_eq!(wanted.next(there), devices[1..=LISTS_AT_ONCE]);
+        assert_eq!(wanted.next(there), []);
+        wanted.asked.remove(&devices[4]);
+        assert_eq!(wanted.next(there), devices[LISTS_AT_ONCE + 1..][..1]);
+        // One that comes again is asked again, after those before it.
+        wanted.add(devices[5]);
+        assert_eq!(wanted.next(there), devices[LISTS_AT_ONCE + 2..]);
+        // The others do not answer.
+        tokio::time::advance(LIST_WITHIN).await;
+        assert_eq!(wanted.next(there), [devices[5]]);
     }
 }

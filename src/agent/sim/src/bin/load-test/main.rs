@@ -8,6 +8,7 @@
 //! ```text
 //! load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES]
 //! load-test SERVER EMAIL tasks [AGENTS]
+//! load-test SERVER EMAIL updates [AGENTS]
 //! ```
 //!
 //! SERVER is a fresh instance on plain `http://`, EMAIL its administrator, whose
@@ -23,11 +24,17 @@
 //! server is killed and started again; that is done by whoever started it when
 //! the file `OUTPOST_RESTART_FILE` appears, which is removed afterwards. Then
 //! 50 terminals show 1 MB each.
+//!
+//! The third has all of them report 460 updates of 20,000 each, has people
+//! install some by hand, and opens the policy's span for the rest, while a
+//! quarter lose their connection and a tenth restart in the middle of an
+//! install.
 
 mod admin;
 mod device;
 mod history;
 mod tasks;
+mod updates;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -111,14 +118,19 @@ struct Agent {
     kept: Recorder,
 }
 
-async fn enroll(server: &str, token: &str, count: u32) -> Outcome<Vec<Agent>> {
+async fn enroll(
+    server: &str,
+    token: &str,
+    count: u32,
+    machine: fn(u32) -> Machine,
+) -> Outcome<Vec<Agent>> {
     let slots = Arc::new(Semaphore::new(32));
     let mut tasks = JoinSet::new();
     for n in 0..count {
         let (server, token, slots) = (server.to_owned(), token.to_owned(), slots.clone());
         tasks.spawn(async move {
             let _slot = slots.acquire_owned().await;
-            let device = Device::enroll(&server, &token, &Machine::number(n)).await?;
+            let device = Device::enroll(&server, &token, &machine(n)).await?;
             let kept = Recorder::new(n);
             Ok::<_, sim::Error>(Agent { device, kept })
         });
@@ -344,7 +356,7 @@ async fn run() -> Outcome<bool> {
         [server, email, ..] => (server.clone(), email.clone()),
         _ => {
             return Err(
-                "usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES] or tasks [AGENTS]"
+                "usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES], or tasks or updates [AGENTS]"
                     .into(),
             );
         }
@@ -353,6 +365,10 @@ async fn run() -> Outcome<bool> {
     if arguments.get(2).is_some_and(|a| a == "tasks") {
         let count: u32 = arguments.get(3).map_or(Ok(2000), |s| s.parse())?;
         return tasks::run(&server, &email, &password, count).await;
+    }
+    if arguments.get(2).is_some_and(|a| a == "updates") {
+        let count: u32 = arguments.get(3).map_or(Ok(2000), |s| s.parse())?;
+        return updates::run(&server, &email, &password, count).await;
     }
     let count: u32 = arguments.get(2).map_or(Ok(2000), |s| s.parse())?;
     let stay = Duration::from_secs(arguments.get(3).map_or(Ok(600), |s| s.parse())?);
@@ -369,7 +385,7 @@ async fn run() -> Outcome<bool> {
         .await??
     };
     let began = Instant::now();
-    let agents = enroll(&server, &token, count).await?;
+    let agents = enroll(&server, &token, count, Machine::number).await?;
     println!("     enrolled {count} devices in {:.1?}", began.elapsed());
     let looked_at: Vec<String> = agents
         .iter()

@@ -237,9 +237,15 @@ mod tests {
         s.type_line(ask).await;
         s.until("is 30 100.").await;
         s.terminal.resize(Size::new(132, 43)).unwrap();
-        s.type_line(ask).await;
-        s.until("is 43 132.").await;
-        s.terminal.end().await;
+        // A shell that is just taking up its new size may lose what is typed.
+        for _ in 0..5 {
+            s.type_line(ask).await;
+            if timeout(SOON / 4, s.until("is 43 132.")).await.is_ok() {
+                s.terminal.end().await;
+                return;
+            }
+        }
+        panic!("it keeps its size: {:?}", s.text);
     }
 
     #[tokio::test]

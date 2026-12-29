@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select 1 as one from rmm_devices where id = $1 and archived_at is null for no key update",
+  "query": "select 1 as one from rmm_devices where id = $1 and archived_at is null",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "efa6e2cefbb1e70e399e50dcb2652ecb62c52ef124357b03fb93bb881251b025"
+  "hash": "411cd1b52f4b17a9d34a63cae57e5c6ddf8bbc44f4054d66fd6e8cc941b6963e"
 }

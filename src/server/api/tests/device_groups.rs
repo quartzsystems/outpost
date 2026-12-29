@@ -9,7 +9,10 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use axum::http::Method;
 use common::{
@@ -121,9 +124,14 @@ async fn a_dynamic_group_gains_a_device_soon_after_its_report(pool: PgPool) {
     .await
     .unwrap();
     let start = Instant::now();
-    let told = watch.next_of("group_members").await;
+    // Their rules may be gone through one after the other.
+    let mut told = HashSet::new();
+    while told.len() < groups.len() {
+        let event = watch.next_of("group_members").await;
+        let ids = event["group_ids"].as_array().unwrap();
+        told.extend(ids.iter().map(ToString::to_string));
+    }
     assert!(start.elapsed() < Duration::from_secs(5));
-    assert_eq!(told["group_ids"].as_array().unwrap().len(), 3);
     for g in &groups {
         assert_eq!(
             bed.members(&bed.admin, g).await,

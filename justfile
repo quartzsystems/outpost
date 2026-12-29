@@ -112,7 +112,8 @@ install-test image:
 
 # 2,000 simulated agents against a release build of the server: ten minutes of
 # work, five and a half away, and their return. Or `just load-test tasks`: tasks
-# and terminals, about two minutes. In a database of its own.
+# and terminals, about two minutes; or `just load-test updates`: updates, about
+# four. In a database of its own.
 load-test *arguments: db-up
     sqlx database drop -y --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     sqlx database create --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"

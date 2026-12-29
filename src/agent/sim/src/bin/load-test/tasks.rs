@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use sim::{Connection, Device, Received, browser::Browser, now_ms};
+use sim::{Connection, Device, Machine, Received, browser::Browser, now_ms};
 use tokio::{
     sync::{Semaphore, watch},
     task::{JoinSet, spawn_blocking},
@@ -525,7 +525,7 @@ pub async fn run(server: &str, email: &str, password: &str, count: u32) -> Outco
     .await??;
 
     let mut met = true;
-    let agents = enroll(server, &token, count).await?;
+    let agents = enroll(server, &token, count, Machine::number).await?;
     let numbers: HashMap<String, u32> = agents
         .iter()
         .map(|a| (a.device.id.clone(), a.kept.n))

@@ -225,6 +225,8 @@ struct Open {
     /// The secret in the latest address, and until when it is good.
     address: Option<(String, Instant)>,
     events: mpsc::UnboundedSender<Event>,
+    /// It only stays to tell a browser that comes too late.
+    is_over: bool,
 }
 
 /// Every open terminal.
@@ -368,7 +370,12 @@ pub async fn create(
     let (events, inbox) = mpsc::unbounded_channel();
     {
         let mut open = rmm.terminals.open();
-        if open.values().filter(|o| o.device == device.id).count() >= MOST {
+        if open
+            .values()
+            .filter(|o| o.device == device.id && !o.is_over)
+            .count()
+            >= MOST
+        {
             return Err(ApiError::conflict(
                 "too_many",
                 format!("{MOST} terminals are open on this device already."),
@@ -384,6 +391,7 @@ pub async fn create(
                 signature: signature.clone(),
                 address: None,
                 events,
+                is_over: false,
             },
         );
     }
@@ -984,6 +992,10 @@ impl Session {
                 () = agents.closing() => break "the server stopped".to_owned(),
             }
         };
+        // Before the browser hears of it: it may open another one at once.
+        if let Some(open) = self.rmm.terminals.open().get_mut(&self.id) {
+            open.is_over = true;
+        }
         let _ = to_device.send(frame(TerminalEnd {
             reason: String::new(),
         }));

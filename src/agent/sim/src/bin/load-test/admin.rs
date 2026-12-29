@@ -115,18 +115,24 @@ impl Admin {
 
     /// A token that enrolls devices into a new company.
     pub fn token(&self) -> Outcome<String> {
+        self.place().map(|(token, _)| token)
+    }
+
+    /// The same, with the id of the site they are in.
+    pub fn place(&self) -> Outcome<(String, String)> {
         let site_url = json!({ "radius": "md", "site_url": "https://outpost.load.test" });
         self.send("PUT", "/settings/branding", &site_url)?;
         let company = self.send("POST", "/companies", &json!({ "name": "Load test" }))?;
         let company = company["id"].as_str().ok_or("no company id")?.to_owned();
         let site = json!({ "name": "Site", "address_1": "1 Main St" });
         let site = self.send("POST", &format!("/companies/{company}/sites"), &site)?;
-        let token = json!({ "company_id": company, "site_id": site["id"] });
+        let site = site["id"].as_str().ok_or("no site id")?.to_owned();
+        let token = json!({ "company_id": company, "site_id": site });
         let token = self.send("POST", "/rmm/enrollment-tokens", &token)?;
         token["installers"][0]["download_url"]
             .as_str()
             .and_then(|url| url.split_once("token="))
-            .map(|(_, token)| token.to_owned())
+            .map(|(_, token)| (token.to_owned(), site))
             .ok_or_else(|| "no token in the download link".into())
     }
 

@@ -321,10 +321,10 @@ pub async fn report(conn: &mut PgConnection, reports: &[Report]) -> Result<(), E
     let known = known(&mut *conn, &named).await?;
     let devices: Vec<Uuid> = reports.iter().map(|r| r.device.as_uuid()).collect();
     let hashes: Vec<Vec<u8>> = reports.iter().map(|r| r.sha256.clone()).collect();
-    // The ones that are not archived; locked, so that none is meanwhile.
+    // The ones that are not archived. One that is meanwhile is settled once
+    // the lock is free, which takes away what is stored here.
     let devices_now: Vec<Uuid> = sqlx::query_scalar!(
-        "select id from rmm_devices where id = any($1) and archived_at is null
-         order by id for no key update",
+        "select id from rmm_devices where id = any($1) and archived_at is null",
         &devices
     )
     .fetch_all(&mut *conn)
@@ -410,7 +410,7 @@ pub struct Said {
 /// [`lock`].
 pub async fn say(conn: &mut PgConnection, device: DeviceId, s: &Said) -> Result<bool, Error> {
     let known = sqlx::query_scalar!(
-        "select 1 as one from rmm_devices where id = $1 and archived_at is null for no key update",
+        "select 1 as one from rmm_devices where id = $1 and archived_at is null",
         device.as_uuid()
     )
     .fetch_optional(&mut *conn)
@@ -695,19 +695,34 @@ fn push_place(q: &mut Query, f: &Filter<'_>) {
     }
 }
 
-fn push_words(q: &mut Query, search: &str, devices: bool) {
+/// Each word in the update (`w`), for updates by themselves.
+fn push_words(q: &mut Query, search: &str) {
     for word in patterns(search) {
         q.push(" and (w.title ilike ")
             .push_bind(word.clone())
             .push(" or 'KB' || w.kb ilike ")
-            .push_bind(word.clone());
-        if devices {
-            q.push(" or d.name ilike ")
-                .push_bind(word.clone())
-                .push(" or d.friendly_name ilike ")
-                .push_bind(word);
-        }
-        q.push(")");
+            .push_bind(word)
+            .push(")");
+    }
+}
+
+/// Each word in the update or in the names of the device of `of`. It is
+/// looked for in every update and device once, not in every pair of them.
+fn push_words_of(q: &mut Query, search: &str, of: &str) {
+    for word in patterns(search) {
+        q.push(format!(
+            " and ({of}.update_id in (select id from rmm_updates where title ilike "
+        ))
+        .push_bind(word.clone())
+        .push(" or 'KB' || kb ilike ")
+        .push_bind(word.clone())
+        .push(format!(
+            ") or {of}.device_id in (select id from rmm_devices where name ilike "
+        ))
+        .push_bind(word.clone())
+        .push(" or friendly_name ilike ")
+        .push_bind(word)
+        .push("))");
     }
 }
 
@@ -758,6 +773,118 @@ pub struct Row {
     pub site_name: String,
 }
 
+/// What an order of [`list`] needs to know beside the row itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    Row,
+    Update,
+    Device,
+}
+
+impl Sort {
+    fn by(self) -> By {
+        match self {
+            Self::Since | Self::Status | Self::InstalledBy => By::Row,
+            Self::Kb | Self::Title | Self::Classification | Self::Severity => By::Update,
+            Self::Device | Self::Company | Self::Site => By::Device,
+        }
+    }
+}
+
+/// Which rows (`u`) are asked for, but for what `by` has seen to.
+fn push_rows(q: &mut Query, f: &Filter<'_>, by: By) {
+    q.push(" where u.status is not null");
+    push_any(q, "u.status", f.statuses.iter().map(|s| s.as_str()));
+    if by != By::Update && f.is_of_update() {
+        q.push(" and u.update_id in (select w.id from rmm_updates w where true");
+        push_update(q, f);
+        q.push(")");
+    }
+    if by != By::Device && f.is_of_place() {
+        q.push(" and u.device_id in (select d.id from rmm_devices d where true");
+        push_place(q, f);
+        q.push(")");
+    }
+    push_words_of(q, f.search, "u");
+}
+
+/// Which rows are on a page, in its order. Of a million rows only these are
+/// joined with all that is shown of them, and the order needs as few of the
+/// other tables as can be: those by a property of the update or of the device
+/// go through these in order, and stop when the page is full.
+fn push_keys(q: &mut Query, f: &Filter<'_>, sort: Sort, page: Page) {
+    let by = sort.by();
+    let direction = direction(page);
+    q.push("select u.device_id, u.update_id from ");
+    match by {
+        By::Row => q.push("rmm_device_updates u"),
+        By::Update => {
+            q.push("(select w.id, ")
+                .push(match sort {
+                    Sort::Kb => "w.kb",
+                    Sort::Classification => CLASSIFICATION,
+                    Sort::Severity => SEVERITY,
+                    _ => "lower(w.title)",
+                })
+                .push(" as key, lower(w.title) as title from rmm_updates w where true");
+            push_update(q, f);
+            q.push(" order by 2")
+                .push(direction)
+                .push(", 3, 1) w join rmm_device_updates u on u.update_id = w.id")
+        }
+        By::Device => {
+            q.push("(select d.id, ")
+                .push(match sort {
+                    Sort::Company => "lower(c.name)",
+                    Sort::Site => "lower(s.name)",
+                    _ => "lower(d.name)",
+                })
+                .push(
+                    " as key, lower(d.name) as name from rmm_devices d
+                     join companies c on c.id = d.company_id
+                     join company_sites s on s.id = d.site_id where true",
+                );
+            push_place(q, f);
+            q.push(" order by 2")
+                .push(direction)
+                .push(", 3, 1) d join rmm_device_updates u on u.device_id = d.id")
+        }
+    };
+    push_rows(q, f, by);
+    q.push(" order by ");
+    match by {
+        // That column has no nulls; to say where they go would keep the index
+        // of the open ones from being used.
+        By::Row if sort == Sort::Since && page.descending => q.push("u.status_since desc"),
+        By::Row if sort == Sort::Since => q.push("u.status_since"),
+        By::Row => q
+            .push(match sort {
+                Sort::Status => STATUS,
+                _ => "u.installed_by",
+            })
+            .push(direction)
+            .push(", u.status_since desc"),
+        By::Update => q.push("w.key").push(direction).push(", w.title, w.id"),
+        By::Device => q.push("d.key").push(direction).push(", d.name, d.id"),
+    };
+    q.push(", u.device_id, u.update_id");
+    push_page(q, page);
+}
+
+impl Filter<'_> {
+    const fn is_of_update(&self) -> bool {
+        !self.classifications.is_empty() || !self.severities.is_empty()
+    }
+
+    const fn is_of_place(&self) -> bool {
+        self.only.is_some()
+            || self.company.is_some()
+            || self.site.is_some()
+            || self.device.is_some()
+            || self.device_type.is_some()
+    }
+}
+
 /// Updates on devices, and how many there are.
 pub async fn list(
     conn: &mut PgConnection,
@@ -765,8 +892,11 @@ pub async fn list(
     sort: Sort,
     page: Page,
 ) -> Result<(Vec<Row>, i64), Error> {
-    let mut q = Query::new(
-        "select u.device_id, u.update_id, w.kb, w.title, w.classification, w.severity,
+    let mut q = Query::new("with k as materialized (select *, row_number() over () as n from (");
+    push_keys(&mut q, f, sort, page);
+    q.push(
+        ") k)
+         select u.device_id, u.update_id, w.kb, w.title, w.classification, w.severity,
                 w.released_at, w.needs_restart, w.support_url, u.state, u.status, u.status_since,
                 u.missing_since, u.installed_by,
                 (select btrim(p.first_name || ' ' || p.last_name) from users p
@@ -780,40 +910,14 @@ pub async fn list(
                 d.short_id as device_short_id, d.name as device_name,
                 d.friendly_name as device_friendly_name, d.company_id,
                 c.short_id as company_short_id, c.name as company_name, s.name as site_name
-         from rmm_device_updates u
+         from k
+         join rmm_device_updates u on u.device_id = k.device_id and u.update_id = k.update_id
          join rmm_updates w on w.id = u.update_id
          join rmm_devices d on d.id = u.device_id
          join companies c on c.id = d.company_id
          join company_sites s on s.id = d.site_id
-         where u.status is not null",
+         order by k.n",
     );
-    push_any(&mut q, "u.status", f.statuses.iter().map(|s| s.as_str()));
-    push_update(&mut q, f);
-    push_place(&mut q, f);
-    push_words(&mut q, f.search, true);
-    q.push(" order by ").push(match sort {
-        Sort::Since => "u.status_since",
-        Sort::Kb => "w.kb",
-        Sort::Title => "lower(w.title)",
-        Sort::Device => "lower(d.name)",
-        Sort::Company => "lower(c.name)",
-        Sort::Site => "lower(s.name)",
-        Sort::Status => STATUS,
-        Sort::Classification => CLASSIFICATION,
-        Sort::Severity => SEVERITY,
-        Sort::InstalledBy => "u.installed_by",
-    });
-    // `nulls last` would keep the index of open ones from being used; that
-    // column has none.
-    q.push(match sort {
-        Sort::Since if page.descending => " desc",
-        Sort::Since => "",
-        _ => direction(page),
-    });
-    if sort != Sort::Since {
-        q.push(", lower(w.title), lower(d.name), u.device_id, u.update_id");
-    }
-    push_page(&mut q, page);
     let rows: Vec<Row> = q.build_query_as().fetch_all(&mut *conn).await?;
     let matching = if f.search.trim().is_empty() {
         // Counted already.
@@ -826,15 +930,8 @@ pub async fn list(
         push_place(&mut q, f);
         q
     } else {
-        let mut q = Query::new(
-            "select count(*) from rmm_device_updates u
-             join rmm_updates w on w.id = u.update_id
-             join rmm_devices d on d.id = u.device_id where u.status is not null",
-        );
-        push_any(&mut q, "u.status", f.statuses.iter().map(|s| s.as_str()));
-        push_update(&mut q, f);
-        push_place(&mut q, f);
-        push_words(&mut q, f.search, true);
+        let mut q = Query::new("select count(*) from rmm_device_updates u");
+        push_rows(&mut q, f, By::Row);
         q
     }
     .build_query_scalar()
@@ -914,7 +1011,7 @@ pub async fn grouped(
         q.push(format!(" and t.{} > 0", some.join(" + t.")));
     }
     push_update(&mut q, f);
-    push_words(&mut q, f.search, false);
+    push_words(&mut q, f.search);
     q.push(" order by t.missing desc, t.pending desc, w.released_at desc nulls last, w.id");
     push_page(&mut q, page);
     let rows: Vec<Grouped> = q.build_query_as().fetch_all(conn).await?;
@@ -1022,7 +1119,7 @@ pub async fn history(
         });
     }
     push_update(&mut q, &f.on);
-    push_words(&mut q, f.on.search, true);
+    push_words_of(&mut q, f.on.search, "i");
     q.push(" order by i.finished_at desc, i.id desc");
     push_page(&mut q, page);
     let rows: Vec<HistoryRow> = q.build_query_as().fetch_all(conn).await?;

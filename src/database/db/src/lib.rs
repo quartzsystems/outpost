@@ -55,6 +55,14 @@ pub async fn connect(database_url: &str) -> Result<PgPool, Error> {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(16)
         .acquire_timeout(Duration::from_secs(5))
+        .after_connect(|conn, _| {
+            // Compiling a query takes PostgreSQL half a second, and none of
+            // ours runs for long enough to be worth that.
+            Box::pin(async move {
+                sqlx::query("set jit = off").execute(conn).await?;
+                Ok(())
+            })
+        })
         .connect(database_url)
         .await?;
     Ok(pool)
