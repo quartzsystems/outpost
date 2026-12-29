@@ -5,7 +5,8 @@
 
 # Starts PostgreSQL on a CI runner, of whichever system, with an empty database
 # at postgres://outpost:outpost@127.0.0.1:5432/outpost. Service containers
-# exist on Linux runners only, so the tests on all three use this.
+# exist on Linux runners only, so the tests on all three use this. Some make
+# databases of their own.
 
 set -euo pipefail
 
@@ -32,6 +33,6 @@ for _ in $(seq 60); do
   if admin -c 'select 1' > /dev/null 2>&1; then break; fi
   sleep 0.5
 done
-admin -c "create role outpost login password 'outpost'"
+admin -c "create role outpost login createdb password 'outpost'"
 admin -c "create database outpost owner outpost"
 admin -At -c "select version()"
