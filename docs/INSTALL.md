@@ -288,9 +288,10 @@ look at who has these permissions under Settings, Roles:
 
 ### Remote desktop
 
-See and use the screen of a Windows device, from a computer with Windows. The device needs
-nothing beyond its agents; on **Windows Server** also Media Foundation, without which it
-cannot send pictures. Add it once, with administrator rights, and restart if it says so:
+See and use the screens of a Windows device, from a computer with Windows. The device needs
+nothing beyond its agents. **Windows Server** has no H.264 until Media Foundation is added;
+sessions work without it, but are smoother with it. Add it once, with administrator rights,
+and restart if it says so:
 
 ```powershell
 Install-WindowsFeature Server-Media-Foundation
@@ -304,13 +305,30 @@ needs no administrator, and from then on opens by itself when you start a sessio
 updates itself with the server. It is **not yet signed** by Microsoft, so Windows
 SmartScreen warns about the download (More info, Run anyway).
 
-- A session shows the device's primary screen as somebody sitting there sees it, also the
+- A session shows the device's screens as somebody sitting there sees them, also the
   sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
   somebody is connected, for now.
+- **View** has the monitors, all at once or one of them, each of which can be popped out into
+  a window of its own; the quality; the zoom; and the logon sessions on the device. Choosing a
+  disconnected logon session puts it on the device's own screen while you look at it. That is
+  not possible while somebody else is using the screen.
+- **Essentials** has what you can do to the device. **Block Guest Input** and **Blank Guest
+  Monitor** keep whoever is there from typing and from seeing what you do. Somebody there can
+  end the first with Ctrl+Alt+Del. Do not rely on the second for anything secret: if it
+  cannot be kept up, it goes off and the viewer says so. It needs Windows 10 version 2004 or
+  later. Everything you switch on is undone when the session ends, however it ends.
+- **Share Clipboard** is on from the start: text you copy on one side, up to 1 MB, can be
+  pasted on the other. What was copied before you connected is not sent, nor what a password
+  manager marks as not to be kept.
+- **Reboot and Reconnect** restarts the device and brings the picture back by itself, for which
+  the device has 10 minutes. It also needs the permission `devices.manage`. **To Safe Mode**
+  starts Windows in safe mode with networking, once. It is refused if the device has no
+  network that works there, or if BitLocker protects its disk.
 - One person at a time can be connected to a device. The Devices page marks a device that
   somebody is connected to, and its **Remote Sessions** tab says who was, when and how it
   ended, and can end one that runs. A session whose connection is lost
   goes on if it is back within 30 seconds.
+- A session's page, opened from that tab, lists what was used in it and when.
 - Keys such as Alt+Tab and the Windows key go to the device while its window is in front.
   Ctrl+Alt+Shift+Q gives them back to your computer; clicking the picture passes them on
   again. Ctrl+Alt+Del is under Essentials.

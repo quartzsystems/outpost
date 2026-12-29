@@ -7,7 +7,7 @@
 use std::{
     io::{self, Read, Write},
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, Weak},
     thread,
 };
 
@@ -58,7 +58,30 @@ pub struct PretendSession {
 /// Helpers as threads of this process, for tests. The sessions are changed at
 /// will.
 #[derive(Clone)]
-pub struct InProcess(Arc<Mutex<Vec<PretendSession>>>, Arc<Mutex<Restarts>>);
+pub struct InProcess(
+    Arc<Mutex<Vec<PretendSession>>>,
+    Arc<Mutex<Restarts>>,
+    Arc<Mutex<Weak<Pipe>>>,
+);
+
+/// What a helper is told through, until it is killed.
+type Pipe = Mutex<Option<io::PipeWriter>>;
+
+/// The service's end of it.
+struct Told(Arc<Pipe>);
+
+impl Write for Told {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match &mut *self.0.lock().unwrap_or_else(|p| p.into_inner()) {
+            Some(pipe) => pipe.write(bytes),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// What became of restarting a device that is not one.
 #[derive(Default)]
@@ -82,7 +105,17 @@ impl InProcess {
         Self(
             Arc::new(Mutex::new(vec![PretendSession { about, kit }])),
             Arc::default(),
+            Arc::default(),
         )
+    }
+
+    /// The running helper is gone, and nobody had asked it to go. A thread
+    /// cannot be killed, but what it held is given back all the same.
+    pub fn kill_helper(&self) {
+        let told = self.2.lock().unwrap_or_else(|p| p.into_inner()).upgrade();
+        if let Some(told) = told {
+            told.lock().unwrap_or_else(|p| p.into_inner()).take();
+        }
     }
 
     pub fn all(&self) -> MutexGuard<'_, Vec<PretendSession>> {
@@ -126,8 +159,10 @@ impl Stage for InProcess {
         let found = all.iter().find(|s| s.about.id == session);
         let kit = found.ok_or(io::ErrorKind::NotFound)?.kit.clone();
         thread::spawn(move || helper::run(kit, theirs, output, sent, dropped));
+        let told = Arc::new(Mutex::new(Some(to)));
+        *self.2.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(&told);
         Ok(Helper {
-            to: Box::new(to),
+            to: Box::new(Told(told)),
             from: Box::new(from),
             guard: Box::new(()),
         })

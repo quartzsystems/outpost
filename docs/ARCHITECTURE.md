@@ -54,16 +54,16 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
 | `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules, terminals, packages, groups of devices, updates and exclusions | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `remote/remote` | The remote desktop component: sessions between viewers and devices, their tickets, orders and records, and the relay between the two |
-| `remote/session` | What a session's two ends share: the key exchange and the sealed channel, frames in parts, the rate, clocks and their comparison | `signing`, `wire` | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `remote/session` | What a session's two ends share: the key exchange and the sealed channel, frames and copied text in parts, the rate, clocks and their comparison | `signing`, `wire` | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; and programs that end with everything they started. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode and keeping it awake. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
-| `platform/capture` | The screen and the cursor: Desktop Duplication on Windows, GDI where there is none, and a moving test pattern that carries its number | `platform/service` |
-| `platform/video` | H.264 through Media Foundation, hardware first, and a codec that passes pixels on for tests | `platform/capture` |
-| `platform/input` | Mouse, keyboard and Ctrl+Alt+Del, and one that only writes down what it was told | `platform/service` |
+| `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none, and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
+| `platform/video` | H.264 through Media Foundation, hardware first; Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
+| `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard, and one that only writes down what it was told | `platform/service` |
 | `platform/window` | What the viewer's window needs of Windows: the keyboard before Windows takes it, and pictures shared between two graphics interfaces | nothing |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
@@ -355,13 +355,43 @@ place, between whom, and how much is sent.
 **On the device** the service has no screen. For a session it starts a helper, the same
 program, in the Windows session that owns the console, as SYSTEM, so that it can show the
 sign-in screen, the lock screen and elevation prompts. The helper captures, encodes and
-types, and talks to the service through pipes only. It moves when the console changes hands,
-and ends with the session. Without a session there is none.
+types, and talks to the service through pipes only. It moves when the console changes hands
+or the viewer chooses another logon session, and ends with the session. Without a session
+there is none. Windows draws nothing for a logon session that nobody sees, so a disconnected
+one is given the device's own console for as long as it is shown, which is refused while
+somebody uses that. The service notes which one it is and leaves it after a crash too.
+
+**Displays.** Each display is a stream of its own, with its own capture, encoder and
+decoder, and only those that a window shows exist. They share the line: equal parts of its
+rate, and turns where there is not room for all. While the viewer's list of monitors is
+open, the others send a small picture now and then. The device looks at its displays every
+250 ms; one that changed begins anew and the others go on.
+
+**Switches.** What is switched on in the viewer (Block Guest Input, Blank Guest Monitor,
+Acquire Wake Lock, Share Clipboard) is something the helper holds, and that Windows takes back
+when the process is gone: a blocked input, a window, a request for power. So no way of
+ending leaves any of it behind, a killed helper included. The device says how each switch
+is, and the viewer shows that and not the click. The service remembers what is wished for
+the next helper, and tells the server what was used, which `remote_session_events` keeps:
+what and when, never what was copied or typed.
+
+**Restarting.** The viewer asks the server, which looks at the user's rights, writes the audit
+log and signs an order for one restart of this device in this session. The device notes on
+its disk that the order was used, sets safe mode if that is wanted, says that it goes and
+restarts. The session stays open for up to 10 minutes. When the agent is back it is called
+again; it has a new key for the session, signed with the device's own as the first one was,
+and the count of epochs goes on, so no key is ever used twice. **Safe mode** is a boot
+setting and two registry entries that let the agents start there. A note on the disk is
+written before either, and the remote agent takes them back as the first thing it does,
+whatever mode it started in: the restart after that is always a normal one.
 
 **A picture's way.** Desktop Duplication hands over the screen as a texture when it has
 changed; the adapter turns it into NV12 and encodes it, without the picture passing through
 main memory. Where an adapter cannot, the next one is tried, and Microsoft's software
-encoder last. The frame is cut into parts of 32 KB, sealed and sent. The viewer decodes it on
+encoder last. Where there is no H.264, as on Windows Server without Media Foundation, or
+where the viewer has none, Outpost's own codec takes its place: the picture is cut into
+tiles, only those that changed are sent, and each is kept exactly if it is text or lines and
+made coarser if it is not. The session's record says which side lacks H.264. The frame is cut into parts of 32 KB, sealed and sent. The viewer decodes it on
 its adapter and draws that texture. A picture that stands still is sent a few times more,
 sharper each time, and then nothing is sent. The cursor travels by itself.
 
@@ -369,7 +399,7 @@ sharper each time, and then nothing is sent. The cursor travels by itself.
 has waited somewhere. When frames wait the helper lowers quality, then frames per second,
 and while too much is on its way it encodes nothing: the next picture is what the screen
 shows then. When they do not, it goes back up. At most 60
-frames a second and 30 Mbit/s.
+frames a second and 30 Mbit/s, and less if the viewer chose a lower quality.
 
 **The viewer** is one file. Started by itself it stores itself for this user and registers
 the scheme; no administrator is needed. If the server is newer it fetches that viewer,
@@ -536,8 +566,8 @@ on 2,000 while they stay, while 500 of them leave at different moments and while
 server is killed, compares every run with what its device did, and has 50 terminals show
 1 MB each. `ci/load-test.sh BIN updates` has 2,000 devices report 460 updates each and
 install what they need while some leave and some restart, and compares every install and
-every count. `ci/load-test.sh BIN remote` holds 50 remote desktop sessions of 5 Mbit/s for
-five minutes beside 2,000 working agents, and compares every frame. The agents' test also runs a task of each kind, a schedule and a terminal; on
+every count. `ci/load-test.sh BIN remote` holds 50 remote desktop sessions, 20 of
+them with two displays, each display with 5 Mbit/s, for five minutes beside 2,000 working agents, and compares every frame. The agents' test also runs a task of each kind, a schedule and a terminal; on
 Windows it compares the settings of Windows Update before and after each way in which
 Outpost gives them back, and has a real assessment. It installs no updates and restarts
 nothing: that is tested against a fake updater.

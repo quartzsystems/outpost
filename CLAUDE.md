@@ -3,7 +3,8 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md` the ones after it;
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md`, `docs/R0.md` and
+`docs/R1.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
@@ -45,7 +46,10 @@ logos or their UI assets anywhere in code, docs or UI.
 - What gets installed on a device is an **update**, never a "patch", in the UI, the API and
   the docs. Patching is the feature. Tests never change Windows Update's settings, install
   an update or restart anything on a developer's machine: they use the fake updater, and
-  `ci/agent-test.sh` is for CI's runners only.
+  `ci/agent-test.sh` is for CI's runners only. Nor do they take the mouse, the keyboard or the
+  clipboard, or set safe mode: `OUTPOST_TEST_INPUT` and `OUTPOST_TEST_SAFE_MODE` are for CI.
+- A session leaves nothing behind on a device: whatever the viewer can switch on there is held by
+  the helper process, so that Windows takes it back when that ends, and is tested so.
 - Web UI: Mantine for components, forms and hooks, Tabler icons,
   TanStack Router (file routes) and TanStack Query over the generated
   `openapi-fetch` client; `@xterm/xterm` for the terminal. No Tailwind, Sass, CSS-in-JS runtime, other component
@@ -86,13 +90,16 @@ src/database/migrations  NNNN_name.sql, forward-only
 src/platform/facts   what a device is, how it is doing and what it is made of: facts,
                      measuring, inventory
 src/platform/service services on Windows, macOS and Linux; programs that end with all
-                     they started
+                     they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back
-src/platform/capture the screen and the cursor; also a moving test pattern
-src/platform/video   H.264 through the system's codecs; also one that passes pixels on
-src/platform/input   mouse, keyboard, Ctrl+Alt+Del; also one that only writes them down
+src/platform/capture the displays, the cursor and the cover that blanks them; also a moving
+                     test pattern
+src/platform/video   H.264 through the system's codecs; Outpost's own codec, for where there
+                     is none; also one that passes pixels on
+src/platform/input   mouse, keyboard, blocking them, the clipboard; also one that only writes
+                     down
 src/platform/window  what the viewer needs of Windows: keyboard hook, shared pictures
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap

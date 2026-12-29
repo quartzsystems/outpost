@@ -903,6 +903,31 @@ watch_session() {
   awk '$1 == "First" { exit !($2 < 3000) }' "$work/session" || fail "the first picture took 3 s or more"
 }
 
+# The CPU time outpost-remote-agent has used in milliseconds, its memory in KB
+# that it shares with nobody, and how many helpers there are.
+remote_usage() {
+  # shellcheck disable=SC2016
+  powershell.exe -NoProfile -Command '$p = Get-Process outpost-remote-agent
+    $ms = ($p | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+    $kb = (Get-CimInstance Win32_PerfRawData_PerfProc_Process |
+      Where-Object Name -like "outpost-remote-agent*" | Measure-Object WorkingSetPrivate -Sum).Sum / 1KB
+    $helpers = @(Get-CimInstance Win32_Process |
+      Where-Object { $_.Name -eq "outpost-remote-agent.exe" -and $_.CommandLine -match "helper" }).Count
+    "{0:F0} {1:F0} {2}" -f $ms, $kb, $helpers' | tr -d '\r'
+}
+
+without_a_session() {
+  local before cpu kb helpers
+  read -r before kb helpers <<< "$(remote_usage)"
+  sleep 20
+  read -r cpu kb helpers <<< "$(remote_usage)"
+  echo "outpost-remote-agent: $((cpu - before)) ms of CPU in 20 s, $((kb / 1024)) MB, $helpers helpers"
+  [ "$helpers" -eq 0 ] || fail "a helper runs without a session"
+  # A thousandth of one core, and what the clock of Windows cannot tell apart.
+  [ $((cpu - before)) -lt 50 ] || fail "it uses the CPU without a session"
+  [ "$kb" -lt $((20 * 1024)) ] || fail "it uses 20 MB or more without a session"
+}
+
 remote_sessions() {
   if [ "$system" != windows ]; then
     say "remote desktop is not available here"
@@ -918,6 +943,18 @@ remote_sessions() {
   wait_for 45 "/remote/devices/$id/sessions" '.items[0] | .ended_at != null and .bytes_to_viewer > 0 and
     (.encoder | length > 0)' "the session is on record"
   call GET "/remote/devices/$id/sessions" | jq '.items[0]'
+  # Windows Server has no H.264 until Media Foundation is added.
+  local made='"h264" and .lacks_h264 == ""'
+  [ -f /c/Windows/System32/mfplat.dll ] || made='"tiles" and .lacks_h264 == "device"'
+  wait_for 5 "/remote/devices/$id/sessions" ".items[0] | .codec == $made" "its codec is the right one"
+
+  say "a session with a viewer that has no H.264"
+  watch_session --no-h264
+  wait_for 45 "/remote/devices/$id/sessions" '.items[0] | .ended_at != null and .codec == "tiles" and
+    .lacks_h264 == "viewer"' "it was sent Outpost's own codec"
+
+  say "without a session"
+  without_a_session
 }
 
 new_token() {

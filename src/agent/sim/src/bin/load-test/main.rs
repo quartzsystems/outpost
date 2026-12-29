@@ -31,8 +31,8 @@
 //! quarter lose their connection and a tenth restart in the middle of an
 //! install.
 //!
-//! The fourth holds 50 remote desktop sessions of 5 Mbit/s for SECONDS (300)
-//! while all of them do their work.
+//! The fourth holds 50 remote desktop sessions for SECONDS (300) while all of
+//! them do their work. 20 of them show two displays; each display has 5 Mbit/s.
 
 mod admin;
 mod device;

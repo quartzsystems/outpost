@@ -176,7 +176,8 @@ impl Session {
             () = connected => {}
             () = helpers.keep_one() => {}
             Ok(_) = revoked.wait_for(|r| *r) => {}
-            Ok(_) = stopped.wait_for(|s| *s) => {}
+            // Also when the agent that began it is no longer there.
+            _ = stopped.wait_for(|s| *s) => {}
         }
         helpers.leave().await;
         Ok(())

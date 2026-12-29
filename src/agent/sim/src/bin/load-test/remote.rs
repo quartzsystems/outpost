@@ -32,8 +32,11 @@ use wire::{
 use crate::{Outcome, Until, admin::Admin, check, connect, enroll, lock, memory, shown_online};
 
 const SESSIONS: u32 = 50;
+/// So many of them show two displays at once, each like the others' one.
+const WITH_TWO: u32 = 20;
+const DISPLAYS: u32 = SESSIONS + WITH_TWO;
 const FRAMES_PER_SECOND: u32 = 60;
-/// 5 Mbit/s.
+/// 5 Mbit/s for a display.
 const FRAME_BYTES: usize = 5_000_000 / 8 / FRAMES_PER_SECOND as usize;
 /// Every so many frames there is one as large as a whole picture.
 const LARGE_EVERY: u64 = 600;
@@ -44,6 +47,17 @@ const THROUGH: Duration = Duration::from_millis(20);
 /// By how much more memory the server may use than when all had begun.
 const GROWN: u64 = 32 << 20;
 const JOINED_WITHIN: Duration = Duration::from_secs(20);
+
+/// How many displays session `n` shows.
+fn displays(n: u32) -> u32 {
+    if n < WITH_TWO { 2 } else { 1 }
+}
+
+/// Whose frame `number` of session `n` is: they take turns.
+fn display(n: u32, number: u64) -> u32 {
+    let turn = (number + 1) % u64::from(displays(n));
+    u32::try_from(turn).unwrap_or(0) + 1
+}
 
 /// What frame `number` of session `n` has in it.
 fn frame(n: u32, number: u64) -> Vec<u8> {
@@ -77,7 +91,32 @@ fn now_us(began: Instant) -> i64 {
     i64::try_from(began.elapsed().as_micros()).unwrap_or(i64::MAX)
 }
 
-/// The device: a frame at every tick, until then. Returns how many, and how
+/// Sends one frame, in parts.
+async fn say(side: &mut DeviceSide, n: u32, number: u64, began: Instant) -> Result<(), sim::Error> {
+    let data = frame(n, number);
+    let sent_us = now_us(began);
+    let mut offset = 0;
+    for part in data.chunks(wire::remote::MAX_PART_BYTES) {
+        let last = offset + part.len() == data.len();
+        let part = FramePart {
+            display: display(n, number),
+            number,
+            offset: u32::try_from(offset).unwrap_or(0),
+            size: u32::try_from(data.len()).unwrap_or(0),
+            key: data.len() == LARGE_BYTES,
+            data: part.to_vec().into(),
+            times: last.then(|| FrameTimes {
+                sent_us,
+                ..FrameTimes::default()
+            }),
+        };
+        offset += part.data.len();
+        side.link.seal(&DeviceMessage::from(part)).await?;
+    }
+    Ok(())
+}
+
+/// The device: a frame of every display at every tick, until then. Returns how many, and how
 /// many of them the viewer said it had seen.
 async fn send(
     mut side: DeviceSide,
@@ -91,23 +130,9 @@ async fn send(
     loop {
         tokio::select! {
             _ = tick.tick(), if Instant::now() < until => {
-                sent += 1;
-                let data = frame(n, sent);
-                let sent_us = now_us(began);
-                let mut offset = 0;
-                for part in data.chunks(wire::remote::MAX_PART_BYTES) {
-                    let last = offset + part.len() == data.len();
-                    let part = FramePart {
-                        display: 1,
-                        number: sent,
-                        offset: u32::try_from(offset).unwrap_or(0),
-                        size: u32::try_from(data.len()).unwrap_or(0),
-                        key: data.len() == LARGE_BYTES,
-                        data: part.to_vec().into(),
-                        times: last.then(|| FrameTimes { sent_us, ..FrameTimes::default() }),
-                    };
-                    offset += part.data.len();
-                    side.link.seal(&DeviceMessage::from(part)).await?;
+                for _ in 0..displays(n) {
+                    sent += 1;
+                    say(&mut side, n, sent, began).await?;
                 }
             }
             message = side.link.opened() => {
@@ -144,6 +169,9 @@ async fn receive(
         if part.number != went.frames + 1 || part.offset as usize != data.len() {
             return Err(other("a part is out of order"));
         }
+        if part.display != display(n, part.number) {
+            return Err(other("a frame is another display's"));
+        }
         data.extend_from_slice(&part.data);
         let Some(times) = part.times else { continue };
         went.through.push(now_us(began) - times.sent_us);
@@ -154,7 +182,7 @@ async fn receive(
         went.bytes += data.len() as u64;
         data.clear();
         let seen = FrameSeen {
-            display: 1,
+            display: part.display,
             number: part.number,
         };
         viewer.link.seal(&ViewerMessage::from(seen)).await?;
@@ -293,11 +321,11 @@ pub async fn run(
 
     let bytes: u64 = went.iter().map(|w| w.bytes).sum();
     let frames: u64 = went.iter().map(|w| w.frames).sum();
-    let rate = |of: f64| of / time.as_secs_f64() / f64::from(SESSIONS);
+    let rate = |of: f64| of / time.as_secs_f64() / f64::from(DISPLAYS);
     #[allow(clippy::cast_precision_loss)]
     let (megabits, pace) = (rate(bytes as f64 * 8.0 / 1e6), rate(frames as f64));
     met &= check(
-        "every frame of 50 sessions arrives in order and as it was",
+        "every frame of 50 sessions, 20 with two displays, arrives in order and as it was",
         failed.is_empty() && went.len() == SESSIONS as usize,
         &format!(
             "{frames} frames, {} sessions failed, {} joined",
@@ -309,7 +337,7 @@ pub async fn run(
         println!("     the first failure: {e}");
     }
     met &= check(
-        "each at 5 Mbit/s",
+        "each display at 5 Mbit/s",
         megabits >= 4.75,
         &format!("{megabits:.2} Mbit/s, {pace:.1} frames a second"),
     );

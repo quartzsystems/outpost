@@ -55,6 +55,16 @@ All notable changes to Outpost are recorded here. Add entries under
   sign-in screen and elevation prompts, sends Ctrl+Alt+Del, comes back after a lost
   connection and is encrypted between viewer and device. Every session is on record, on the
   device's Remote Sessions tab.
+- Remote desktop shows all of a device's monitors at once or one of them, and any of them in
+  a window of its own. The View panel also has the quality, the zoom and the logon sessions
+  on the device.
+- During a remote desktop session: share the clipboard, type it as keystrokes, block the
+  device's own mouse and keyboard, blank its screens, keep it awake, only watch, and restart
+  it, also into safe mode, with the picture coming back by itself. All of it is undone when
+  the session ends, and what was used is on the session's page.
+- Remote desktop works on Windows Server without Media Foundation, with a codec of
+  Outpost's own.
+- The viewer uses less than half the memory it did.
 - The server may hold up to 65,536 open files, for the agents' connections.
 - A server short of memory no longer calls a right password wrong when signing in; it
   answers with an error.

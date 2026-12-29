@@ -272,6 +272,19 @@ impl Real {
         runs.extend([agent.abort_handle(), standing.abort_handle()]);
     }
 
+    /// The device looks for the server at this address from now on.
+    async fn is_told_of(&self, server: &str) {
+        let path = self.dir.path().join("device.toml");
+        let mut identity = link::Identity::load(&path).unwrap();
+        identity.server_url = server.into();
+        identity.save(&path).unwrap();
+        sqlx::query("update rmm_devices set server_host = $1")
+            .bind(server.replacen("http://", "", 1))
+            .execute(&self.bed.app.pool)
+            .await
+            .unwrap();
+    }
+
     async fn goes_down(&self) {
         for run in self.runs.lock().unwrap().drain(..) {
             run.abort();
@@ -1150,6 +1163,51 @@ async fn no_switch_outlives_its_session(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_killed_helper_leaves_nothing_on_and_the_next_takes_over(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, seen, heard, viewer) = all_on(&real, options).await;
+    say.send(Command::Show(showing(&[1]))).unwrap();
+    seen.more(1).await;
+    heard.lock().unwrap().clear();
+    real.stage.kill_helper();
+    undone(&real.input, &real.held, LIMIT).await;
+    // Another one is there, with what the viewer had switched on.
+    hears(&heard, Heard::On(SWITCHES.to_vec()), LIMIT).await;
+    assert_eq!(is_on(&real.input, &real.held), [true; 3]);
+    seen.more(1).await;
+    say.send(Command::End("done".into())).unwrap();
+    undone(&real.input, &real.held, LIMIT).await;
+    viewer.await.unwrap();
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_agent_that_is_stopped_leaves_nothing_on(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (_say, _, _, viewer) = all_on(&real, options).await;
+    real.goes_down().await;
+    undone(&real.input, &real.held, Duration::from_secs(2)).await;
+    viewer.abort();
+}
+
+/// The device gives the server half a minute to come back, and so does this.
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_server_that_is_gone_leaves_nothing_on(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    real.is_told_of(&line.address).await;
+    let options = real.start(&real.bed.server).await;
+    let (_say, _, _, viewer) = all_on(&real, options).await;
+    // Nobody listens there.
+    real.is_told_of("http://127.0.0.1:9").await;
+    line.cut();
+    let limit = wire::remote::AWAY_LIMIT + Duration::from_secs(10);
+    undone(&real.input, &real.held, limit).await;
+    viewer.abort();
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
 async fn switches_go_along_and_come_back(pool: PgPool) {
     let real = Real::new(pool).await;
     let line = Line::to(&real.bed.server).await;
@@ -1458,6 +1516,101 @@ impl Kit for ThisScreen {
     fn clipboard(&self, _hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Err("not while measuring".into())
     }
+}
+
+/// Not a test: each quality in both codecs, with a pattern of which all moves
+/// and with this computer's screen as it is.
+#[cfg(windows)]
+#[sqlx::test(migrator = "db::MIGRATOR")]
+#[ignore = "measures"]
+async fn measure_qualities(pool: PgPool) {
+    let input = Recorder::default();
+    let real = Real::with(pool, ThisScreen(input.clone()), input).await;
+    for (pattern, seconds) in [(true, 6), (false, 6)] {
+        for quality in [Quality::Low, Quality::Medium, Quality::High] {
+            for codec in [Codec::H264, Codec::Tiles] {
+                let mut options = real.start(&real.bed.server).await;
+                options.start = StartStream {
+                    pattern,
+                    pattern_width: 1920,
+                    pattern_height: 1080,
+                    quality: quality.into(),
+                    codecs: vec![codec.into()],
+                    ..StartStream::default()
+                };
+                let limit = Duration::from_secs(seconds);
+                let report = headless::view(options, u64::MAX, limit).await;
+                let what = if pattern { "pattern" } else { "screen" };
+                println!("\n== {what}, {quality:?}, {codec:?}\n{report}");
+                real.reason().await;
+            }
+        }
+    }
+}
+
+/// Not a test: from choosing a display or a logon session of this computer to
+/// its first picture. The other session is a pretended one with the same
+/// screen, so that the time Windows takes to start a helper is not in it.
+#[cfg(windows)]
+#[sqlx::test(migrator = "db::MIGRATOR")]
+#[ignore = "measures"]
+async fn measure_choosing(pool: PgPool) {
+    let input = Recorder::default();
+    let real = Real::with(pool, ThisScreen(input.clone()), input.clone()).await;
+    real.stage.all().push(PretendSession {
+        about: LogonSession {
+            id: 2,
+            user: "ben".into(),
+            console: false,
+            active: true,
+            unavailable: String::new(),
+        },
+        kit: Arc::new(ThisScreen(input)),
+    });
+    let options = real.start(&real.bed.server).await;
+    let (say, pictures, heard, viewer) = watch(options);
+    let displays: Vec<u32> = capture::displays().unwrap().iter().map(|d| d.id).collect();
+    let first = async |display: u32, start: StartStream, what: &str| {
+        heard.lock().unwrap().clear();
+        let began = Instant::now();
+        say.send(Command::Show(start)).unwrap();
+        // One of the stream before may still be on its way.
+        let mut before = None;
+        while before.is_none_or(|n| pictures.count(display) == n) {
+            assert!(began.elapsed() < LIMIT, "{what} is not shown");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let is_new = |h: &Heard| matches!(h, Heard::Stream(d, ..) if *d == display);
+            if before.is_none() && heard.lock().unwrap().iter().any(is_new) {
+                before = Some(pictures.count(display));
+            }
+        }
+        println!("{what:<34} {:>6.0} ms", began.elapsed().as_secs_f64() * 1e3);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    if let [one, two, ..] = displays[..] {
+        for _ in 0..3 {
+            first(two, showing(&[two]), "Another display").await;
+            first(one, showing(&[one]), "Back to the first").await;
+            first(
+                two,
+                showing(&[one, two]),
+                "A second display beside the first",
+            )
+            .await;
+            say.send(Command::Show(showing(&[one]))).unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    for session in [2, 0, 2, 0] {
+        let start = StartStream {
+            windows_session: session,
+            ..showing(&displays[..1])
+        };
+        first(displays[0], start, "Another logon session").await;
+    }
+    say.send(Command::End("done".into())).unwrap();
+    viewer.await.unwrap();
 }
 
 /// Not a test but how `just measure-remote` measures: how long the mouse and
