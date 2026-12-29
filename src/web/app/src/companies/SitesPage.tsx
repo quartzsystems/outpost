@@ -72,7 +72,7 @@ function Sites({ company }: { company: CompanyDetail }) {
     { key: "address", header: "Address", sortValue: address, render: address },
     {
       key: "devices",
-      header: "Devices",
+      header: "Agents",
       width: "8rem",
       sortValue: (s) => s.device_count,
       render: (s) => s.device_count,

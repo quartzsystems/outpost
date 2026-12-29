@@ -190,9 +190,11 @@ describe("Companies", () => {
     expect(await screen.findByText(/No sites yet/)).toBeTruthy();
     expect(router.state.location.pathname).toBe(`${home}/sites`);
     expect(document.title).toBe("Sites — Acme Corp — Outpost");
+    expect(screen.getByRole("tab", { name: "Sites", selected: true })).toBeTruthy();
     await user.click(screen.getByRole("tab", { name: "Agents" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Agents" })).toBeTruthy();
     expect(router.state.location.pathname).toBe(`${home}/agents`);
+    expect(screen.getByRole("tab", { name: "Agents", selected: true })).toBeTruthy();
     expect(crumbs()).toEqual(["Companies", "Acme Corp", "Agents"]);
   });
 

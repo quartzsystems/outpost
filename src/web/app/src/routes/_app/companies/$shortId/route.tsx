@@ -36,7 +36,7 @@ function CompanyLayout() {
   });
   const tab = useMatches({
     select: (matches) =>
-      TABS.find((t) => matches.some((m) => m.routeId === `/_app${t.to}`))?.value ?? "info",
+      TABS.find((t) => matches.at(-1)?.routeId === `/_app${t.to}`)?.value ?? "info",
   });
   const error = query.error;
   const missing = error instanceof ApiProblem && (error.status === 404 || error.status === 403);
