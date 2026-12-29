@@ -4,6 +4,8 @@
 
 //! Colors and sizes, by the graphics adapter.
 
+use std::sync::Arc;
+
 use capture::Device;
 use windows::{
     Win32::{
@@ -48,9 +50,9 @@ pub enum To {
     Screen,
 }
 
-/// So many pictures are kept at once: one that is still shown or encoded is
-/// not written over.
-const RING: usize = 4;
+/// So many pictures are kept at once. One that somebody still has is not
+/// written over; if they have them all, the oldest is.
+const RING: usize = 6;
 
 pub struct Converter {
     video_device: ID3D11VideoDevice,
@@ -58,6 +60,8 @@ pub struct Converter {
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
     ring: Vec<ID3D11Texture2D>,
+    /// Who still has which of them.
+    held: [Arc<()>; RING],
     next: usize,
     odd: Option<Odd>,
 }
@@ -243,18 +247,29 @@ impl Converter {
             video_context,
             enumerator,
             processor,
+            held: std::array::from_fn(|_| Arc::default()),
             next: 0,
         })
     }
 
+    /// Keeps the last picture as it is.
+    pub fn hold(&self) -> Arc<()> {
+        self.held[self.next].clone()
+    }
+
     /// Converts a picture, the one at `slice` if it is one of several in a
-    /// texture. The result is good until so many more were converted.
+    /// texture. The result is good for as long as [`Converter::hold`] is held,
+    /// or until the next.
     pub fn convert(
         &mut self,
         from: &ID3D11Texture2D,
         slice: u32,
     ) -> Result<&ID3D11Texture2D, Error> {
-        self.next = (self.next + 1) % self.ring.len();
+        let after = |by: usize| (self.next + by) % RING;
+        self.next = (1..=RING)
+            .map(after)
+            .find(|i| Arc::strong_count(&self.held[*i]) == 1)
+            .unwrap_or(after(1));
         let to = &self.ring[self.next];
         let from = match &self.odd {
             Some(odd) if odd.to == To::Video => odd.enlarge(from),
@@ -356,7 +371,10 @@ mod tests {
         let size = (width, height);
         let row = width as usize;
         let from = device.upload(&bitmap).unwrap();
-        let mut to = Converter::new(&device, size, To::Video).unwrap();
+        let Ok(mut to) = Converter::new(&device, size, To::Video) else {
+            eprintln!("this system's graphics adapter has no video processor");
+            return;
+        };
         let mut back = Converter::new(&device, size, To::Screen).unwrap();
         let nv12 = to.convert(&from, 0).unwrap().clone();
         let mut theirs = vec![0; nv12_size(row, height)];
@@ -366,6 +384,7 @@ mod tests {
         let screen = Texture {
             texture: back.convert(&nv12, 0).unwrap().clone(),
             device: device.clone(),
+            held: back.hold(),
         };
         let theirs_back = Pixels::Texture(screen).to_memory().unwrap();
         let ours_back = from_nv12(&theirs, row, height as usize, width, height);

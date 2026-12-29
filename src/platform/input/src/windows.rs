@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::{
         KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
         MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
-        MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput,
+        MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VK_PAUSE,
     },
     WindowsAndMessaging::{
         GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
@@ -23,6 +23,9 @@ use windows_sys::Win32::UI::{
 };
 
 use crate::{Act, Button, Error, Input};
+
+/// Num Lock's place in the PC's scan code set 1.
+const NUM_LOCK: u16 = 0x45;
 
 pub struct Session;
 
@@ -106,8 +109,10 @@ fn inputs(act: Act, desktop: Desktop, swapped: bool) -> Vec<INPUT> {
             extended,
             down,
         } => {
-            let mut flags = KEYEVENTF_SCANCODE;
-            if extended {
+            // Pause has a code of its own only by name: see `KeyChanged`.
+            let pause = extended && code == NUM_LOCK;
+            let mut flags = if pause { 0 } else { KEYEVENTF_SCANCODE };
+            if extended && !pause {
                 flags |= KEYEVENTF_EXTENDEDKEY;
             }
             if !down {
@@ -117,7 +122,7 @@ fn inputs(act: Act, desktop: Desktop, swapped: bool) -> Vec<INPUT> {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: INPUT_0 {
                     ki: KEYBDINPUT {
-                        wVk: 0,
+                        wVk: if pause { VK_PAUSE } else { 0 },
                         wScan: code,
                         dwFlags: flags,
                         time: 0,
@@ -213,6 +218,22 @@ mod tests {
             key.dwFlags,
             KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
         );
+    }
+
+    #[test]
+    fn pause_and_num_lock_are_two_keys() {
+        let key = |extended| {
+            let act = Act::Key {
+                code: NUM_LOCK,
+                extended,
+                down: true,
+            };
+            // SAFETY: a key was asked for, so that is what it holds.
+            let key = unsafe { inputs(act, DESKTOP, false)[0].Anonymous.ki };
+            (key.wVk, key.dwFlags)
+        };
+        assert_eq!(key(false), (0, KEYEVENTF_SCANCODE));
+        assert_eq!(key(true), (VK_PAUSE, 0));
     }
 
     #[test]

@@ -208,7 +208,8 @@ message KeyChanged {
   uint32 display = 1;
   // As the PC's scan code set 1 counts, without a prefix.
   uint32 scan_code = 2;
-  // It has the prefix E0.
+  // It has the prefix E0. Pause, which has a sequence of its own, counts as
+  // Num Lock's code with it.
   bool extended = 3;
   bool down = 4;
   InputTag tag = 5;

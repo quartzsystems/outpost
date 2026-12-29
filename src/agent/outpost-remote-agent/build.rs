@@ -11,5 +11,7 @@ fn main() {
     if is("CARGO_CFG_TARGET_OS", "windows") && is("CARGO_CFG_TARGET_ENV", "msvc") {
         println!("cargo::rustc-link-arg-bins=/DELAYLOAD:mfplat.dll");
         println!("cargo::rustc-link-arg-bins=delayimp.lib");
+        // Not everything built from here uses it, such as the tests.
+        println!("cargo::rustc-link-arg-bins=/IGNORE:4199");
     }
 }

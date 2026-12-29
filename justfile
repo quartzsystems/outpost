@@ -113,13 +113,25 @@ install-test image:
 # 2,000 simulated agents against a release build of the server: ten minutes of
 # work, five and a half away, and their return. Or `just load-test tasks`: tasks
 # and terminals, about two minutes; or `just load-test updates`: updates, about
-# four. In a database of its own.
+# four; or `just load-test remote`: remote desktop sessions beside the agents,
+# about seven. In a database of its own.
 load-test *arguments: db-up
     sqlx database drop -y --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     sqlx database create --database-url "$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")"
     mkdir -p src/web/app/dist
     cargo build --release --locked -p outpost -p sim
     DATABASE_URL="$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")" ci/load-test.sh "${CARGO_TARGET_DIR:-target}/release" {{arguments}}
+
+# Shows this computer (Windows) in the viewer, through a server and a device of
+# its own, and says how long every stage took once the window is closed. More
+# for the viewer, such as `--seconds 60 --software` or `--pattern 2560x1440`;
+# see `outpost-viewer --help`. Input is not acted on.
+measure-remote *options: db-up
+    cargo build --profile measure --locked -p outpost-viewer
+    mkdir -p .dev
+    OUTPOST_VIEWER="$(cygpath -w "$PWD/${CARGO_TARGET_DIR:-target}/measure/outpost-viewer.exe")" \
+      OUTPOST_VIEWER_OPTIONS="--record $(cygpath -w "$PWD/.dev/measured.csv") {{options}}" \
+      cargo nextest run --cargo-profile measure --locked -p api --test remote_whole --run-ignored only --no-capture measure
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.

@@ -76,9 +76,8 @@ struct H264Decoder {
     name: String,
     width: u32,
     height: u32,
-    /// With the adapter that decodes.
-    adapter: Option<(Device, IMFDXGIDeviceManager)>,
-    converter: Option<Converter>,
+    /// The adapter that decodes, and what makes its pictures ones to show.
+    adapter: Option<(Device, IMFDXGIDeviceManager, Converter)>,
     /// How large a buffer it needs from us, if it has none itself.
     needs: Option<u32>,
     time: i64,
@@ -117,7 +116,10 @@ impl H264Decoder {
                 if !aware {
                     return Err(Error("it does not use the graphics adapter".into()));
                 }
-                Some((device.clone(), share(&transform, device)?))
+                // Not every adapter can: those of virtual machines often have
+                // no video processor. Better known now than at a picture.
+                let converter = Converter::new(device, (width, height), To::Screen)?;
+                Some((device.clone(), share(&transform, device)?, converter))
             }
         };
         let mut decoder = Self {
@@ -126,7 +128,6 @@ impl H264Decoder {
             width,
             height,
             adapter,
-            converter: None,
             needs: None,
             time: 0,
         };
@@ -232,7 +233,9 @@ impl H264Decoder {
     fn pixels(&mut self, sample: &IMFSample) -> Result<Pixels, Error> {
         // SAFETY: a plain call on an interface that is alive.
         let buffer = unsafe { sample.GetBufferByIndex(0) }.map_err(failed("a picture"))?;
-        if let (Some((device, _)), Ok(surface)) = (&self.adapter, buffer.cast::<IMFDXGIBuffer>()) {
+        if let (Some((device, _, converter)), Ok(surface)) =
+            (&mut self.adapter, buffer.cast::<IMFDXGIBuffer>())
+        {
             let mut texture: Option<ID3D11Texture2D> = None;
             // SAFETY: the out-pointer is to a live variable that takes what
             // is asked for by its id.
@@ -243,16 +246,10 @@ impl H264Decoder {
                 surface.GetSubresourceIndex().map_err(failed("a picture"))?
             };
             let texture = texture.ok_or_else(nothing)?;
-            let converter = match &mut self.converter {
-                Some(converter) => converter,
-                none => {
-                    let size = (self.width, self.height);
-                    none.insert(Converter::new(device, size, To::Screen)?)
-                }
-            };
             return Ok(Pixels::Texture(Texture {
                 texture: converter.convert(&texture, slice)?.clone(),
                 device: device.clone(),
+                held: converter.hold(),
             }));
         }
         self.copied(&buffer)

@@ -197,9 +197,7 @@ mod tests {
         let mut pattern = Pattern::new(640, 360);
         for expected in 1..=5 {
             let change = pattern.next(Duration::from_secs(1)).unwrap();
-            let Pixels::Memory(bitmap) = change.picture.unwrap().pixels else {
-                panic!("not in memory");
-            };
+            let bitmap = change.picture.unwrap().pixels.to_memory().unwrap();
             assert_eq!(read(&bitmap), Some(expected));
         }
         let mut bitmap = Bitmap::new(NARROWEST, 120);

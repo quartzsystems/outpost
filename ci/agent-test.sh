@@ -5,9 +5,10 @@
 
 # End-to-end test of the agents on the system this runs on: installs them as
 # real services, compares what they report with what the system says, fills a
-# volume with and without a connection, runs tasks and opens a terminal, has
-# Windows' updates assessed and its settings changed and put back, updates the
-# agents, breaks an update and removes them again.
+# volume with and without a connection, runs tasks and opens a terminal, holds
+# remote desktop sessions with the viewer from the server, has Windows' updates
+# assessed and its settings changed and put back, updates the agents and the
+# viewer, breaks an update and removes them again.
 #
 #   sudo ci/agent-test.sh BIN AGENTS AGENTS_NEXT
 #
@@ -891,6 +892,33 @@ updates() {
 }
 
 # A new token for the site.
+# One session, from the click until the viewer has checked 300 pictures of the
+# pattern. More for the viewer comes behind.
+watch_session() {
+  local link
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
+  "$work/outpost-viewer.exe" "$link" --headless --pattern 1280x720 --pictures 300 --seconds 60 "$@" |
+    tee "$work/session" || fail "the session did not go well"
+  grep -q "Checked  *0 wrong, 0 lost" "$work/session" || fail "not every picture was right"
+}
+
+remote_sessions() {
+  if [ "$system" != windows ]; then
+    say "remote desktop is not available here"
+    return
+  fi
+  say "the viewer, from the server"
+  curl -sS --fail-with-body -o "$work/outpost-viewer.exe" "${API%/api/v1}/download/viewer/windows"
+  cmp "$work/outpost-viewer.exe" "$work/current/outpost-viewer-windows-x86_64.exe" || fail "it is another viewer"
+  chmod +x "$work/outpost-viewer.exe"
+
+  say "a session with the installed agent"
+  watch_session --software
+  wait_for 45 "/remote/devices/$id/sessions" '.items[0] | .ended_at != null and .bytes_to_viewer > 0 and
+    (.encoder | length > 0)' "the session is on record"
+  call GET "/remote/devices/$id/sessions" | jq '.items[0]'
+}
+
 new_token() {
   call POST /rmm/enrollment-tokens \
     "{\"company_id\":\"$company\",\"site_id\":\"$site\"${1:-}}" > "$work/token.json"
@@ -985,6 +1013,7 @@ main() {
 
   monitoring
   tasks
+  remote_sessions
   updates
 
   say "a service that is stopped shows as offline"
@@ -997,6 +1026,12 @@ main() {
   say "update to $next"
   start_server "$work/next"
   online 90 "$next"
+  if [ "$system" = windows ]; then
+    say "the viewer updates itself first"
+    watch_session --software
+    grep -q "Updating from $current to $next" "$work/session" || fail "it did not update itself"
+    cmp "$work/outpost-viewer.exe" "$work/next/outpost-viewer-windows-x86_64.exe" || fail "it is not the new viewer"
+  fi
 
   say "an update that does not work is rolled back"
   start_server "$work/broken"

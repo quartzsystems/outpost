@@ -21,7 +21,7 @@
 # signs SHA256SUMS (SHA256SUMS.asc) after this; see docs/releasing.md.
 #
 # --agents names a directory from `ci/agents.sh sign` with the agents and
-# installers for every system; the packages carry it. --local-agents makes one
+# installers for every system and the viewer; the packages carry it. --local-agents makes one
 # with Linux agents only, signed by a throwaway key: enough to try a package
 # on this machine, not to publish it.
 #
@@ -70,6 +70,9 @@ given_agents() {
       cp "$1/$file" "$AGENTS/"
     done
   done
+  file=outpost-viewer-windows-x86_64.exe
+  [ -s "$1/$file" ] || die "$1/$file is missing"
+  cp "$1/$file" "$AGENTS/"
   cp "$1/manifest.json" "$1/manifest.sig" "$AGENTS/"
 }
 

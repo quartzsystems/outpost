@@ -8,7 +8,7 @@
 use std::{fmt, sync::mpsc as blocking, thread, time::Duration};
 
 use capture::{Pixels, pattern};
-use session::timing::now_us;
+use session::timing::{now_us, percentile};
 use tokio::{sync::mpsc, time::sleep};
 use wire::remote::{Codec, StreamStarted, Usage};
 
@@ -21,6 +21,8 @@ use crate::{
 #[derive(Default)]
 pub struct Report {
     pub pictures: u64,
+    /// The pictures' numbers were read, so that the next three say something.
+    pub checked: bool,
     /// Pictures whose number could not be read, or went backwards.
     pub wrong: u64,
     /// Pictures of the pattern that were never sent, as counted here and as
@@ -40,9 +42,16 @@ pub struct Report {
     /// Every picture, if they are wanted.
     pub shown: Vec<Shown>,
     pub usage: Vec<Usage>,
+    /// How much the viewer itself used.
+    pub viewer: Vec<Usage>,
+    /// How long input took until the device had acted on it, in microseconds.
+    pub input: Vec<i64>,
     pub round_trip_us: i64,
     pub notices: Vec<String>,
     pub ended: String,
+    /// The server has a newer viewer, which was to be there first: this is its
+    /// version, and the ticket is still good.
+    pub newer: Option<String>,
 }
 
 impl fmt::Display for Report {
@@ -63,20 +72,27 @@ impl fmt::Display for Report {
             self.pictures as f64 / seconds,
             self.bytes as f64 * 8.0 / seconds / 1e6,
         )?;
-        writeln!(
-            f,
-            "Checked    {} wrong, {} lost, {} skipped at the source ({} by its own count)",
-            self.wrong, self.lost, self.skipped, self.dropped,
-        )?;
-        writeln!(f, "First      {:.0} ms", self.first_us as f64 / 1e3)?;
-        writeln!(f, "Round trip {:.2} ms", self.round_trip_us as f64 / 1e3)?;
-        if !self.usage.is_empty() {
-            let count = self.usage.len() as f32;
-            let cpu = self.usage.iter().map(|u| u.cpu_percent).sum::<f32>() / count;
-            let most = self.usage.iter().map(|u| u.memory_bytes).max().unwrap_or(0);
+        if self.checked {
             writeln!(
                 f,
-                "Helper     {cpu:.1}% of a core, {} MB at most",
+                "Checked    {} wrong, {} lost, {} skipped at the source ({} by its own count)",
+                self.wrong, self.lost, self.skipped, self.dropped,
+            )?;
+        } else {
+            writeln!(f, "Given up   {} at the source", self.dropped)?;
+        }
+        writeln!(f, "First      {:.0} ms", self.first_us as f64 / 1e3)?;
+        writeln!(f, "Round trip {:.2} ms", self.round_trip_us as f64 / 1e3)?;
+        for (name, usage) in [("Device", &self.usage), ("Viewer", &self.viewer)] {
+            if usage.is_empty() {
+                continue;
+            }
+            let count = usage.len() as f32;
+            let cpu = usage.iter().map(|u| u.cpu_percent).sum::<f32>() / count;
+            let most = usage.iter().map(|u| u.memory_bytes).max().unwrap_or(0);
+            writeln!(
+                f,
+                "{name}     {cpu:.1}% of a core, {} MB at most",
                 most >> 20
             )?;
         }
@@ -90,6 +106,17 @@ impl fmt::Display for Report {
                     most as f64 / 1e3
                 )?;
             }
+        }
+        let mut input = self.input.clone();
+        if let (Some(median), Some(most)) =
+            (percentile(&mut input, 0.5), percentile(&mut input, 0.95))
+        {
+            writeln!(
+                f,
+                "Input      {:>9.2} {:>8.2}",
+                median as f64 / 1e3,
+                most as f64 / 1e3
+            )?;
         }
         for notice in &self.notices {
             writeln!(f, "Notice     {notice}")?;
@@ -144,7 +171,10 @@ fn look(
     enough: &mpsc::UnboundedSender<Command>,
     began: i64,
 ) -> Report {
-    let mut report = Report::default();
+    let mut report = Report {
+        checked: true,
+        ..Report::default()
+    };
     let mut decoder = None;
     let (mut last_frame, mut last_number) = (0, 0);
     let mut first_shown = 0;
@@ -213,6 +243,10 @@ fn look(
             Event::RoundTrip(round) => report.round_trip_us = round,
             Event::Notice(notice) => report.notices.push(notice),
             Event::State(State::Ended(reason)) => report.ended = reason,
+            Event::State(State::UpdateOffered(version)) => {
+                report.newer = Some(version);
+                let _ = enough.send(Command::End("a newer viewer is needed".into()));
+            }
             _ => {}
         }
     }

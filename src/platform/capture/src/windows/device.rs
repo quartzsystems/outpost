@@ -4,6 +4,8 @@
 
 //! Graphics adapters, and pictures on them.
 
+use std::sync::Arc;
+
 use windows::{
     Win32::{
         Foundation::HMODULE,
@@ -246,6 +248,9 @@ fn id(adapter: &IDXGIAdapter) -> Option<[u8; 8]> {
 pub struct Texture {
     pub texture: ID3D11Texture2D,
     pub device: Device,
+    /// Whoever writes pictures leaves this one alone for as long as somebody
+    /// has it.
+    pub held: Arc<()>,
 }
 
 impl Texture {

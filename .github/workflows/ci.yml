@@ -125,7 +125,7 @@ jobs:
           OUTPOST_TEST_INPUT: 1
         run: >-
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
-          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p capture -p video -p input -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup
+          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p capture -p video -p input -p window -p client -p outpost-viewer -p outpost-agent -p outpost-remote-agent -p outpost-setup
       - name: Build for the tests, as this version and the next
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
@@ -279,6 +279,7 @@ jobs:
           - { part: monitoring, arguments: "" }
           - { part: tasks, arguments: tasks }
           - { part: updates, arguments: updates }
+          - { part: remote, arguments: remote }
     env:
       DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
     steps:

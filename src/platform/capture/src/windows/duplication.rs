@@ -5,7 +5,7 @@
 //! Desktop Duplication: the graphics adapter hands over each new picture of a
 //! display, and what its cursor does.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use windows::{
     Win32::{
@@ -218,6 +218,9 @@ impl Source for Duplication {
                 pixels: Pixels::Texture(Texture {
                     texture: copy.clone(),
                     device: self.device.clone(),
+                    // The next but one overwrites it: the newest is what
+                    // counts here.
+                    held: Arc::default(),
                 }),
             });
             self.first = false;

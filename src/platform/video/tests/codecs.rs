@@ -69,6 +69,7 @@ fn round_trip(
                 pixels: Pixels::Texture(Texture {
                     texture: device.upload(&original).unwrap(),
                     device: device.clone(),
+                    held: std::sync::Arc::default(),
                 }),
                 ..picture
             },

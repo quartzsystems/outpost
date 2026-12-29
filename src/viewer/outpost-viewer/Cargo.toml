@@ -1,0 +1,50 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[package]
+name = "outpost-viewer"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+capture = { version = "0.1.0", path = "../../platform/capture" }
+client = { version = "0.1.0", path = "../client" }
+egui = { version = "0.38", default-features = false }
+egui-wgpu = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false }
+kurbo = "0.13.2"
+pollster = "1.0.3"
+release = { version = "0.1.0", path = "../../core/release" }
+service = { version = "0.1.0", path = "../../platform/service" }
+session = { version = "0.1.0", path = "../../remote/session" }
+signing = { version = "0.1.0", path = "../../security/signing" }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "sync", "net", "time"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+update = { version = "0.1.0", path = "../../agent/update" }
+video = { version = "0.1.0", path = "../../platform/video" }
+wire = { version = "0.1.0", path = "../../protocol/wire" }
+
+[target."cfg(windows)".dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
+window = { version = "0.1.0", path = "../../platform/window" }
+windows-registry = "0.101.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[build-dependencies]
+winresource = "0.1.34"

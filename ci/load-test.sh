@@ -5,11 +5,12 @@
 
 # Runs simulated agents against a server it starts, and fails if the server
 # misses a target (docs/M1.md, section 10, docs/M2.md, section 9, docs/M3.md,
-# section 10, and docs/M4.md, section 12).
+# section 10, docs/M4.md, section 12, and docs/R0.md, section 11).
 #
 #   ci/load-test.sh BIN [AGENTS] [SECONDS] [MINUTES]
 #   ci/load-test.sh BIN tasks [AGENTS]
 #   ci/load-test.sh BIN updates [AGENTS]
+#   ci/load-test.sh BIN remote [AGENTS] [SECONDS]
 #
 # BIN holds outpost and load-test. DATABASE_URL names an empty database.
 

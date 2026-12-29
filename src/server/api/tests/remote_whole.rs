@@ -487,3 +487,57 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         tokio::time::timeout(LIMIT, idle).await.unwrap().unwrap();
     }
 }
+
+/// This computer's screen, with input that is only written down.
+#[cfg(windows)]
+struct ThisScreen(Recorder);
+
+#[cfg(windows)]
+impl Kit for ThisScreen {
+    fn displays(&self) -> Result<Vec<capture::Display>, capture::Error> {
+        capture::displays()
+    }
+
+    fn open(&self, display: u32) -> Result<Box<dyn capture::Source>, capture::Error> {
+        capture::open(display)
+    }
+
+    fn encoder(
+        &self,
+        settings: video::Settings,
+        device: Option<&capture::Device>,
+        software: bool,
+        failed: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        video::encoder(settings, device, software, failed)
+    }
+
+    fn input(&self) -> Box<dyn input::Input + Send> {
+        Box::new(self.0.clone())
+    }
+}
+
+/// Not a test but how `just measure-remote` measures: the viewer's own
+/// program, in its window, shows this computer's screen or, with
+/// `OUTPOST_VIEWER_OPTIONS`, whatever they say.
+#[cfg(windows)]
+#[sqlx::test(migrator = "db::MIGRATOR")]
+#[ignore = "opens a window"]
+async fn measure_the_viewer_s_window(pool: PgPool) {
+    let program = std::env::var("OUTPOST_VIEWER").unwrap();
+    let options = std::env::var("OUTPOST_VIEWER_OPTIONS").unwrap_or_default();
+    let input = Recorder::default();
+    capture::prepare();
+    let real = Real::with(pool, ThisScreen(input.clone()), input).await;
+    let ticket = real.start(&real.bed.server).await.ticket;
+    let server = real.bed.server.replacen("http://", "", 1);
+    let status = tokio::process::Command::new(program)
+        .arg(format!("outpost://session?server={server}&ticket={ticket}"))
+        .args(options.split_whitespace())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success());
+    println!("{}", real.reason().await);
+}

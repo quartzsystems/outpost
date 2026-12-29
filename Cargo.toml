@@ -36,7 +36,9 @@ members = [
     "src/agent/outpost-remote-agent",
     "src/agent/outpost-setup",
     "src/agent/sim",
+    "src/platform/window",
     "src/viewer/client",
+    "src/viewer/outpost-viewer",
     "src/server/http",
     "src/server/api",
     "src/server/outpost",
@@ -58,6 +60,14 @@ todo = "deny"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# For `just measure-remote`: as fast as a release, and still allowed to speak to
+# a server on this machine without TLS.
+[profile.measure]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug-assertions = true
 
 # Password hashing is slow unoptimized; keep debug builds and tests usable.
 [profile.dev.package.argon2]

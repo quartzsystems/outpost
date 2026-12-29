@@ -9,6 +9,7 @@
 //! load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES]
 //! load-test SERVER EMAIL tasks [AGENTS]
 //! load-test SERVER EMAIL updates [AGENTS]
+//! load-test SERVER EMAIL remote [AGENTS] [SECONDS]
 //! ```
 //!
 //! SERVER is a fresh instance on plain `http://`, EMAIL its administrator, whose
@@ -29,10 +30,14 @@
 //! install some by hand, and opens the policy's span for the rest, while a
 //! quarter lose their connection and a tenth restart in the middle of an
 //! install.
+//!
+//! The fourth holds 50 remote desktop sessions of 5 Mbit/s for SECONDS (300)
+//! while all of them do their work.
 
 mod admin;
 mod device;
 mod history;
+mod remote;
 mod tasks;
 mod updates;
 
@@ -356,7 +361,7 @@ async fn run() -> Outcome<bool> {
         [server, email, ..] => (server.clone(), email.clone()),
         _ => {
             return Err(
-                "usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES], or tasks or updates [AGENTS]"
+                "usage: load-test SERVER EMAIL [AGENTS] [SECONDS] [MINUTES], or tasks, updates or remote [AGENTS]"
                     .into(),
             );
         }
@@ -369,6 +374,11 @@ async fn run() -> Outcome<bool> {
     if arguments.get(2).is_some_and(|a| a == "updates") {
         let count: u32 = arguments.get(3).map_or(Ok(2000), |s| s.parse())?;
         return updates::run(&server, &email, &password, count).await;
+    }
+    if arguments.get(2).is_some_and(|a| a == "remote") {
+        let count: u32 = arguments.get(3).map_or(Ok(2000), |s| s.parse())?;
+        let time = Duration::from_secs(arguments.get(4).map_or(Ok(300), |s| s.parse())?);
+        return remote::run(&server, &email, &password, count, time).await;
     }
     let count: u32 = arguments.get(2).map_or(Ok(2000), |s| s.parse())?;
     let stay = Duration::from_secs(arguments.get(3).map_or(Ok(600), |s| s.parse())?);

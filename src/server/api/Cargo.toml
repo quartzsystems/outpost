@@ -54,6 +54,7 @@ sim = { path = "../../agent/sim" }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
 tempfile = "3.27.0"
 terminals = { path = "../../agent/terminals" }
+tokio = { version = "1.54.2", features = ["process"] }
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
 tokio-util = { version = "0.7.20", features = ["io-util"] }
 tower = { version = "0.5.3", features = ["util"] }

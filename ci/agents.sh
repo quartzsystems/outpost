@@ -9,7 +9,8 @@
 #       Builds both agents and outpost-setup, which contains them, for the
 #       system this runs on, into DIR under the names the manifest uses:
 #       Linux x86_64 (needs musl-tools), Windows x86_64 (from Git Bash) or
-#       macOS, for both of its architectures in one file.
+#       macOS, for both of its architectures in one file. On Windows also
+#       the viewer, outpost-viewer, which technicians download.
 #   ci/agents.sh sign DIR [--version X.Y.Z]
 #       Writes manifest.json and manifest.sig for the files in DIR with the
 #       private key in AGENT_SIGNING_KEY, and checks them with the public one.
@@ -73,6 +74,9 @@ build() {
       for program in "${PROGRAMS[@]}"; do
         cp "$stage/$program.exe" "$dir/$program-windows-x86_64.exe"
       done
+      cargo build --release --locked --target x86_64-pc-windows-msvc -p outpost-viewer
+      cp "${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-msvc/release/outpost-viewer.exe" \
+        "$dir/outpost-viewer-windows-x86_64.exe"
       ;;
     Darwin)
       export MACOSX_DEPLOYMENT_TARGET=12.0
