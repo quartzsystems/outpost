@@ -217,13 +217,21 @@ mod tests {
         let mut s = Screen::open("say");
         s.type_line(SAY).await;
         s.until("made it").await;
-        s.type_line("exit").await;
-        timeout(SOON, s.terminal.ended()).await.unwrap();
-        timeout(SOON, async {
-            while s.terminal.output.recv().await.is_some() {}
-        })
-        .await
-        .unwrap();
+        // A shell that is just about to ask for the next line may lose what is
+        // typed. One that has ended needs no second word.
+        let mut has_ended = false;
+        for _ in 0..4 {
+            let _ = s.terminal.input.send(b"exit\r".to_vec()).await;
+            has_ended = timeout(SOON / 4, s.terminal.ended()).await.is_ok();
+            if has_ended {
+                break;
+            }
+        }
+        while let Ok(Some(piece)) = timeout(SOON / 4, s.terminal.output.recv()).await {
+            s.text.push_str(&String::from_utf8_lossy(&piece));
+        }
+        assert!(has_ended, "its shell goes on: {:?}", s.text);
+        assert!(s.terminal.output.is_closed(), "its output goes on");
     }
 
     #[tokio::test]

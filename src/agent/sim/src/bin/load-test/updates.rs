@@ -49,6 +49,8 @@ const BY_HAND: usize = 500;
 const STARTS_WITHIN: Duration = Duration::from_secs(1);
 /// For any page about updates.
 const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
+/// Its autovacuum looks once a minute, and then needs a moment.
+const STATISTICS_WITHIN: Duration = Duration::from_secs(90);
 /// All lists are stored after this, though they never come at once in life.
 const STORED_WITHIN: Duration = Duration::from_secs(300);
 /// Two installs, or sixty of them, and a time away.
@@ -1026,6 +1028,9 @@ pub async fn run(server: &str, email: &str, password: &str, count: u32) -> Outco
         stored == listed,
         &format!("{stored} of {listed} rows in {:.1?}", began.elapsed()),
     );
+    // The database was empty a minute ago. Until PostgreSQL has looked at what
+    // was put into it, it guesses how to answer, now and then badly.
+    sleep(STATISTICS_WITHIN).await;
     {
         let (admin, site) = (admin.clone(), site.clone());
         met &= spawn_blocking(move || pages(&admin, "before", &site)).await??;
