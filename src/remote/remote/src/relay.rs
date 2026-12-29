@@ -36,7 +36,7 @@ use wire::{
     RemoteTicket, SILENCE_LIMIT,
     remote::{
         About, Apart, Codec, DeviceKey, Ended, Frame, Joined, Ping, Relay, Restart, RestartOrder,
-        RestartRefused, Restarting, SessionOrder, ViewerWelcome, What, relay,
+        RestartRefused, Restarting, SessionOrder, Side as LacksH264, ViewerWelcome, What, relay,
     },
 };
 
@@ -158,7 +158,18 @@ async fn write_down(remote: Remote, id: RemoteSessionId, mut notes: mpsc::Receiv
                     Codec::Unspecified => "",
                 };
                 let (encoder, capture) = (short(&a.encoder, 200), short(&a.capture, 200));
-                db::remote_sessions::about(&remote.pool, id, codec, &encoder, &capture).await
+                let lacks = match a.lacks_h264() {
+                    LacksH264::Device => "device",
+                    LacksH264::Viewer => "viewer",
+                    LacksH264::Unspecified => "",
+                };
+                let about = db::remote_sessions::About {
+                    codec,
+                    encoder: &encoder,
+                    capture: &capture,
+                    lacks_h264: lacks,
+                };
+                db::remote_sessions::about(&remote.pool, id, &about).await
             }
             Note::Waits(waits) => db::remote_sessions::waiting(&remote.pool, id, waits).await,
             Note::Happened(what, on) => {

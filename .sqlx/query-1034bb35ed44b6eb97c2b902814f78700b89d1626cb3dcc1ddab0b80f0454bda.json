@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions set codec = $2, encoder = $3, capture = $4, lacks_h264 = $5\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1034bb35ed44b6eb97c2b902814f78700b89d1626cb3dcc1ddab0b80f0454bda"
+}

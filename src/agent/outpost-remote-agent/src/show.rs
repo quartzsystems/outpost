@@ -12,11 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use capture::{Change, Display, Picture, Source, pattern::Pattern};
+use capture::{Change, Device, Display, Picture, Source, pattern::Pattern};
 use session::{frames::Frame, rate::most, timing::now_us};
-use video::{Encoder, Settings};
+use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, StartStream,
+    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, Side, StartStream,
     StreamStarted, Usage,
 };
 
@@ -283,7 +283,7 @@ fn end_glances(glances: &mut HashMap<u32, Running>, which: impl Fn(&Running) -> 
 }
 
 /// What all displays that are shown have in common.
-fn manner(s: &StartStream) -> (bool, bool, u32, u32, bool) {
+fn manner(s: &StartStream) -> (bool, bool, u32, u32, bool, bool) {
     (
         // The others differ in their limits only.
         s.quality() == Quality::Low,
@@ -291,7 +291,12 @@ fn manner(s: &StartStream) -> (bool, bool, u32, u32, bool) {
         s.pattern_width,
         s.pattern_height,
         s.software,
+        takes_h264(s),
     )
+}
+
+fn takes_h264(s: &StartStream) -> bool {
+    s.codecs.is_empty() || s.codecs().any(|c| c == Codec::H264)
 }
 
 fn wants(start: &StartStream, display: &Display) -> bool {
@@ -308,6 +313,32 @@ fn wants(start: &StartStream, display: &Display) -> bool {
 fn same(a: &Display, b: &Display) -> bool {
     (a.id, a.x, a.y, a.width, a.height) == (b.id, b.x, b.y, b.width, b.height)
 }
+
+/// Encoders that did not work.
+#[derive(Default)]
+struct Failed {
+    names: Vec<String>,
+    /// How often none of them did, shortly after each other, and when last.
+    all: u32,
+    at: Option<Instant>,
+}
+
+impl Failed {
+    /// None of them works now: from the first again.
+    fn none_works(&mut self) {
+        if self.at.is_none_or(|at| at.elapsed() > ANOTHER_TIME) {
+            self.all = 0;
+        }
+        self.names.clear();
+        self.all += 1;
+        self.at = Some(Instant::now());
+    }
+}
+
+/// So often may none of a system's encoders work before they are given up.
+const ALL_FAILED: u32 = 2;
+/// What happened longer ago has nothing to do with it.
+const ANOTHER_TIME: Duration = Duration::from_secs(10);
 
 /// Captures, encodes and sends one display.
 struct Show {
@@ -330,7 +361,7 @@ enum Over {
 impl Show {
     fn run(self) {
         // Encoders that did not work, and what was last complained of.
-        let mut failed = Vec::new();
+        let mut failed = Failed::default();
         let mut trouble = Trouble::default();
         loop {
             match self.stream(&mut failed, &mut trouble) {
@@ -365,7 +396,7 @@ impl Show {
     }
 
     /// Shows the display for as long as it stays as it is.
-    fn stream(&self, failed: &mut Vec<String>, trouble: &mut Trouble) -> Over {
+    fn stream(&self, failed: &mut Failed, trouble: &mut Trouble) -> Over {
         let id = self.display.id;
         let mut source = match self.open() {
             Ok(source) => source,
@@ -386,21 +417,17 @@ impl Show {
             bits_per_second: target.bits_per_second,
             frames_per_second: target.frames_per_second,
         };
-        let software = self.start.software;
         // Smaller pictures are made in memory.
         let device = source.device().filter(|_| smaller == 1);
-        let mut encoder = match self
-            .kit
-            .encoder(settings, device.as_ref(), software, failed)
-        {
-            Ok(encoder) => encoder,
+        let (mut encoder, lacks) = match self.encoder(settings, device.as_ref(), failed) {
+            Ok(found) => found,
             Err(e) => {
                 // Perhaps the display was changing: from the first again.
-                failed.clear();
+                failed.none_works();
                 return Over::Again(Some(e.to_string()));
             }
         };
-        self.started(&*source, &*encoder, settings);
+        self.started(&*source, &*encoder, settings, lacks);
 
         let mut key = true;
         // The newest picture, and whether it has yet to be sent.
@@ -459,7 +486,7 @@ impl Show {
                 Some(Err(e)) => return Over::Again(Some(e.to_string())),
             };
             if let Err(e) = self.send(picture, &mut *encoder, key, fresh, dropped) {
-                failed.push(encoder.name());
+                failed.names.push(encoder.name());
                 tracing::warn!(error = %e, encoder = encoder.name(), "an encoder failed");
                 return Over::Again(None);
             }
@@ -471,8 +498,32 @@ impl Show {
         }
     }
 
+    /// An encoder of H.264, or where that cannot be, Outpost's own, and who
+    /// lacks the other.
+    fn encoder(
+        &self,
+        settings: Settings,
+        device: Option<&Device>,
+        failed: &Failed,
+    ) -> Result<(Box<dyn Encoder>, Side), video::Error> {
+        let own = || TileEncoder::new(settings).map(|e| Box::new(e) as Box<dyn Encoder>);
+        if !takes_h264(&self.start) {
+            return Ok((own()?, Side::Viewer));
+        }
+        let software = self.start.software;
+        match self.kit.encoder(settings, device, software, &failed.names) {
+            Ok(encoder) => Ok((encoder, Side::Unspecified)),
+            Err(_) if self.kit.has_no_encoder() => Ok((own()?, Side::Device)),
+            Err(e) if failed.all >= ALL_FAILED => {
+                tracing::warn!(error = %e, "no encoder of H.264 works");
+                Ok((own()?, Side::Unspecified))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Says what the next pictures are.
-    fn started(&self, source: &dyn Source, encoder: &dyn Encoder, settings: Settings) {
+    fn started(&self, source: &dyn Source, encoder: &dyn Encoder, settings: Settings, lacks: Side) {
         let (width, height) = (settings.width, settings.height);
         self.out.after(StreamStarted {
             display: self.display.id,
@@ -486,6 +537,7 @@ impl Show {
             encoder: encoder.name(),
             hardware: encoder.hardware(),
             capture: source.name().to_owned(),
+            lacks_h264: lacks.into(),
         });
         tracing::info!(
             display = self.display.name,

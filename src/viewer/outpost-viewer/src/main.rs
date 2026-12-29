@@ -86,6 +86,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
         version: release::VERSION.into(),
         start: StartStream {
             software: options.software,
+            codecs: decode::codecs(options.no_h264),
             pattern: options.pattern.is_some(),
             pattern_width: width,
             pattern_height: height,

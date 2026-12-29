@@ -232,6 +232,9 @@ pub struct RemoteSessionView {
     /// What the pictures were sent as: `h264`, `tiles`, which is Outpost's own,
     /// or `plain`; empty until the device has said.
     pub codec: String,
+    /// Why it is not H.264: `device` or `viewer`, whichever has none; else
+    /// empty.
+    pub lacks_h264: String,
     /// What the device encoded and captured with; empty until it has said.
     pub encoder: String,
     pub capture: String,
@@ -256,6 +259,7 @@ impl From<db::remote_sessions::Session> for RemoteSessionView {
             bytes_to_device: s.bytes_to_device,
             path: s.path,
             codec: s.codec,
+            lacks_h264: s.lacks_h264,
             encoder: s.encoder,
             capture: s.capture,
         }

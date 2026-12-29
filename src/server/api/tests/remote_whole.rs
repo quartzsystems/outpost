@@ -37,7 +37,7 @@ use video::{Decoder, tiles::TileDecoder};
 use wire::{
     Message as _,
     remote::{
-        Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality,
+        Codec, Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality,
         SecureAttention, SetSwitch, StartStream, Switch, TypeText, What, pointer_button,
     },
 };
@@ -171,6 +171,7 @@ impl Real {
             input: input.clone(),
             held: held.clone(),
             clipboard: clipboard.clone(),
+            has_no_encoder: false,
         };
         let real = Self::with(pool, kit, input).await;
         Self {
@@ -188,6 +189,7 @@ impl Real {
             input: input.clone(),
             held: Held::default(),
             clipboard: clipboard::Pretend::default(),
+            has_no_encoder: false,
         };
         (Self::with(pool, kit, input).await, desk)
     }
@@ -840,6 +842,7 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
                 input: Recorder::default(),
                 held: Held::default(),
                 clipboard: clipboard::Pretend::default(),
+                has_no_encoder: false,
             }),
         });
     };
@@ -1172,6 +1175,7 @@ async fn switches_go_along_and_come_back(pool: PgPool) {
             input: input.clone(),
             held: held.clone(),
             clipboard: clipboard::Pretend::default(),
+            has_no_encoder: false,
         }),
     });
     say.send(Command::Show(StartStream {
@@ -1308,6 +1312,7 @@ async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
         input: input.clone(),
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
+        has_no_encoder: false,
     });
     let real = Real::with(pool, kit, input).await;
     let options = real.start(&real.bed.server).await;
@@ -1315,6 +1320,25 @@ async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
     println!("{report}");
     assert_eq!((report.pictures, report.wrong, report.lost), (30, 0, 0));
     assert_eq!(report.stream.as_ref().unwrap().encoder, "None");
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn our_own_codec_takes_over_when_no_encoder_works(pool: PgPool) {
+    let input = Recorder::default();
+    // The first breaks each time, and there is no other.
+    let kit = Breaking(Pretend {
+        desk: Desk::of(&[(320, 180)]),
+        input: input.clone(),
+        held: Held::default(),
+        clipboard: clipboard::Pretend::default(),
+        has_no_encoder: true,
+    });
+    let real = Real::with(pool, kit, input).await;
+    let options = real.start(&real.bed.server).await;
+    let report = headless::view(options, 60, LIMIT).await;
+    println!("{report}");
+    assert_eq!((report.pictures, report.wrong, report.lost), (60, 0, 0));
+    assert_eq!(report.stream.as_ref().unwrap().codec(), Codec::Tiles);
 }
 
 /// The system's own codecs behind the test pattern.
@@ -1371,6 +1395,7 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         input: input.clone(),
         held: Held::default(),
         clipboard: clipboard::Pretend::default(),
+        has_no_encoder: false,
     });
     let real = Real::with(pool, kit, input).await;
     for software in [true, false] {
@@ -1515,6 +1540,7 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
                 input: input.clone(),
                 held: Held::default(),
                 clipboard: clipboard::Pretend::default(),
+                has_no_encoder: false,
             };
             Real::with(pool, Encoded(pretend), input).await
         }
@@ -1661,4 +1687,52 @@ async fn only_who_manages_devices_restarts_them(pool: PgPool) {
     assert!(!audited.contains(&"remote.restart".to_owned()));
     say.send(Command::End("done".into())).unwrap();
     viewer.await.unwrap();
+}
+
+/// A viewer of two displays in Outpost's own codec, each looked at closely.
+async fn in_our_own(real: &Real, options: Options, lacks: &str) {
+    let mut options = options;
+    options.start.all = true;
+    let report = headless::view(options, 60, LIMIT).await;
+    println!("{report}");
+    // The numbers in them can be read, so they are what was captured.
+    assert_eq!((report.pictures, report.wrong, report.lost), (60, 0, 0));
+    assert_eq!(report.skipped, report.dropped);
+    assert_eq!(report.displays.len(), 2);
+    let stream = report.stream.unwrap();
+    assert_eq!(stream.codec(), Codec::Tiles);
+    assert!(report.notices.is_empty(), "{:?}", report.notices);
+    assert_eq!(real.reason().await, "it has seen enough");
+    let noted: (String, String) = sqlx::query_as(
+        "select codec, lacks_h264 from remote_sessions order by created_at desc limit 1",
+    )
+    .fetch_one(&real.bed.app.pool)
+    .await
+    .unwrap();
+    assert_eq!((noted.0.as_str(), noted.1.as_str()), ("tiles", lacks));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_without_h264_uses_our_own_codec(pool: PgPool) {
+    let sizes = [(320, 180), (400, 240)];
+    let kit = Pretend {
+        desk: Desk::of(&sizes),
+        input: Recorder::default(),
+        held: Held::default(),
+        clipboard: clipboard::Pretend::default(),
+        has_no_encoder: true,
+    };
+    let real = Real::with(pool, kit, Recorder::default()).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start.codecs = vec![Codec::H264.into(), Codec::Tiles.into()];
+    in_our_own(&real, options, "device").await;
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_viewer_without_h264_is_sent_our_own_codec(pool: PgPool) {
+    let sizes = [(320, 180), (400, 240)];
+    let (real, _) = Real::with_displays(pool, &sizes).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start.codecs = vec![Codec::Tiles.into()];
+    in_our_own(&real, options, "viewer").await;
 }

@@ -32,6 +32,11 @@ pub trait Kit: Send + Sync {
         software: bool,
         failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error>;
+    /// Whether the system has no encoder at all, so that there is no use in
+    /// trying again.
+    fn has_no_encoder(&self) -> bool {
+        false
+    }
     fn input(&self) -> Box<dyn Input + Send>;
     /// Why the displays cannot be covered, for people.
     fn can_cover(&self) -> Result<(), String>;
@@ -120,6 +125,8 @@ pub struct Pretend {
     pub input: Recorder,
     pub held: Held,
     pub clipboard: clipboard::Pretend,
+    /// As a system that has none.
+    pub has_no_encoder: bool,
 }
 
 impl Kit for Pretend {
@@ -143,7 +150,14 @@ impl Kit for Pretend {
         _software: bool,
         _failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error> {
+        if self.has_no_encoder {
+            return Err(video::Error("this device has none".into()));
+        }
         Ok(Box::new(Plain::new(settings.width, settings.height)))
+    }
+
+    fn has_no_encoder(&self) -> bool {
+        self.has_no_encoder
     }
 
     fn input(&self) -> Box<dyn Input + Send> {

@@ -41,6 +41,7 @@ function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
     bytes_to_device: 0,
     path: "relay",
     codec: "",
+    lacks_h264: "",
     encoder: "",
     capture: "",
     ...over,
@@ -243,6 +244,19 @@ describe("Remote Sessions", () => {
     ];
     const { table } = await openTab();
     expect(table.getByText("Waiting for the device")).toBeTruthy();
+  });
+
+  it("says once how a device without H.264 gets it", async () => {
+    const own = { ...OVER, codec: "tiles", lacks_h264: "device" };
+    all = [session(), own, { ...own, id: "0192f0c4-0000-7000-8000-0000000000e9" }];
+    await openTab();
+    expect(screen.getAllByText(/Install-WindowsFeature Server-Media-Foundation/)).toHaveLength(1);
+  });
+
+  it("does not when the viewer lacks it, or the device has it by now", async () => {
+    all = [{ ...OVER, codec: "tiles", lacks_h264: "viewer" }];
+    await openTab();
+    expect(screen.queryByText(/Media Foundation/)).toBeNull();
   });
 
   it("has a page for each, with what was used in it", async () => {

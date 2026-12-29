@@ -2,8 +2,8 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Alert, Anchor, Button, Stack, Text } from "@mantine/core";
-import { IconAlertCircle } from "@tabler/icons-react";
+import { Alert, Anchor, Button, Code, Stack, Text } from "@mantine/core";
+import { IconAlertCircle, IconInfoCircle } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCan } from "../auth/guards";
@@ -15,6 +15,21 @@ import { dateTime } from "../devices/words";
 import { tookText } from "../jobs/words";
 import { remoteSessionsQueryOptions, useEndRemoteSession, type RemoteSessionView } from "./queries";
 import { stateText } from "./words";
+
+/** How a device without H.264 gets it, which Windows Server is until then. */
+function NoH264() {
+  return (
+    <Alert variant="light" icon={<IconInfoCircle aria-hidden />} title="Smoother Sessions">
+      <Text size="sm">
+        This device has no H.264 encoder, so its screen is sent with Outpost&apos;s own codec. Adding
+        Media Foundation to Windows makes sessions smoother. On Windows Server, run{" "}
+        <Code>Install-WindowsFeature Server-Media-Foundation</Code> in PowerShell as administrator
+        and restart the device. On an N edition of Windows, add Media Feature Pack under Optional
+        Features in Settings.
+      </Text>
+    </Alert>
+  );
+}
 
 /** Who had a remote desktop session with a device. */
 export function RemoteSessions({ device }: { device: DeviceView }) {
@@ -87,8 +102,11 @@ export function RemoteSessions({ device }: { device: DeviceView }) {
       </Text>
     );
   }
+  // As the latest one that got so far found it: it may have been added since.
+  const latest = sessions.data.find((s) => s.codec !== "");
   return (
     <Stack gap="md">
+      {latest?.lacks_h264 === "device" && <NoH264 />}
       {end.error !== null && (
         <Alert color="red" variant="light" icon={<IconAlertCircle aria-hidden />}>
           {end.error.message}

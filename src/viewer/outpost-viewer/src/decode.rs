@@ -24,6 +24,16 @@ pub enum Work {
     Picture(Arrived),
 }
 
+/// What this computer can decode, as the device is told.
+pub fn codecs(no_h264: bool) -> Vec<i32> {
+    let has = !no_h264 && video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+    let h264 = has.then_some(Codec::H264);
+    h264.into_iter()
+        .chain([Codec::Tiles])
+        .map(Into::into)
+        .collect()
+}
+
 /// A picture that can be shown.
 pub struct Decoded {
     pub display: u32,
@@ -47,6 +57,8 @@ pub enum Made {
     /// Nothing can go on without one, for this display.
     KeyFrameWanted(u32),
     Failed(String),
+    /// H.264 cannot be decoded here after all, for this reason.
+    NoH264(String),
 }
 
 /// Where the decoder leaves its pictures.
@@ -126,6 +138,11 @@ fn decode(works: &Receiver<Work>, mut bench: Box<dyn Bench>, tell: &impl Fn(Made
                             hardware: made.hardware(),
                         });
                         none.insert(made)
+                    }
+                    Err(e) if codec == video::Codec::H264 => {
+                        tell(Made::NoH264(e.to_string()));
+                        waiting_for_key = true;
+                        continue;
                     }
                     Err(e) => {
                         tell(Made::Failed(format!("The picture cannot be shown: {e}.")));

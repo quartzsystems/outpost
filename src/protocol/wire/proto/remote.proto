@@ -164,6 +164,7 @@ message About {
   string encoder = 1;
   string capture = 2;
   Codec codec = 3;
+  Side lacks_h264 = 4;
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +226,8 @@ message StartStream {
   repeated uint32 displays = 9;
   // A small picture now and then of those displays that are not shown.
   bool previews = 10;
+  // What the viewer can decode; none: H.264.
+  repeated Codec codecs = 11;
 }
 
 message KeyFrameWanted {
@@ -375,6 +378,12 @@ message Display {
   bool primary = 7;
 }
 
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_DEVICE = 1;
+  SIDE_VIEWER = 2;
+}
+
 enum Codec {
   CODEC_UNSPECIFIED = 0;
   CODEC_H264 = 1;
@@ -395,6 +404,8 @@ message StreamStarted {
   string encoder = 5;
   bool hardware = 6;
   string capture = 7;
+  // Who has no H.264, so that it is not used.
+  Side lacks_h264 = 8;
 }
 
 // Frames are cut in parts so that nothing waits long behind one.

@@ -187,6 +187,10 @@ impl Kit for Screen {
         video::encoder(settings, device, software, failed)
     }
 
+    fn has_no_encoder(&self) -> bool {
+        video::encoders().is_empty()
+    }
+
     fn input(&self) -> Box<dyn Input + Send> {
         input::open()
     }

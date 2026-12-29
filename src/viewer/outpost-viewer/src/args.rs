@@ -18,6 +18,7 @@ Outpost Viewer
   --record FILE     write when every picture was captured, sent and shown to FILE
   --statistics      open with the statistics
   --software        have the device leave its hardware encoders alone
+  --no-h264         have it use Outpost's own codec, as without H.264
   --pattern WxH     show a moving test pattern of this size instead of the screen
   --pop-out         give every monitor but the first a window of its own
   --headless        no window: check the pattern's pictures and say how it went
@@ -30,6 +31,7 @@ pub struct Options {
     pub record: Option<PathBuf>,
     pub statistics: bool,
     pub software: bool,
+    pub no_h264: bool,
     pub pattern: Option<(u32, u32)>,
     pub pop_out: bool,
     pub headless: bool,
@@ -80,6 +82,7 @@ pub fn parse(arguments: &[String]) -> Result<What, String> {
             "--record" => options.record = Some(value()?.into()),
             "--statistics" => options.statistics = true,
             "--software" => options.software = true,
+            "--no-h264" => options.no_h264 = true,
             "--pop-out" => options.pop_out = true,
             "--headless" => options.headless = true,
             "--pattern" => {

@@ -4211,6 +4211,11 @@ export interface components {
             id: string;
             /** @description The address it was asked for from. */
             ip: string | null;
+            /**
+             * @description Why it is not H.264: `device` or `viewer`, whichever has none; else
+             *     empty.
+             */
+            lacks_h264: string;
             /** @description How the two reached each other: `relay`, through this server. */
             path: string;
             /**

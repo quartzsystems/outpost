@@ -35,9 +35,10 @@ use winit::{
     window::{Window, WindowId},
 };
 use wire::remote::{
-    CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions, PointerButton,
-    PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch, StartStream,
-    StreamStarted, SwitchState, TypeText, Usage, ViewerMessage, What, pointer_button::Button,
+    Codec, CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions,
+    PointerButton, PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch,
+    StartStream, StreamStarted, SwitchState, TypeText, Usage, ViewerMessage, What,
+    pointer_button::Button,
 };
 
 use crate::{
@@ -726,6 +727,16 @@ impl App {
             }
             Made::KeyFrameWanted(display) => self.tell(KeyFrameWanted { display }),
             Made::Failed(reason) => self.say_notice(reason),
+            Made::NoH264(reason) => {
+                let own = vec![Codec::Tiles.into()];
+                if self.wanted.codecs != own {
+                    tracing::warn!(reason, "H.264 cannot be decoded here");
+                    self.ask(StartStream {
+                        codecs: own,
+                        ..self.wanted.clone()
+                    });
+                }
+            }
         }
     }
 
@@ -984,6 +995,13 @@ impl App {
                 each(&|s| format!("{} × {}", s.stream.width, s.stream.height)),
             ));
             lines.push(("Capture", each(&|s| s.stream.capture.clone())));
+            let codec = |s: &Screen| match s.stream.codec() {
+                Codec::H264 => "H.264",
+                Codec::Tiles => "Outpost Tiles",
+                Codec::Plain => "Uncompressed",
+                Codec::Unspecified => "Unknown",
+            };
+            lines.push(("Codec", each(&|s| codec(s).into())));
             lines.push((
                 "Encoder",
                 each(&|s| {

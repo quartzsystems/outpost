@@ -32,6 +32,8 @@ pub struct Session {
     pub codec: String,
     pub encoder: String,
     pub capture: String,
+    /// `device` or `viewer`, whichever has no H.264; else empty.
+    pub lacks_h264: String,
 }
 
 /// `Conflict` if the device has one already.
@@ -98,20 +100,29 @@ pub struct Outcome {
     pub bytes_to_device: i64,
 }
 
+/// What the pictures of a session are made with, as the device says.
+#[derive(Debug, Clone, Copy)]
+pub struct About<'a> {
+    pub codec: &'a str,
+    pub encoder: &'a str,
+    pub capture: &'a str,
+    pub lacks_h264: &'a str,
+}
+
 /// How the device goes about a session now.
 pub async fn about<'e>(
     ex: impl PgExecutor<'e>,
     id: RemoteSessionId,
-    codec: &str,
-    encoder: &str,
-    capture: &str,
+    about: &About<'_>,
 ) -> Result<(), Error> {
     sqlx::query!(
-        "update remote_sessions set codec = $2, encoder = $3, capture = $4 where id = $1",
+        "update remote_sessions set codec = $2, encoder = $3, capture = $4, lacks_h264 = $5
+         where id = $1",
         id.as_uuid(),
-        codec,
-        encoder,
-        capture,
+        about.codec,
+        about.encoder,
+        about.capture,
+        about.lacks_h264,
     )
     .execute(ex)
     .await?;
@@ -200,7 +211,7 @@ pub async fn find<'e>(
         r#"select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,
                   btrim(u.first_name || ' ' || u.last_name) as "user_name!", s.created_at,
                   s.started_at, s.waiting_since, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,
-                  s.path, s.codec, s.encoder, s.capture
+                  s.path, s.codec, s.encoder, s.capture, s.lacks_h264
            from remote_sessions s join users u on u.id = s.user_id
            where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)
              and ($3::uuid[] is null or s.company_id = any($3))
@@ -230,6 +241,7 @@ pub async fn find<'e>(
         codec: r.codec,
         encoder: r.encoder,
         capture: r.capture,
+        lacks_h264: r.lacks_h264,
     })
     .collect())
 }

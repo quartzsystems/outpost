@@ -26,8 +26,8 @@ use sqlx::PgPool;
 use wire::{
     CommandRefused, Message as _, command_refused,
     remote::{
-        About, Codec, Ended, Happened, KeyFrameWanted, Notice, ViewerHello, What, relay::Body,
-        viewer_hello::Who,
+        About, Codec, Ended, Happened, KeyFrameWanted, Notice, Side, ViewerHello, What,
+        relay::Body, viewer_hello::Who,
     },
 };
 
@@ -165,6 +165,7 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
             codec: Codec::Tiles.into(),
             encoder: "a test".into(),
             capture: "a pattern".into(),
+            lacks_h264: Side::Device.into(),
         })
         .await
         .unwrap();

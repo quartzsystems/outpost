@@ -509,6 +509,7 @@ impl Helpers {
                     encoder: s.encoder.clone(),
                     capture: s.capture.clone(),
                     codec: s.codec,
+                    lacks_h264: s.lacks_h264,
                 }
                 .into(),
             ),
@@ -752,6 +753,7 @@ mod tests {
             input: input::Recorder::default(),
             held: Held::default(),
             clipboard: input::clipboard::Pretend::default(),
+            has_no_encoder: false,
         }))
     }
 
