@@ -1,0 +1,42 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# GitHub gives up on a job that got no runner within 15 minutes, which happens
+# to macOS ones when many ask for them, and marks the run as failed. This runs
+# such jobs again, twice at most. A run in which anything else failed is left
+# as it is.
+
+name: Rerun
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: jobs without a runner
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - run: |
+          count() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq "[.jobs[] | select($1)] | length"
+          }
+          failed="$(count '.conclusion == "failure" or .conclusion == "timed_out"')"
+          waited="$(count '.conclusion == "cancelled" and (.runner_name // "") == ""
+            and (.completed_at | fromdate) - (.created_at | fromdate) >= 840')"
+          echo "failed: $failed, never given a runner: $waited"
+          if [ "$failed" = 0 ] && [ "$waited" -gt 0 ]; then
+            gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+          fi
