@@ -216,6 +216,9 @@ impl Bed {
                     == b.store()
                         .policy()
                         .is_some_and(|p| read_policy(&p).unwrap().automation().is_some())
+                // It says so once it is about to change the settings, and
+                // that they are no longer the old ones when it has.
+                && (!s.automation || s.restored_at == 0)
                 && s.progress.is_none()
                 && (s.assessed_at > 0 || s.next_assessment_at == 0)
         })
