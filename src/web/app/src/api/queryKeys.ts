@@ -14,25 +14,15 @@ export const queryKeys = {
   brandingSettings: ["settings", "branding"],
   emailSettings: ["settings", "email"],
   alertSettings: ["settings", "alerts"],
-  /** The default company sidebar; companies' own are under companySidebars. */
-  defaultSidebar: ["settings", "company-sidebar"],
   users: ["users"],
   roles: ["roles"],
   groups: ["groups"],
   /** Every company the user can access, for pickers; also the prefix of the keys below. */
   companies: ["companies"],
   companyPages: ["companies", "page"],
-  companyShortcuts: ["companies", "shortcuts"],
   companyDetails: ["companies", "detail"],
-  /** The sidebar a company shows, by company short id. */
-  companySidebars: ["companies", "sidebar"],
-  /** A company's home page and its activity feed, by company short id. */
-  companyHome: ["companies", "home"],
-  companyActivity: ["companies", "activity"],
   /** A company's sites with their addresses, by company id. */
   companySites: ["companies", "sites"],
-  companyTypes: ["company-types"],
-  companyStatuses: ["company-statuses"],
   /** Devices: the prefix of the lists and of one device, by short id. */
   devices: ["devices"],
   devicePages: ["devices", "page"],

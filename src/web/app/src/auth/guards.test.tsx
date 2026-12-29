@@ -24,15 +24,15 @@ beforeEach(() => {
 describe("route guards", () => {
   it("sends a signed-out visitor from a page to the login page and back", async () => {
     signIn(null);
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/clients" });
-    expect(router.state.location.href).toBe("/login?redirect=%2Fclients");
+    expect(router.state.location.search).toEqual({ redirect: "/companies" });
+    expect(router.state.location.href).toBe("/login?redirect=%2Fcompanies");
   });
 
-  it.each(["/clients", "/settings"])("guards %s the same way", async (path) => {
+  it.each(["/companies", "/settings"])("guards %s the same way", async (path) => {
     signIn(null);
     const { router } = renderApp(path);
     await waitFor(() => {
@@ -117,7 +117,7 @@ describe("route guards", () => {
   it("shows a loader, not the login page, while the session is unknown", () => {
     // A request that never settles.
     respondWith("GET", "/api/v1/me", () => new Promise(() => undefined));
-    renderApp("/clients");
+    renderApp("/companies");
     expect(screen.getByLabelText("Loading")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Outpost" })).toBeNull();
   });
@@ -126,7 +126,7 @@ describe("route guards", () => {
 describe("a 401 inside the app", () => {
   it("clears the cache and goes to the login page with the way back", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/clients?page=2");
+    const { router, queryClient } = renderApp("/companies?page=2");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     queryClient.setQueryData(["something", "else"], 42);
@@ -137,7 +137,7 @@ describe("a 401 inside the app", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/clients?page=2" });
+    expect(router.state.location.search).toEqual({ redirect: "/companies?page=2" });
     expect(queryClient.getQueryData(queryKeys.session)).toBeNull();
     expect(queryClient.getQueryData(["something", "else"])).toBeUndefined();
   });
@@ -155,13 +155,13 @@ describe("a 401 inside the app", () => {
 
   it("is left alone for a wrong password or code while signed in", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/clients");
+    const { router, queryClient } = renderApp("/companies");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     const handler = setUnauthorizedHandler.mock.calls[0]?.[0] as (r: Request) => void;
     handler(new Request("http://localhost/api/v1/me/mfa/totp/enroll"));
     handler(new Request("http://localhost/api/v1/auth/mfa/verify"));
-    expect(router.state.location.pathname).toBe("/clients");
+    expect(router.state.location.pathname).toBe("/companies");
     expect(queryClient.getQueryData(queryKeys.session)).not.toBeNull();
   });
 });
@@ -169,19 +169,19 @@ describe("a 401 inside the app", () => {
 describe("two-factor authentication required by the instance", () => {
   it("sends a user without it to the login card to set it up, then back", async () => {
     respond("GET", "/api/v1/me", 200, { ...sessionFor(GRACE), mfa_enrollment_required: true });
-    const { router } = renderApp("/clients?page=2");
+    const { router } = renderApp("/companies?page=2");
     expect(
       await screen.findByRole("heading", { name: "Set up two-factor authentication" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/login");
-    expect(router.state.location.search).toEqual({ redirect: "/clients?page=2" });
+    expect(router.state.location.search).toEqual({ redirect: "/companies?page=2" });
     // The password is asked again: this page did not see it.
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
   it("goes there when a request is refused for it", async () => {
     signIn(GRACE);
-    const { router, queryClient } = renderApp("/clients");
+    const { router, queryClient } = renderApp("/companies");
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeTruthy();
     installUnauthorizedHandler(queryClient, router);
     respond("GET", "/api/v1/me", 200, { ...sessionFor(GRACE), mfa_enrollment_required: true });
@@ -190,7 +190,7 @@ describe("two-factor authentication required by the instance", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
     });
-    expect(router.state.location.search).toEqual({ redirect: "/clients" });
+    expect(router.state.location.search).toEqual({ redirect: "/companies" });
     expect(
       await screen.findByRole("heading", { name: "Set up two-factor authentication" }),
     ).toBeTruthy();

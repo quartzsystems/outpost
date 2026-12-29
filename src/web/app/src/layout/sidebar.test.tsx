@@ -5,8 +5,8 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { respond, resetApi } from "../test/apiMock";
-import { ADA, company, renderApp, signIn } from "../test/render";
+import { resetApi } from "../test/apiMock";
+import { ADA, renderApp, signIn } from "../test/render";
 import {
   resizedSidebar,
   SIDEBAR_COLLAPSED_WIDTH,
@@ -16,56 +16,27 @@ import {
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
-const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp");
-
 beforeEach(() => {
   resetApi();
   localStorage.clear();
   signIn(ADA);
-  respond("GET", "/api/v1/companies/{id}", 200, {
-    ...ACME,
-    primary_site: null,
-  });
 });
 
 async function sidebar() {
-  renderApp(`/companies/${String(ACME.short_id)}`);
+  renderApp("/dashboard");
   return within(await screen.findByRole("navigation", { name: "Sidebar" }));
 }
 
 describe("Sidebar", () => {
-  it("shows the company's layout: its headers, and the pages under each", async () => {
-    respond("GET", "/api/v1/companies/{id}/sidebar", 200, {
-      groups: [
-        { title: "Core", items: ["alerts", "devices"] },
-        { title: "Places", items: ["sites"] },
-        { title: "Empty", items: [] },
-      ],
-      customized: true,
-    });
-    const nav = await sidebar();
-    expect(await nav.findByRole("button", { name: "Core" })).toBeTruthy();
-    expect(nav.getByRole("button", { name: "Places" })).toBeTruthy();
-    // A header with no pages is left out, and so are hidden pages.
-    expect(nav.queryByRole("button", { name: "Empty" })).toBeNull();
-    expect(nav.queryByRole("button", { name: "Manage" })).toBeNull();
-    expect(
-      nav.getAllByRole("link").map((a) => a.textContent),
-    ).toEqual(["All Companies", "Home", "Alerts", "Devices", "Sites"]);
-  });
-
-  it("collapses to icons, with rules for its sections, and back", async () => {
+  it("collapses to icons, and back", async () => {
     const user = userEvent.setup();
     const nav = await sidebar();
-    expect(await nav.findByText("Patching")).toBeTruthy();
-    expect(nav.getByRole("button", { name: "Manage" })).toBeTruthy();
+    expect(await nav.findByText("Updates")).toBeTruthy();
 
     await user.click(nav.getByRole("button", { name: "Collapse sidebar" }));
-    // Names move to the links' labels (and tooltips); titles go.
-    expect(nav.queryByText("Patching")).toBeNull();
-    expect(nav.getByRole("link", { name: "Patching" })).toBeTruthy();
-    expect(nav.queryByRole("button", { name: "Manage" })).toBeNull();
-    expect(nav.getByRole("separator", { name: "Manage" })).toBeTruthy();
+    // Names move to the links' labels (and tooltips).
+    expect(nav.queryByText("Updates")).toBeNull();
+    expect(nav.getByRole("link", { name: "Updates" })).toBeTruthy();
     expect(
       nav
         .getByRole("separator", { name: "Resize sidebar" })
@@ -74,7 +45,7 @@ describe("Sidebar", () => {
     expect(localStorage.getItem("outpost.sidebar.collapsed")).toBe("true");
 
     await user.click(nav.getByRole("button", { name: "Expand sidebar" }));
-    expect(nav.getByText("Patching")).toBeTruthy();
+    expect(nav.getByText("Updates")).toBeTruthy();
   });
 
   it("resizes from its edge, and double-click puts it back", async () => {

@@ -7,14 +7,14 @@ import { useCompanyPageTitle, useCurrentCompany } from "../../../../companies/Co
 import { DeviceList } from "../../../../devices/DeviceList";
 import { deviceSearch } from "../../../../devices/deviceSearch";
 
-export const Route = createFileRoute("/_app/companies/$shortId/devices")({
-  staticData: { crumb: "Devices" },
+export const Route = createFileRoute("/_app/companies/$shortId/agents")({
+  staticData: { crumb: "Agents" },
   validateSearch: deviceSearch,
-  component: CompanyDevicesPage,
+  component: CompanyAgentsPage,
 });
 
-function CompanyDevicesPage() {
-  useCompanyPageTitle("Devices");
+function CompanyAgentsPage() {
+  useCompanyPageTitle("Agents");
   const { group } = Route.useSearch();
   const navigate = Route.useNavigate();
   const company = useCurrentCompany().data;

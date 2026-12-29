@@ -30,7 +30,7 @@ import { SidebarDropdown } from "./SidebarDropdown";
 import { SidebarLink } from "./SidebarLink";
 
 /**
- * The navigation outside a company: seven items, of which Clients, Endpoints,
+ * The navigation: seven items, of which Clients, Endpoints,
  * Automations, Patching and Settings hold pages. Settings is there for users who may open any of it.
  */
 export function MainSidebar() {
@@ -48,7 +48,7 @@ export function MainSidebar() {
     <div className={classes.top}>
       {page("Dashboard", "/dashboard", IconLayoutDashboard)}
       <SidebarDropdown id="main.clients" label="Clients" icon={IconBuildingCommunity}>
-        {page("Clients", "/clients", IconBuilding)}
+        {page("Companies", "/companies", IconBuilding)}
       </SidebarDropdown>
       <SidebarDropdown id="main.endpoints" label="Endpoints" icon={IconDevices}>
         {page("Devices", "/devices", IconDeviceDesktop)}

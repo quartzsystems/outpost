@@ -180,13 +180,6 @@ describe("Alerts", () => {
     await table();
     expect(screen.queryByRole("button", { name: "Manage" })).toBeNull();
   });
-
-  it("shows a company's own, without the company", async () => {
-    renderApp(`/companies/${String(ACME.short_id)}/alerts`);
-    const t = await table();
-    expect(t.queryByRole("columnheader", { name: /Company/ })).toBeNull();
-    expect(queries.at(-1)).toMatchObject({ company_id: ACME.id });
-  });
 });
 
 describe("Settings, Alerts", () => {

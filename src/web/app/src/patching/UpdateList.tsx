@@ -72,15 +72,12 @@ const GROUPED: Column<GroupedUpdate>[] = [
 ];
 
 /**
- * Updates on the devices the user may see, or on those of one company, by
- * filter. What is chosen is in the address.
+ * Updates on the devices the user may see, by filter. What is chosen is in the address.
  */
 export function UpdateList({
-  companyId,
   search,
   onSearch,
 }: {
-  companyId?: string;
   search: UpdateSearch;
   /** Changes what the address says; undefined takes a part out of it. */
   onSearch: (change: Partial<UpdateSearch>) => void;
@@ -95,7 +92,7 @@ export function UpdateList({
   const statuses = statusesOf(search);
   const filter: UpdateFilter = {
     q: search.q,
-    company_id: companyId ?? search.company,
+    company_id: search.company,
     site_id: search.site,
     device_type: search.type,
     status: statuses.length === 0 ? undefined : statuses.join(","),
@@ -141,7 +138,7 @@ export function UpdateList({
     kbColumn,
     titleColumn,
     deviceColumn,
-    ...(companyId === undefined ? [companyColumn] : []),
+    companyColumn,
     siteColumn,
     statusColumn,
     classificationColumn,
@@ -153,12 +150,7 @@ export function UpdateList({
     <Stack gap="md">
       <Group justify="space-between">
         <Group gap="lg">
-          <Title
-            order={companyId === undefined ? 1 : 2}
-            size={companyId === undefined ? undefined : "h3"}
-          >
-            Updates
-          </Title>
+          <Title order={1}>Updates</Title>
           <Text size="sm" c="dimmed" aria-live="polite">
             {COUNT.format(matching)} found
             {chosen.length === 0 ? "" : `, ${String(chosen.length)} selected`}
@@ -198,11 +190,7 @@ export function UpdateList({
         />
       </Group>
       <Group gap="sm" align="flex-end">
-        <PlaceFields
-          value={search}
-          {...(companyId === undefined ? {} : { company: companyId })}
-          onChange={change}
-        />
+        <PlaceFields value={search} onChange={change} />
         <MultiSelect
           label="Status"
           placeholder={statuses.length === 0 ? "All" : undefined}
@@ -249,7 +237,7 @@ export function UpdateList({
         />
       ) : (
         <DataTable
-          id={companyId === undefined ? "updates" : "company-updates"}
+          id="updates"
           label="Updates"
           columns={columns}
           rows={rows}

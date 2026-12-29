@@ -199,8 +199,8 @@ describe("Devices", () => {
   });
 
   it("shows a company's own devices, without the company", async () => {
-    const { table } = await openDevices(`/companies/${String(ACME.short_id)}/devices`);
-    expect(screen.getByRole("heading", { level: 2, name: "Devices" })).toBeTruthy();
+    const { table } = await openDevices(`/companies/${String(ACME.short_id)}/agents`);
+    expect(screen.getByRole("heading", { level: 2, name: "Agents" })).toBeTruthy();
     expect(table.queryByRole("columnheader", { name: /Company/ })).toBeNull();
     expect(queries.at(-1)).toMatchObject({ company_id: ACME.id });
   });

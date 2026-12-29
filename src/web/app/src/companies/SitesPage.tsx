@@ -10,6 +10,7 @@ import {
   Center,
   Group,
   Loader,
+  Stack,
   Text,
   Tooltip,
 } from "@mantine/core";
@@ -20,7 +21,7 @@ import { useCan } from "../auth/guards";
 import { DataTable, type Column } from "../components/DataTable";
 import { PackagePicker } from "../packages/PackagePicker";
 import { sitePackagesQueryOptions } from "../packages/queries";
-import { CompanyPage, useCurrentCompany } from "./CompanyPage";
+import { useCompanyPageTitle, useCurrentCompany } from "./CompanyPage";
 import { DeleteSiteModal } from "./DeleteSiteModal";
 import type { CompanyDetail } from "./queries";
 import { SiteModal } from "./SiteModal";
@@ -28,9 +29,12 @@ import { sitesQueryOptions, type SiteView } from "./sitesQueries";
 
 /** A company's sites: where its devices are. */
 export function SitesPage() {
+  useCompanyPageTitle("Sites");
   const company = useCurrentCompany().data;
-  return (
-    <CompanyPage title="Sites">{company !== undefined && <Sites company={company} />}</CompanyPage>
+  return company === undefined ? null : (
+    <Stack gap="md">
+      <Sites company={company} />
+    </Stack>
   );
 }
 

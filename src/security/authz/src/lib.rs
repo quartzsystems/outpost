@@ -81,12 +81,6 @@ pub enum Action {
     CompanyRead,
     CompanyUpdate,
     CompanyArchive,
-    /// Add a company type or status, for everyone to pick from.
-    CompanyLabelCreate,
-    /// Rename or archive a company type or status: an instance setting.
-    CompanyLabelManage,
-    /// Add a company to, or take it from, one's own favorites.
-    CompanyFavorite,
     /// List the devices of the companies one can access.
     DeviceList,
     /// See a device of the company.
@@ -240,9 +234,6 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (CompanyArchive, Resource::Company(company)) => {
             actor.can(P::CompaniesArchive) && actor.in_company(company)
         }
-        (CompanyLabelCreate, Resource::Instance) => actor.can(P::CompaniesCreate),
-        (CompanyLabelManage, Resource::Instance) => actor.can(P::SettingsManage),
-        (CompanyFavorite, Resource::Company(company)) => actor.in_company(company),
         // Everyone sees the devices of their companies.
         (DeviceList, Resource::Instance) => true,
         (DeviceRead, Resource::Company(company)) => actor.in_company(company),
@@ -408,27 +399,6 @@ mod tests {
         assert!(ok(&reader, Action::CompanyRead, Resource::Company(acme)));
         assert!(!ok(&reader, Action::CompanyUpdate, Resource::Company(acme)));
         assert!(ok(&reader, Action::CompanyList, Resource::Instance));
-        assert!(ok(
-            &reader,
-            Action::CompanyFavorite,
-            Resource::Company(acme)
-        ));
-        assert!(!ok(
-            &reader,
-            Action::CompanyFavorite,
-            Resource::Company(other)
-        ));
-        assert!(!ok(&reader, Action::CompanyLabelCreate, Resource::Instance));
-        assert!(ok(&admin, Action::CompanyLabelCreate, Resource::Instance));
-        assert!(ok(&admin, Action::CompanyLabelManage, Resource::Instance));
-        let m = all(Role::Manager);
-        let manager = actor(Role::Manager, &m);
-        assert!(ok(&manager, Action::CompanyLabelCreate, Resource::Instance));
-        assert!(!ok(
-            &manager,
-            Action::CompanyLabelManage,
-            Resource::Instance
-        ));
     }
 
     #[test]

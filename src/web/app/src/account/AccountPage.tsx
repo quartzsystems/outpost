@@ -42,7 +42,6 @@ function useSetAvatar() {
       await refreshSession();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.users }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.companyActivity }),
         queryClient.invalidateQueries({ queryKey: queryKeys.activityLog }),
       ]);
     },

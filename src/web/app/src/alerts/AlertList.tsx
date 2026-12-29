@@ -42,10 +42,10 @@ const PAGE_SIZE = 50;
 const NEWEST: SortState = { key: "opened", direction: "desc" };
 
 /**
- * The alerts the user may see, or those of one company or device: counts,
+ * The alerts the user may see, or those of one device: counts,
  * actions, search and the table. The page around it follows the event stream.
  */
-export function AlertList({ companyId, deviceId }: { companyId?: string; deviceId?: string }) {
+export function AlertList({ deviceId }: { deviceId?: string }) {
   const canManage = useCan("alerts.manage");
   const deed = useAlertDeed();
   const [status, setStatus] = useState<AlertStatus>("open");
@@ -58,7 +58,6 @@ export function AlertList({ companyId, deviceId }: { companyId?: string; deviceI
   const list = useQuery(
     alertPageQueryOptions({
       status,
-      ...(companyId === undefined ? {} : { company_id: companyId }),
       ...(deviceId === undefined ? {} : { device_id: deviceId }),
       q,
       sort: sort.key as AlertSort,
@@ -88,7 +87,7 @@ export function AlertList({ companyId, deviceId }: { companyId?: string; deviceI
       },
     );
   };
-  const whole = companyId === undefined && deviceId === undefined;
+  const whole = deviceId === undefined;
 
   return (
     <Stack gap="md">

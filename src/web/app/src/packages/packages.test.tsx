@@ -82,6 +82,21 @@ beforeEach(() => {
     return result(204);
   });
   respond("GET", "/api/v1/companies/{id}", 200, { ...ACME, primary_site: null });
+  respond("GET", "/api/v1/companies/{id}/sites", 200, [
+    {
+      id: OFFICE.id,
+      name: OFFICE.name,
+      address_1: "1 Main St",
+      address_2: "",
+      city: "Springfield",
+      region: "IL",
+      postal_code: "62701",
+      country: "US",
+      phone: "",
+      is_primary: true,
+      device_count: 0,
+    },
+  ]);
 });
 
 describe("Packages", () => {
@@ -161,17 +176,13 @@ describe("Packages", () => {
     }
   });
 
-  it("shows a company's sites with their package and policies, and changes it", async () => {
+  it("shows and changes the package of a company's sites", async () => {
     const user = userEvent.setup();
-    renderApp(`/companies/${String(ACME.short_id)}/policies`);
+    renderApp(`/companies/${String(ACME.short_id)}/sites`);
     const office = await screen.findByRole<HTMLInputElement>("combobox", {
       name: "Package of Office",
     });
     expect(office.value).toBe("Full care");
-    const row = within(office.closest("tr") as HTMLElement);
-    // Its package names no Endpoint policy: the default one applies.
-    expect(await row.findByRole("link", { name: "Usual" })).toBeTruthy();
-    expect(row.getByRole("link", { name: "Machine room" })).toBeTruthy();
     await user.click(office);
     await user.click(await screen.findByRole("option", { name: "The default (Default)" }));
     await waitFor(() => {

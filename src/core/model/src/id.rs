@@ -146,14 +146,6 @@ id_type!(
     GroupId
 );
 id_type!(
-    /// Identifies a company type, such as Client or Vendor.
-    CompanyTypeId
-);
-id_type!(
-    /// Identifies a company status, such as Active.
-    CompanyStatusId
-);
-id_type!(
     /// Identifies one of a company's sites.
     SiteId
 );

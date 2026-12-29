@@ -5,7 +5,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import type { ComponentType } from "react";
-import type { SidebarName } from "./layout/sidebars";
 import { routeTree } from "./routeTree.gen";
 
 /** What every route can reach through `context`. */
@@ -37,17 +36,12 @@ declare module "@tanstack/react-router" {
     router: ReturnType<typeof createAppRouter>;
   }
   interface StaticDataRouteOption {
-    /** The sidebar this route and those below it show, if not `main` (see layout/sidebars). */
-    sidebar?: SidebarName;
     /**
      * This route's label in the breadcrumb bar: text, or a component for one
      * that depends on data, such as the company's name.
      */
     crumb?: string | ComponentType;
-    /**
-     * Below a company: `false` leaves out the company's name and
-     * logo above the page, for pages with their own heading, such as Home.
-     */
-    companyHeader?: false;
+    /** Below a company: `false` leaves out its tabs, for a page that is none of them. */
+    companyTabs?: false;
   }
 }

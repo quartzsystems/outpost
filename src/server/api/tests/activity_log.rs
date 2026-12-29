@@ -50,9 +50,9 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
     let globex_id = globex["id"].as_str().unwrap().to_owned();
     let res = app
         .send(
-            Method::PUT,
-            &format!("/api/v1/companies/{acme_id}/quick-notes"),
-            Some(json!({ "quick_notes": "VIP" })),
+            Method::PATCH,
+            &format!("/api/v1/companies/{acme_id}"),
+            Some(json!({ "description": "VIP" })),
             &admin,
         )
         .await;
@@ -88,7 +88,7 @@ async fn the_log_lists_everything_by_filter_and_access(pool: PgPool) {
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["action"] == "company.quick_notes_update")
+        .find(|e| e["action"] == "company.update")
         .unwrap();
     assert_eq!(created["actor_name"], "Ada Root");
     assert_eq!(created["resource_name"], "Acme");

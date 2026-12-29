@@ -4,13 +4,10 @@
 
 import {
   IconBell,
-  IconCategory,
   IconDatabaseExport,
   IconDatabaseImport,
   IconHistory,
-  IconLayoutSidebar,
   IconListCheck,
-  IconProgressCheck,
   IconSettings,
   IconUserShield,
   IconUsers,
@@ -34,10 +31,7 @@ export interface AdminPage {
     | "/settings/groups"
     | "/settings/activity-logs"
     | "/settings/import"
-    | "/settings/export"
-    | "/settings/company-sidebar"
-    | "/settings/company-types"
-    | "/settings/company-statuses";
+    | "/settings/export";
   icon: typeof IconSettings;
   /** The header it is listed under. */
   section: AdminSection;
@@ -107,27 +101,6 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     label: "Tasks",
     to: "/settings/tasks",
     icon: IconListCheck,
-    requires: "settings.manage",
-    section: "Settings",
-  },
-  {
-    label: "Company Sidebar",
-    to: "/settings/company-sidebar",
-    icon: IconLayoutSidebar,
-    requires: "settings.manage",
-    section: "Settings",
-  },
-  {
-    label: "Company Types",
-    to: "/settings/company-types",
-    icon: IconCategory,
-    requires: "settings.manage",
-    section: "Settings",
-  },
-  {
-    label: "Company Statuses",
-    to: "/settings/company-statuses",
-    icon: IconProgressCheck,
     requires: "settings.manage",
     section: "Settings",
   },

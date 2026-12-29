@@ -44,7 +44,7 @@ async function mainNav() {
 describe("header", () => {
   it("is a header landmark with the logo linking home", async () => {
     signIn(GRACE);
-    renderApp("/clients");
+    renderApp("/companies");
     const header = await screen.findByRole("banner");
     expect(header.tagName).toBe("HEADER");
     const brand = within(header).getByRole("link", { name: "Outpost home" });
@@ -57,7 +57,7 @@ describe("header", () => {
 
   it("has no navigation of its own: the sidebar holds it all", async () => {
     signIn(ADA);
-    renderApp("/clients");
+    renderApp("/companies");
     const header = await screen.findByRole("banner");
     expect(within(header).queryByRole("navigation")).toBeNull();
     expect(within(header).getAllByRole("link")).toHaveLength(1);
@@ -70,7 +70,7 @@ describe("header", () => {
     ).toEqual(["Clients", "Endpoints", "Automations", "Patching", "Settings"]);
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Dashboard", "/dashboard"],
-      ["Clients", "/clients"],
+      ["Companies", "/companies"],
       ["Devices", "/devices"],
       ["Groups", "/groups"],
       ["Policies", "/policies"],
@@ -89,7 +89,7 @@ describe("header", () => {
   it("opens the sidebar from the menu button, until a link is followed", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    renderApp("/clients");
+    renderApp("/companies");
     const nav = await mainNav();
     await user.click(screen.getByRole("button", { name: "Open menu" }));
     expect(screen.getByRole("button", { name: "Close menu" }).getAttribute("aria-expanded")).toBe(
@@ -101,11 +101,11 @@ describe("header", () => {
 
   it("leaves Settings out for a member", async () => {
     signIn(GRACE);
-    renderApp("/clients");
+    renderApp("/companies");
     const nav = await mainNav();
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Dashboard",
-      "Clients",
+      "Companies",
       "Devices",
       "Groups",
       "Policies",
@@ -123,7 +123,7 @@ describe("header", () => {
 
   it("shows the first and last name joined, with an accessible name", async () => {
     signIn(ADA);
-    renderApp("/clients");
+    renderApp("/companies");
     const button = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(within(button).getByText("Ada Lovelace")).toBeTruthy();
   });
@@ -131,13 +131,13 @@ describe("header", () => {
   it("marks the entry of the current page, and moves the mark when another is followed", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     const nav = await mainNav();
     const current = () =>
       nav
         .getAllByRole("link")
         .flatMap((a) => (a.getAttribute("aria-current") ? [a.textContent] : []));
-    expect(current()).toEqual(["Clients"]);
+    expect(current()).toEqual(["Companies"]);
     await user.click(nav.getByRole("link", { name: "Settings" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/settings/users");
@@ -148,23 +148,17 @@ describe("header", () => {
     });
   });
 
-  it("shows the company's sidebar inside one, with the way back", async () => {
-    const user = userEvent.setup();
+  it("stays the same inside a company, with Companies marked", async () => {
     signIn(ADA);
     respond("GET", "/api/v1/companies/{id}", 200, {
       ...company("0192f0c4-0000-7000-8000-0000000000a1", "Acme"),
       primary_site: null,
     });
-    const { router } = renderApp("/companies/123/devices");
+    renderApp("/companies/123");
     expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeTruthy();
     const nav = await mainNav();
-    expect(nav.queryByRole("link", { name: "Dashboard" })).toBeNull();
-    const back = nav.getByRole("link", { name: "All Companies" });
-    expect(back.getAttribute("aria-current")).toBeNull();
-    await user.click(back);
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/clients");
-    });
+    expect(nav.getByRole("link", { name: "Dashboard" })).toBeTruthy();
+    expect(nav.getByRole("link", { name: "Companies" }).getAttribute("aria-current")).toBe("page");
   });
 });
 
@@ -186,8 +180,6 @@ describe("sign out", () => {
   it("lists the settings pages beside them, and each one opens", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    respond("GET", "/api/v1/company-types", 200, []);
-    respond("GET", "/api/v1/company-statuses", 200, []);
     respond("GET", "/api/v1/rmm/task-settings", 200, { output_days: 90 });
     const { router } = renderApp("/settings/general");
     await screen.findByRole("heading", { level: 1, name: "General" });
@@ -202,9 +194,6 @@ describe("sign out", () => {
       ["General", "/settings/general"],
       ["Alerts", "/settings/alerts"],
       ["Tasks", "/settings/tasks"],
-      ["Company Sidebar", "/settings/company-sidebar"],
-      ["Company Types", "/settings/company-types"],
-      ["Company Statuses", "/settings/company-statuses"],
     ];
     expect(
       sidebar.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]),
@@ -223,14 +212,14 @@ describe("sign out", () => {
   it("shows breadcrumbs that link to each level", async () => {
     const user = userEvent.setup();
     signIn(ADA);
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     const bar = () => within(screen.getByRole("navigation", { name: "Breadcrumb" }));
     await screen.findByRole("heading", { level: 1, name: "Companies" });
     expect(
       bar()
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Clients"]);
+    ).toEqual(["Companies"]);
 
     await router.navigate({ to: "/settings/general" });
     await screen.findByRole("heading", { level: 1, name: "General" });
@@ -247,7 +236,7 @@ describe("sign out", () => {
     expect(settings?.getAttribute("aria-current")).toBeNull();
 
     // The Settings crumb works, and opens the section's first page.
-    await router.navigate({ to: "/clients" });
+    await router.navigate({ to: "/companies" });
     await screen.findByRole("heading", { level: 1, name: "Companies" });
     await router.navigate({ to: "/settings/general" });
     await screen.findByRole("heading", { level: 1, name: "General" });
@@ -260,13 +249,13 @@ describe("sign out", () => {
   it("shows the profile picture, or the default one without it", async () => {
     const url = `/api/v1/users/${ADA.id}/avatar?v=1`;
     signIn({ ...ADA, avatar_url: url });
-    const { unmount } = renderApp("/clients");
+    const { unmount } = renderApp("/companies");
     const button = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(button.querySelector("img")?.getAttribute("src")).toBe(url);
     unmount();
 
     signIn(ADA);
-    renderApp("/clients");
+    renderApp("/companies");
     const plain = await screen.findByRole("button", { name: "Ada Lovelace" });
     expect(plain.querySelector("img")).toBeNull();
     // The default picture: the filled silhouette.
@@ -279,9 +268,9 @@ describe("sign out", () => {
     const user = userEvent.setup();
     signIn(ADA);
     respond("POST", "/api/v1/auth/logout", 204);
-    const { router, queryClient } = renderApp("/clients");
+    const { router, queryClient } = renderApp("/companies");
     await mainNav();
-    await router.navigate({ to: "/clients" });
+    await router.navigate({ to: "/companies" });
     await screen.findByRole("heading", { name: "Companies" });
 
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
@@ -317,7 +306,7 @@ describe("sign out", () => {
       sent = body;
       return result(204);
     });
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     await mainNav();
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
     await user.click(await screen.findByRole("menuitem", { name: "Account Settings" }));
@@ -393,7 +382,7 @@ describe("sign out", () => {
       sessions = [here];
       return result(204);
     });
-    renderApp("/clients");
+    renderApp("/companies");
     await mainNav();
     await user.click(screen.getByRole("button", { name: "Ada Lovelace" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sessions" }));
@@ -413,7 +402,7 @@ describe("sign out", () => {
     const user = userEvent.setup();
     signIn(GRACE);
     respond("POST", "/api/v1/auth/logout", 500);
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     await user.click(await screen.findByRole("button", { name: "Grace Hopper" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => {
@@ -442,7 +431,7 @@ describe("pages", () => {
     signIn(GRACE);
     const { router } = renderApp("/companies");
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/clients");
+      expect(router.state.location.pathname).toBe("/companies");
     });
   });
 

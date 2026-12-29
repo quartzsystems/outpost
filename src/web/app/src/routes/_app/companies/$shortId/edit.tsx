@@ -10,14 +10,10 @@ import { ApiProblem } from "../../../../api/problem";
 import { RequirePermission } from "../../../../auth/guards";
 import { CompanyForm } from "../../../../companies/CompanyForm";
 import { CompanyPage } from "../../../../companies/CompanyPage";
-import {
-  companyQueryOptions,
-  statusesQueryOptions,
-  typesQueryOptions,
-} from "../../../../companies/queries";
+import { companyQueryOptions } from "../../../../companies/queries";
 
 export const Route = createFileRoute("/_app/companies/$shortId/edit")({
-  staticData: { crumb: "Edit Company" },
+  staticData: { crumb: "Edit Company", companyTabs: false },
   component: () => (
     <RequirePermission permission="companies.edit">
       <EditCompanyPage />
@@ -29,9 +25,7 @@ function EditCompanyPage() {
   const navigate = useNavigate();
   const { shortId } = Route.useParams();
   const company = useQuery(companyQueryOptions(shortId));
-  const types = useQuery(typesQueryOptions);
-  const statuses = useQuery(statusesQueryOptions);
-  const error = company.error ?? types.error ?? statuses.error;
+  const error = company.error;
   const missing = error instanceof ApiProblem && (error.status === 404 || error.status === 403);
   const archived = company.data !== undefined && company.data.archived_at !== null;
 
@@ -52,25 +46,19 @@ function EditCompanyPage() {
           This company is archived and can no longer be changed.
         </Alert>
       )}
-      {error === null &&
-        (company.data === undefined || types.data === undefined || statuses.data === undefined) && (
-          <Center py="xl" maw="40rem">
-            <Loader size="sm" aria-label="Loading" />
-          </Center>
-        )}
-      {company.data !== undefined &&
-        !archived &&
-        types.data !== undefined &&
-        statuses.data !== undefined && (
-          <CompanyForm
-            company={company.data}
-            types={types.data}
-            statuses={statuses.data}
-            onDone={() => {
-              void navigate({ to: "/companies/$shortId", params: { shortId } });
-            }}
-          />
-        )}
+      {error === null && company.data === undefined && (
+        <Center py="xl" maw="40rem">
+          <Loader size="sm" aria-label="Loading" />
+        </Center>
+      )}
+      {company.data !== undefined && !archived && (
+        <CompanyForm
+          company={company.data}
+          onDone={() => {
+            void navigate({ to: "/companies/$shortId", params: { shortId } });
+          }}
+        />
+      )}
     </CompanyPage>
   );
 }

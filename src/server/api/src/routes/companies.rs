@@ -2,8 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Client companies: list, create, get, update, archive; their logos,
-//! types and statuses; and each user's favorites and recents.
+//! Client companies: list, create, get, update, archive; and their logos.
 
 use axum::{
     body::Body,
@@ -11,10 +10,9 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{AppendHeaders, IntoResponse, Response},
 };
-use db::{PgConnection, companies::LabelKind};
+use db::PgConnection;
 use model::{
-    Address, AddressInput, Avatar, Company, CompanyId, CompanyPatch, CompanyStatusId,
-    CompanyTypeId, NewCompany, OffsetDateTime, company_label_name,
+    Address, AddressInput, Avatar, Company, CompanyId, CompanyPatch, NewCompany, OffsetDateTime,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -32,14 +30,7 @@ use crate::AppState;
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
-/// A company type or status.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct LabelView {
-    pub id: Uuid,
-    pub name: String,
-}
-
-/// A client company, as the signed-in user sees it.
+/// A client company.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CompanyView {
     pub id: Uuid,
@@ -47,17 +38,13 @@ pub struct CompanyView {
     pub short_id: i64,
     pub name: String,
     pub short_name: Option<String>,
-    #[serde(rename = "type")]
-    #[schema(required = true)]
-    pub company_type: Option<LabelView>,
-    #[schema(required = true)]
-    pub status: Option<LabelView>,
     pub description: String,
     /// Where to fetch the logo; changes with the logo. Absent without one.
     #[schema(required = true)]
     pub logo_url: Option<String>,
-    /// Whether it is one of your favorites.
-    pub favorite: bool,
+    pub site_count: i64,
+    /// Not counting archived ones.
+    pub device_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -84,17 +71,10 @@ impl From<db::companies::CompanyRow> for CompanyView {
             short_id: o.short_id,
             name: o.name,
             short_name: o.short_name,
-            company_type: o.type_id.zip(r.type_name).map(|(id, name)| LabelView {
-                id: id.as_uuid(),
-                name,
-            }),
-            status: o.status_id.zip(r.status_name).map(|(id, name)| LabelView {
-                id: id.as_uuid(),
-                name,
-            }),
             description: o.description,
             logo_url: o.logo_updated_at.map(|at| logo_url(o.id, at)),
-            favorite: r.favorite,
+            site_count: r.site_count,
+            device_count: r.device_count,
             created_at: o.created_at,
             updated_at: o.updated_at,
             archived_at: o.archived_at,
@@ -182,10 +162,8 @@ pub struct CompanyPage {
 pub enum SortBy {
     #[default]
     Name,
-    Type,
-    Status,
-    /// Your favorites first.
-    Favorite,
+    Sites,
+    Devices,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
@@ -199,7 +177,7 @@ pub enum SortOrder {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListParams {
-    /// Words that must each appear in the name, short name, type or status.
+    /// Words that must each appear in the name or short name.
     pub q: Option<String>,
     /// Sort column (default name).
     #[param(inline)]
@@ -220,8 +198,6 @@ pub struct ListParams {
 pub struct CreateCompany {
     pub name: String,
     pub short_name: Option<String>,
-    pub type_id: Option<Uuid>,
-    pub status_id: Option<Uuid>,
     #[serde(default)]
     pub description: String,
     pub primary_site: Option<SiteBody>,
@@ -236,12 +212,6 @@ pub struct UpdateCompany {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     pub short_name: Option<Option<String>>,
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    pub type_id: Option<Option<Uuid>>,
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    pub status_id: Option<Option<Uuid>>,
     pub description: Option<String>,
     pub primary_site: Option<SiteBody>,
 }
@@ -305,20 +275,8 @@ pub(crate) fn authorize_in(
     current.authorize(action, Resource::Company(company))
 }
 
-/// Maps an unknown type or status to a validation error.
-fn label_problem(e: db::Error) -> ApiError {
-    match e {
-        db::Error::Invalid(what) => ApiError::validation(format!("{what}.")),
-        other => other.into(),
-    }
-}
-
-async fn detail(
-    conn: &mut PgConnection,
-    id: CompanyId,
-    current: &CurrentSession,
-) -> ApiResult<CompanyDetail> {
-    let row = db::companies::row(&mut *conn, id, current.user().id).await?;
+async fn detail(conn: &mut PgConnection, id: CompanyId) -> ApiResult<CompanyDetail> {
+    let row = db::companies::row(&mut *conn, id).await?;
     let site: Option<model::Site> = db::companies::primary_site(&mut *conn, id).await?;
     Ok(CompanyDetail {
         company: CompanyView::from(row),
@@ -358,14 +316,12 @@ pub async fn list(
     let only = current.companies();
     let search = params.q.unwrap_or_default();
     let query = db::companies::ListQuery {
-        viewer: current.user().id,
         only: only.as_deref(),
         search: &search,
         sort: match params.sort.unwrap_or_default() {
             SortBy::Name => db::companies::Sort::Name,
-            SortBy::Type => db::companies::Sort::Type,
-            SortBy::Status => db::companies::Sort::Status,
-            SortBy::Favorite => db::companies::Sort::Favorite,
+            SortBy::Sites => db::companies::Sort::Sites,
+            SortBy::Devices => db::companies::Sort::Devices,
         },
         descending: matches!(params.order, Some(SortOrder::Desc)),
         include_archived: params.include_archived.unwrap_or(false),
@@ -405,11 +361,8 @@ pub async fn create(
     Json(body): Json<CreateCompany>,
 ) -> ApiResult<impl IntoResponse> {
     current.authorize(Action::CompanyCreate, Resource::Instance)?;
-    let new = NewCompany::new(&body.name, body.short_name.as_deref())?.with_details(
-        body.type_id.map(CompanyTypeId::from_uuid),
-        body.status_id.map(CompanyStatusId::from_uuid),
-        &body.description,
-    )?;
+    let new = NewCompany::new(&body.name, body.short_name.as_deref())?
+        .with_description(&body.description)?;
     let address = body
         .primary_site
         .as_ref()
@@ -417,17 +370,11 @@ pub async fn create(
         .transpose()?;
 
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    db::companies::check_offered(&mut tx, new.type_id, new.status_id)
-        .await
-        .map_err(label_problem)?;
-    let company = db::companies::create(&mut tx, &new)
-        .await
-        .map_err(label_problem)?;
+    let company = db::companies::create(&mut tx, &new).await?;
     db::companies::add_to_auto_groups(&mut *tx, company.id).await?;
     if let Some(address) = &address {
         db::companies::set_primary_site(&mut tx, company.id, address).await?;
     }
-    db::companies::record_visit(&mut tx, current.user().id, company.id).await?;
     db::audit::record(
         &mut *tx,
         &audit(
@@ -438,14 +385,12 @@ pub async fn create(
             serde_json::json!({
                 "name": company.name,
                 "short_name": company.short_name,
-                "type_id": company.type_id,
-                "status_id": company.status_id,
                 "primary_site": address.as_ref().map(|a| &a.name),
             }),
         ),
     )
     .await?;
-    let view = detail(&mut tx, company.id, &current).await?;
+    let view = detail(&mut tx, company.id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
 
     Ok((
@@ -458,8 +403,7 @@ pub async fn create(
     ))
 }
 
-/// Get one company, by id or short id. Counts as opening it: it goes to
-/// the top of your recents.
+/// Get one company, by id or short id.
 #[utoipa::path(
     get,
     path = "/companies/{id}",
@@ -478,15 +422,10 @@ pub async fn get(
     current: CurrentSession,
     Path(id): Path<String>,
 ) -> ApiResult<axum::Json<CompanyDetail>> {
-    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let id = resolve(&mut tx, &id).await?;
+    let mut conn = state.pool.acquire().await.map_err(ApiError::internal)?;
+    let id = resolve(&mut conn, &id).await?;
     authorize_in(&current, Action::CompanyRead, id)?;
-    let view = detail(&mut tx, id, &current).await?;
-    if view.company.archived_at.is_none() {
-        db::companies::record_visit(&mut tx, current.user().id, id).await?;
-    }
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok(axum::Json(view))
+    Ok(axum::Json(detail(&mut conn, id).await?))
 }
 
 /// Update a company.
@@ -521,11 +460,7 @@ pub async fn update(
         body.name.as_deref(),
         body.short_name.as_ref().map(|s| s.as_deref()),
     )?
-    .with_details(
-        body.type_id.map(|t| t.map(CompanyTypeId::from_uuid)),
-        body.status_id.map(|s| s.map(CompanyStatusId::from_uuid)),
-        body.description.as_deref(),
-    )?;
+    .with_description(body.description.as_deref())?;
     let address = body
         .primary_site
         .as_ref()
@@ -541,19 +476,9 @@ pub async fn update(
         ));
     }
     let next = patch.apply(&before);
-    // An archived type or status stays where it is, but cannot be newly picked.
-    db::companies::check_offered(
-        &mut tx,
-        next.type_id.filter(|t| before.type_id != Some(*t)),
-        next.status_id.filter(|s| before.status_id != Some(*s)),
-    )
-    .await
-    .map_err(label_problem)?;
     let mut changes = serde_json::Map::new();
     if next != before {
-        let after = db::companies::update(&mut tx, &next)
-            .await
-            .map_err(label_problem)?;
+        let after = db::companies::update(&mut tx, &next).await?;
         changes = company_changes(&before, &after);
     }
     if let Some(address) = &address {
@@ -582,7 +507,7 @@ pub async fn update(
         )
         .await?;
     }
-    let view = detail(&mut tx, id, &current).await?;
+    let view = detail(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(axum::Json(view))
 }
@@ -606,16 +531,6 @@ fn company_changes(
         "short_name",
         serde_json::json!(before.short_name),
         serde_json::json!(after.short_name),
-    );
-    note(
-        "type_id",
-        serde_json::json!(before.type_id),
-        serde_json::json!(after.type_id),
-    );
-    note(
-        "status_id",
-        serde_json::json!(before.status_id),
-        serde_json::json!(after.status_id),
     );
     note(
         "description",
@@ -665,7 +580,7 @@ pub async fn archive(
         &audit(&current, ip, "company.archive", id, serde_json::json!({})),
     )
     .await?;
-    let view = detail(&mut tx, id, &current).await?;
+    let view = detail(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(axum::Json(view))
 }
@@ -801,7 +716,7 @@ pub async fn set_logo(
         ),
     )
     .await?;
-    let view = detail(&mut tx, id, &current).await?;
+    let view = detail(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(axum::Json(view))
 }
@@ -845,498 +760,4 @@ pub async fn remove_logo(
     }
     tx.commit().await.map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-// Favorites and recents.
-
-async fn set_favorite(
-    state: &AppState,
-    ip: Option<std::net::IpAddr>,
-    current: &CurrentSession,
-    id: Uuid,
-    favorite: bool,
-) -> ApiResult<StatusCode> {
-    let id = CompanyId::from_uuid(id);
-    authorize_in(current, Action::CompanyFavorite, id)?;
-    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    db::companies::get(&mut *tx, id).await?;
-    if db::companies::set_favorite(&mut *tx, current.user().id, id, favorite).await? {
-        db::audit::record(
-            &mut *tx,
-            &audit(
-                current,
-                ip,
-                if favorite {
-                    "company.favorite"
-                } else {
-                    "company.unfavorite"
-                },
-                id,
-                serde_json::json!({}),
-            ),
-        )
-        .await?;
-    }
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Add a company to your favorites.
-#[utoipa::path(
-    put,
-    path = "/companies/{id}/favorite",
-    tag = "companies",
-    operation_id = "favoriteCompany",
-    params(("id" = Uuid, Path, description = "Company id")),
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "It is a favorite"),
-        (status = NOT_FOUND, description = "No such company",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn favorite(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    set_favorite(&state, ip, &current, id, true).await
-}
-
-/// Take a company out of your favorites.
-#[utoipa::path(
-    delete,
-    path = "/companies/{id}/favorite",
-    tag = "companies",
-    operation_id = "unfavoriteCompany",
-    params(("id" = Uuid, Path, description = "Company id")),
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "It is not a favorite"),
-        (status = NOT_FOUND, description = "No such company",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn unfavorite(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    set_favorite(&state, ip, &current, id, false).await
-}
-
-/// A company in your recents or favorites.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ShortcutView {
-    pub id: Uuid,
-    pub short_id: i64,
-    pub name: String,
-    #[schema(required = true)]
-    pub logo_url: Option<String>,
-}
-
-impl From<db::companies::Shortcut> for ShortcutView {
-    fn from(s: db::companies::Shortcut) -> Self {
-        Self {
-            id: s.id.as_uuid(),
-            short_id: s.short_id,
-            logo_url: s.logo_updated_at.map(|at| logo_url(s.id, at)),
-            name: s.name,
-        }
-    }
-}
-
-/// Your recently opened companies and your favorites.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct Shortcuts {
-    /// Newest first.
-    pub recents: Vec<ShortcutView>,
-    /// By name.
-    pub favorites: Vec<ShortcutView>,
-}
-
-/// Your recently opened companies, newest first, and your favorites, by
-/// name.
-#[utoipa::path(
-    get,
-    path = "/companies/shortcuts",
-    tag = "companies",
-    operation_id = "companyShortcuts",
-    security(("session" = [])),
-    responses(
-        (status = OK, description = "Recents and favorites", body = Shortcuts),
-    )
-)]
-pub async fn shortcuts(
-    State(state): State<AppState>,
-    current: CurrentSession,
-) -> ApiResult<axum::Json<Shortcuts>> {
-    current.authorize(Action::CompanyList, Resource::Instance)?;
-    let only = current.companies();
-    let mut conn = state.pool.acquire().await.map_err(ApiError::internal)?;
-    let (recents, favorites) =
-        db::companies::shortcuts(&mut conn, current.user().id, only.as_deref()).await?;
-    Ok(axum::Json(Shortcuts {
-        recents: recents.into_iter().map(ShortcutView::from).collect(),
-        favorites: favorites.into_iter().map(ShortcutView::from).collect(),
-    }))
-}
-
-// Types and statuses.
-
-/// A company type or status still offered, with how many companies
-/// (not archived) have it.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct LabelSummary {
-    pub id: Uuid,
-    pub name: String,
-    pub company_count: i64,
-}
-
-impl From<db::companies::Label> for LabelSummary {
-    fn from(l: db::companies::Label) -> Self {
-        Self {
-            id: l.id,
-            name: l.name,
-            company_count: l.company_count,
-        }
-    }
-}
-
-/// The name of a new company type or status, or a new name for one.
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LabelName {
-    pub name: String,
-}
-
-/// Records a change to a type or status, such as `company_type.rename`.
-async fn record_label_change(
-    conn: &mut PgConnection,
-    current: &CurrentSession,
-    ip: Option<std::net::IpAddr>,
-    kind: LabelKind,
-    verb: &str,
-    id: Uuid,
-    detail: serde_json::Value,
-) -> ApiResult<()> {
-    let resource_type = match kind {
-        LabelKind::Type => "company_type",
-        LabelKind::Status => "company_status",
-    };
-    let action = format!("{resource_type}.{verb}");
-    db::audit::record(
-        conn,
-        &db::audit::Entry {
-            actor_id: Some(current.user().id),
-            company_id: None,
-            action: &action,
-            resource_type,
-            resource_id: Some(id),
-            ip,
-            detail,
-        },
-    )
-    .await?;
-    Ok(())
-}
-
-fn label_change_problem(e: db::Error) -> ApiError {
-    match e {
-        db::Error::Conflict(_) => ApiError::conflict("name_taken", "That name is already in use."),
-        db::Error::NotFound => ApiError::not_found("No such type or status."),
-        other => other.into(),
-    }
-}
-
-async fn list_labels(
-    state: &AppState,
-    current: &CurrentSession,
-    kind: LabelKind,
-) -> ApiResult<axum::Json<Vec<LabelSummary>>> {
-    current.authorize(Action::CompanyList, Resource::Instance)?;
-    let labels = db::companies::labels(&state.pool, kind).await?;
-    Ok(axum::Json(
-        labels.into_iter().map(LabelSummary::from).collect(),
-    ))
-}
-
-async fn create_label(
-    state: &AppState,
-    ip: Option<std::net::IpAddr>,
-    current: &CurrentSession,
-    kind: LabelKind,
-    body: &LabelName,
-) -> ApiResult<(StatusCode, axum::Json<LabelSummary>)> {
-    current.authorize(Action::CompanyLabelCreate, Resource::Instance)?;
-    let name = company_label_name(&body.name)?;
-    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let label = db::companies::create_label(&mut *tx, kind, &name)
-        .await
-        .map_err(label_change_problem)?;
-    record_label_change(
-        &mut tx,
-        current,
-        ip,
-        kind,
-        "create",
-        label.id,
-        serde_json::json!({ "name": label.name }),
-    )
-    .await?;
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok((StatusCode::CREATED, axum::Json(label.into())))
-}
-
-async fn rename_label(
-    state: &AppState,
-    ip: Option<std::net::IpAddr>,
-    current: &CurrentSession,
-    kind: LabelKind,
-    id: Uuid,
-    body: &LabelName,
-) -> ApiResult<axum::Json<LabelSummary>> {
-    current.authorize(Action::CompanyLabelManage, Resource::Instance)?;
-    let name = company_label_name(&body.name)?;
-    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let old = db::companies::rename_label(&mut tx, kind, id, &name)
-        .await
-        .map_err(label_change_problem)?;
-    if old != name {
-        record_label_change(
-            &mut tx,
-            current,
-            ip,
-            kind,
-            "rename",
-            id,
-            serde_json::json!({ "name": { "from": old, "to": name } }),
-        )
-        .await?;
-    }
-    let label = db::companies::labels(&mut *tx, kind)
-        .await?
-        .into_iter()
-        .find(|l| l.id == id)
-        .ok_or_else(|| ApiError::not_found("No such type or status."))?;
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok(axum::Json(label.into()))
-}
-
-async fn archive_label(
-    state: &AppState,
-    ip: Option<std::net::IpAddr>,
-    current: &CurrentSession,
-    kind: LabelKind,
-    id: Uuid,
-) -> ApiResult<StatusCode> {
-    current.authorize(Action::CompanyLabelManage, Resource::Instance)?;
-    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
-    let name = db::companies::archive_label(&mut tx, kind, id)
-        .await
-        .map_err(label_change_problem)?;
-    record_label_change(
-        &mut tx,
-        current,
-        ip,
-        kind,
-        "archive",
-        id,
-        serde_json::json!({ "name": name }),
-    )
-    .await?;
-    tx.commit().await.map_err(ApiError::internal)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Every company type still offered, by name, with how many
-/// companies have it.
-#[utoipa::path(
-    get,
-    path = "/company-types",
-    tag = "companies",
-    operation_id = "listCompanyTypes",
-    security(("session" = [])),
-    responses((status = OK, description = "The types", body = Vec<LabelSummary>))
-)]
-pub async fn list_types(
-    State(state): State<AppState>,
-    current: CurrentSession,
-) -> ApiResult<axum::Json<Vec<LabelSummary>>> {
-    list_labels(&state, &current, LabelKind::Type).await
-}
-
-/// Add a company type.
-#[utoipa::path(
-    post,
-    path = "/company-types",
-    tag = "companies",
-    operation_id = "createCompanyType",
-    request_body = LabelName,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = CREATED, description = "Created", body = LabelSummary),
-        (status = CONFLICT, description = "The name is taken",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid name",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn create_type(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Json(body): Json<LabelName>,
-) -> ApiResult<(StatusCode, axum::Json<LabelSummary>)> {
-    create_label(&state, ip, &current, LabelKind::Type, &body).await
-}
-
-/// Rename a company type. Companies that have it show the new name.
-#[utoipa::path(
-    patch,
-    path = "/company-types/{id}",
-    tag = "companies",
-    operation_id = "renameCompanyType",
-    params(("id" = Uuid, Path, description = "Type id")),
-    request_body = LabelName,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = OK, description = "Renamed", body = LabelSummary),
-        (status = NOT_FOUND, description = "No such type, or it is archived",
-            body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "The name is taken",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid name",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn rename_type(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-    Json(body): Json<LabelName>,
-) -> ApiResult<axum::Json<LabelSummary>> {
-    rename_label(&state, ip, &current, LabelKind::Type, id, &body).await
-}
-
-/// Archive a company type. It is no longer offered for new choices;
-/// companies that have it keep it.
-#[utoipa::path(
-    post,
-    path = "/company-types/{id}/archive",
-    tag = "companies",
-    operation_id = "archiveCompanyType",
-    params(("id" = Uuid, Path, description = "Type id")),
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Archived"),
-        (status = NOT_FOUND, description = "No such type, or it is already archived",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn archive_type(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    archive_label(&state, ip, &current, LabelKind::Type, id).await
-}
-
-/// Every company status still offered, by name, with how many
-/// companies have it.
-#[utoipa::path(
-    get,
-    path = "/company-statuses",
-    tag = "companies",
-    operation_id = "listCompanyStatuss",
-    security(("session" = [])),
-    responses((status = OK, description = "The statuses", body = Vec<LabelSummary>))
-)]
-pub async fn list_statuses(
-    State(state): State<AppState>,
-    current: CurrentSession,
-) -> ApiResult<axum::Json<Vec<LabelSummary>>> {
-    list_labels(&state, &current, LabelKind::Status).await
-}
-
-/// Add a company status.
-#[utoipa::path(
-    post,
-    path = "/company-statuses",
-    tag = "companies",
-    operation_id = "createCompanyStatus",
-    request_body = LabelName,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = CREATED, description = "Created", body = LabelSummary),
-        (status = CONFLICT, description = "The name is taken",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid name",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn create_status(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Json(body): Json<LabelName>,
-) -> ApiResult<(StatusCode, axum::Json<LabelSummary>)> {
-    create_label(&state, ip, &current, LabelKind::Status, &body).await
-}
-
-/// Rename a company status. Companies that have it show the new name.
-#[utoipa::path(
-    patch,
-    path = "/company-statuses/{id}",
-    tag = "companies",
-    operation_id = "renameCompanyStatus",
-    params(("id" = Uuid, Path, description = "Status id")),
-    request_body = LabelName,
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = OK, description = "Renamed", body = LabelSummary),
-        (status = NOT_FOUND, description = "No such status, or it is archived",
-            body = Problem, content_type = "application/problem+json"),
-        (status = CONFLICT, description = "The name is taken",
-            body = Problem, content_type = "application/problem+json"),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid name",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn rename_status(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-    Json(body): Json<LabelName>,
-) -> ApiResult<axum::Json<LabelSummary>> {
-    rename_label(&state, ip, &current, LabelKind::Status, id, &body).await
-}
-
-/// Archive a company status. It is no longer offered for new choices;
-/// companies that have it keep it.
-#[utoipa::path(
-    post,
-    path = "/company-statuses/{id}/archive",
-    tag = "companies",
-    operation_id = "archiveCompanyStatus",
-    params(("id" = Uuid, Path, description = "Status id")),
-    security(("session" = [], "csrf" = [])),
-    responses(
-        (status = NO_CONTENT, description = "Archived"),
-        (status = NOT_FOUND, description = "No such status, or it is already archived",
-            body = Problem, content_type = "application/problem+json"),
-    )
-)]
-pub async fn archive_status(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    current: CurrentSession,
-    Path(id): Path<Uuid>,
-) -> ApiResult<StatusCode> {
-    archive_label(&state, ip, &current, LabelKind::Status, id).await
 }

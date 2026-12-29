@@ -127,7 +127,7 @@ export function DeviceList({
             order={companyId === undefined ? 1 : 2}
             size={companyId === undefined ? undefined : "h3"}
           >
-            Devices
+            {companyId === undefined ? "Devices" : "Agents"}
           </Title>
         )}
         <Counts

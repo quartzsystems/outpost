@@ -151,7 +151,7 @@ describe("login page", () => {
   });
 
   it.each([
-    ["/clients", "/clients"],
+    ["/companies", "/companies"],
     ["/companies/123?tab=sites", "/companies/123?tab=sites"],
     ["//evil.example/steal", "/dashboard"],
     ["https://evil.example/", "/dashboard"],
@@ -300,7 +300,7 @@ describe("setting up two-factor authentication when the instance requires it", (
     await user.click(screen.getByLabelText("I have saved my recovery codes"));
     await user.click(proceed);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/clients");
+      expect(router.state.location.pathname).toBe("/companies");
     });
   });
 
@@ -371,7 +371,7 @@ describe("choosing a new password after signing in with a temporary one", () => 
     await user.type(screen.getByLabelText("Repeat new password"), "one only I know");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/clients");
+      expect(router.state.location.pathname).toBe("/companies");
     });
     expect(sent()).toEqual({ current_password: "temporary password", new_password: "one only I know" });
   });
@@ -403,10 +403,10 @@ describe("choosing a new password after signing in with a temporary one", () => 
 
   it("sends a session that must change it from the app to the card, asking the current one", async () => {
     respond("GET", "/api/v1/me", 200, { ...sessionFor(ADA), password_change_required: true });
-    const { router } = renderApp("/clients");
+    const { router } = renderApp("/companies");
     expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/login");
-    expect(router.state.location.search).toEqual({ redirect: "/clients" });
+    expect(router.state.location.search).toEqual({ redirect: "/companies" });
     expect(screen.getByLabelText("Current password")).toBeTruthy();
   });
 });

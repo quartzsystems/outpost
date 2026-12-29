@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Stack, Text, Title } from "@mantine/core";
+import { Stack, Title } from "@mantine/core";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -19,7 +19,7 @@ export function useCurrentCompany(): UseQueryResult<CompanyDetail> {
   return useQuery(companyQueryOptions(shortId ?? ""));
 }
 
-/** Sets the tab title to the company's name and, below Home, the page's. */
+/** Sets the tab title to the company's name and, but for Info, the page's. */
 export function useCompanyPageTitle(page?: string): void {
   const name = useCurrentCompany().data?.name ?? "Company";
   usePageTitle(page === undefined ? name : `${page} — ${name}`);
@@ -40,14 +40,5 @@ export function CompanyPage({ title, children }: { title: string; children: Reac
       </Title>
       {children}
     </Stack>
-  );
-}
-
-/** A page of a company that is not built yet. */
-export function CompanyPlaceholder({ title }: { title: string }) {
-  return (
-    <CompanyPage title={title}>
-      <Text c="dimmed">This section is not built yet.</Text>
-    </CompanyPage>
   );
 }

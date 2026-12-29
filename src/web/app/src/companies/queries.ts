@@ -10,16 +10,10 @@ import { queryKeys } from "../api/queryKeys";
 export type CompanyView = Schemas["CompanyView"];
 export type CompanyDetail = Schemas["CompanyDetail"];
 export type Site = Schemas["SiteBody"];
-/** A type or status as a company has it. */
-export type Label = Schemas["LabelView"];
-/** A type or status still offered, with how many companies have it. */
-export type LabelSummary = Schemas["LabelSummary"];
-export type LabelKind = "type" | "status";
-export type Shortcut = Schemas["ShortcutView"];
 export type CreateCompany = Schemas["CreateCompany"];
 export type UpdateCompany = Schemas["UpdateCompany"];
 
-export type SortKey = "name" | "type" | "status" | "favorite";
+export type SortKey = "name" | "sites" | "devices";
 
 export interface ListParams {
   q: string;
@@ -43,17 +37,7 @@ export const companyPageQueryOptions = (params: ListParams) =>
     placeholderData: keepPreviousData,
   });
 
-/** Your recents and favorites. */
-export const shortcutsQueryOptions = queryOptions({
-  queryKey: queryKeys.companyShortcuts,
-  queryFn: async () => {
-    const { data, error, response } = await api.GET("/api/v1/companies/shortcuts");
-    if (data === undefined) throw new ApiProblem(response.status, error);
-    return data;
-  },
-});
-
-/** One company by short id, with its primary site. Opening it adds it to your recents. */
+/** One company by short id, with its primary site. */
 export const companyQueryOptions = (shortId: string) =>
   queryOptions({
     queryKey: [...queryKeys.companyDetails, shortId],
@@ -66,27 +50,7 @@ export const companyQueryOptions = (shortId: string) =>
     },
   });
 
-const labelsKey = (kind: LabelKind): readonly string[] =>
-  kind === "type" ? queryKeys.companyTypes : queryKeys.companyStatuses;
-
-/** The types or the statuses still offered, with how many companies have each. */
-export const labelsQueryOptions = (kind: LabelKind) =>
-  queryOptions({
-    queryKey: labelsKey(kind),
-    queryFn: async (): Promise<LabelSummary[]> => {
-      const { data, error, response } =
-        kind === "type"
-          ? await api.GET("/api/v1/company-types")
-          : await api.GET("/api/v1/company-statuses");
-      if (data === undefined) throw new ApiProblem(response.status, error);
-      return data;
-    },
-  });
-
-export const typesQueryOptions = labelsQueryOptions("type");
-export const statusesQueryOptions = labelsQueryOptions("status");
-
-/** After a change: every company list, page and shortcut. */
+/** After a change: every company list and page. */
 function useRefresh() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: queryKeys.companies });
@@ -135,31 +99,6 @@ export function useArchiveCompanies() {
   });
 }
 
-export function useSetFavorite() {
-  const refresh = useRefresh();
-  const queryClient = useQueryClient();
-  return useMutation({
-    // Show the star at once; the lists catch up when they reload.
-    onMutate: ({ id, favorite }: { id: string; favorite: boolean }) => {
-      queryClient.setQueriesData<Schemas["CompanyPage"]>(
-        { queryKey: queryKeys.companyPages },
-        (page) =>
-          page === undefined
-            ? page
-            : { ...page, items: page.items.map((o) => (o.id === id ? { ...o, favorite } : o)) },
-      );
-    },
-    mutationFn: async ({ id, favorite }: { id: string; favorite: boolean }) => {
-      const params = { params: { path: { id } } };
-      const { error, response } = favorite
-        ? await api.PUT("/api/v1/companies/{id}/favorite", params)
-        : await api.DELETE("/api/v1/companies/{id}/favorite", params);
-      if (!response.ok) throw new ApiProblem(response.status, error);
-    },
-    onSettled: refresh,
-  });
-}
-
 /** Sets the logo to an image already made small (see `prepareLogo`), or removes it with `null`. */
 export async function saveLogo(id: string, logo: Blob | null): Promise<void> {
   const params = { params: { path: { id } } };
@@ -176,65 +115,4 @@ export async function saveLogo(id: string, logo: Blob | null): Promise<void> {
     headers: { "Content-Type": logo.type },
   });
   if (!response.ok) throw new ApiProblem(response.status, error);
-}
-
-/** Adds a type or status; returns it. */
-export function useCreateLabel(kind: LabelKind) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (name: string): Promise<LabelSummary> => {
-      const { data, error, response } =
-        kind === "type"
-          ? await api.POST("/api/v1/company-types", { body: { name } })
-          : await api.POST("/api/v1/company-statuses", { body: { name } });
-      if (data === undefined) throw new ApiProblem(response.status, error);
-      return data;
-    },
-    onSuccess: (label) => {
-      queryClient.setQueryData<LabelSummary[]>(labelsKey(kind), (old) =>
-        [...(old ?? []), label].sort((a, b) => a.name.localeCompare(b.name)),
-      );
-    },
-  });
-}
-
-/** After renaming or archiving one: the list, and every company that shows it. */
-function useRefreshLabels(kind: LabelKind) {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: labelsKey(kind) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.companies }),
-    ]);
-}
-
-export function useRenameLabel(kind: LabelKind) {
-  const refresh = useRefreshLabels(kind);
-  return useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      const params = { params: { path: { id } }, body: { name } };
-      const { data, error, response } =
-        kind === "type"
-          ? await api.PATCH("/api/v1/company-types/{id}", params)
-          : await api.PATCH("/api/v1/company-statuses/{id}", params);
-      if (data === undefined) throw new ApiProblem(response.status, error);
-      return data;
-    },
-    onSuccess: refresh,
-  });
-}
-
-export function useArchiveLabel(kind: LabelKind) {
-  const refresh = useRefreshLabels(kind);
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const params = { params: { path: { id } } };
-      const { error, response } =
-        kind === "type"
-          ? await api.POST("/api/v1/company-types/{id}/archive", params)
-          : await api.POST("/api/v1/company-statuses/{id}/archive", params);
-      if (!response.ok) throw new ApiProblem(response.status, error);
-    },
-    onSettled: refresh,
-  });
 }

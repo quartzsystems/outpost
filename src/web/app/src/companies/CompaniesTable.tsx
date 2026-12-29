@@ -2,20 +2,12 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { ActionIcon, Anchor, Checkbox, Group, Text, Tooltip } from "@mantine/core";
-import { IconArchive, IconPencil, IconStar, IconStarFilled } from "@tabler/icons-react";
+import { ActionIcon, Anchor, Checkbox, Group, Tooltip } from "@mantine/core";
+import { IconArchive, IconPencil } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column, type SortState } from "../components/DataTable";
-import { useSetFavorite, type CompanyView } from "./queries";
-
-function None() {
-  return (
-    <Text span size="sm" c="dimmed">
-      —
-    </Text>
-  );
-}
+import type { CompanyView } from "./queries";
 
 interface Props {
   companies: readonly CompanyView[];
@@ -26,7 +18,7 @@ interface Props {
   onArchive: (companies: CompanyView[]) => void;
 }
 
-/** A page of companies: select, favorite, edit and archive. */
+/** A page of companies: select, edit and archive. */
 export function CompaniesTable({
   companies,
   sort,
@@ -37,7 +29,6 @@ export function CompaniesTable({
 }: Props) {
   const canEdit = useCan("companies.edit");
   const canArchive = useCan("companies.archive");
-  const favorite = useSetFavorite();
 
   const all = companies.length > 0 && companies.every((o) => selected.has(o.id));
   const some = companies.some((o) => selected.has(o.id));
@@ -75,38 +66,6 @@ export function CompaniesTable({
       ),
     },
     {
-      key: "favorite",
-      header: "Favorite",
-      headerLabel: <IconStar aria-hidden size="1rem" stroke={1.75} />,
-      width: "4rem",
-      resizable: false,
-      sortable: true,
-      render: (company) => {
-        const on = company.favorite;
-        const Star = on ? IconStarFilled : IconStar;
-        return (
-          <Tooltip label={on ? "Remove from favorites" : "Add to favorites"} openDelay={400}>
-            <ActionIcon
-              variant="subtle"
-              color={on ? undefined : "gray"}
-              aria-label={on ? `Remove ${company.name} from favorites` : `Add ${company.name} to favorites`}
-              aria-pressed={on}
-              onClick={() => {
-                favorite.mutate({ id: company.id, favorite: !on });
-              }}
-            >
-              <Star
-                aria-hidden
-                size="1rem"
-                stroke={1.75}
-                color={on ? "var(--mantine-primary-color-filled)" : undefined}
-              />
-            </ActionIcon>
-          </Tooltip>
-        );
-      },
-    },
-    {
       key: "name",
       header: "Name",
       sortable: true,
@@ -130,16 +89,18 @@ export function CompaniesTable({
       ),
     },
     {
-      key: "type",
-      header: "Type",
+      key: "sites",
+      header: "Sites",
+      width: "8rem",
       sortable: true,
-      render: (company) => company.type?.name ?? <None />,
+      render: (company) => company.site_count,
     },
     {
-      key: "status",
-      header: "Status",
+      key: "devices",
+      header: "Agents",
+      width: "8rem",
       sortable: true,
-      render: (company) => company.status?.name ?? <None />,
+      render: (company) => company.device_count,
     },
     {
       key: "actions",
@@ -194,7 +155,7 @@ export function CompaniesTable({
       rowKey={(o) => o.id}
       sort={sort}
       onSortChange={onSortChange}
-      minWidth="48rem"
+      minWidth="40rem"
     />
   );
 }

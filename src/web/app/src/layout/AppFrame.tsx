@@ -5,29 +5,24 @@
 import { ActionIcon, AppShell, Box, Container, Tooltip } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
-import { useLocation, useMatches } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import classes from "./AppFrame.module.css";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { Header, HEADER_HEIGHT } from "./Header";
-import { SIDEBARS } from "./sidebars";
+import { MainSidebar } from "./MainSidebar";
 import { SidebarCollapsedContext } from "./sidebarState";
 import { useResizableSidebar } from "./useResizableSidebar";
 
 /**
  * The signed-in layout: the header bar across the top; the sidebar on the left,
- * which holds all navigation (`staticData.sidebar` picks another than the main
- * one); then the breadcrumb bar and the page, left-aligned under it. The
+ * which holds all navigation; then the breadcrumb bar and the page, left-aligned under it. The
  * sidebar's edge drags to resize it (double-click for the default width); its
  * button, or dragging it narrow, collapses it to icons. Both are remembered in
  * this browser. On narrow screens it is hidden, and the header's menu button
  * opens it over the page.
  */
 export function AppFrame({ children }: { children: ReactNode }) {
-  const name = useMatches({
-    select: (matches) => matches.find((m) => m.staticData.sidebar)?.staticData.sidebar ?? "main",
-  });
-  const Sidebar = SIDEBARS[name];
   const side = useResizableSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   // The page the menu was opened on: following a link closes it.
@@ -62,7 +57,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
       >
         <SidebarCollapsedContext.Provider value={iconsOnly}>
           <div className={classes.sidebarScroll} data-collapsed={iconsOnly || undefined}>
-            <Sidebar />
+            <MainSidebar />
           </div>
         </SidebarCollapsedContext.Provider>
         <Box

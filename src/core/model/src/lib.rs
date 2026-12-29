@@ -15,7 +15,6 @@ mod id;
 mod instance;
 mod policy;
 mod settings;
-mod sidebar;
 mod task;
 mod user;
 
@@ -25,8 +24,7 @@ pub use access::{
 };
 pub use avatar::{Avatar, ImageFormat, MAX_AVATAR_BYTES};
 pub use company::{
-    Address, AddressInput, Company, CompanyLabel, CompanyPatch, CompanyStatus, CompanyType,
-    MAX_COMPANY_DESCRIPTION_CHARS, MAX_COMPANY_LABEL_CHARS, NewCompany, Site, company_label_name,
+    Address, AddressInput, Company, CompanyPatch, MAX_COMPANY_DESCRIPTION_CHARS, NewCompany, Site,
 };
 pub use device::{
     AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DevicePatching, DeviceType,
@@ -41,9 +39,9 @@ pub use device_group::{
 pub use error::ValidationError;
 pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
 pub use id::{
-    AlertId, AuditId, CheckId, CompanyId, CompanyStatusId, CompanyTypeId, DeviceGroupId, DeviceId,
-    EnrollmentTokenId, ExclusionId, GroupId, InstallId, JobId, PackageId, PolicyId, RoleId, RunId,
-    ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
+    AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, EnrollmentTokenId, ExclusionId,
+    GroupId, InstallId, JobId, PackageId, PolicyId, RoleId, RunId, ScheduledTaskId, SessionId,
+    SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,
@@ -57,9 +55,6 @@ pub use policy::{
 pub use settings::{
     DEFAULT_IDLE_TIMEOUT_MINUTES, DEFAULT_PASSWORD_LENGTH, IDLE_TIMEOUT_MINUTES_RANGE,
     MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordPolicy, SecuritySettings,
-};
-pub use sidebar::{
-    MAX_SIDEBAR_GROUPS, MAX_SIDEBAR_TITLE_CHARS, SidebarGroup, SidebarItem, SidebarLayout,
 };
 pub use task::{
     DEFAULT_TASK_TIMEOUT, MAX_TASK_DESCRIPTION_CHARS, MAX_TASK_NAME_CHARS, RunCounts, RunRef,

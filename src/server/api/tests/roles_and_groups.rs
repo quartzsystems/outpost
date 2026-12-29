@@ -492,14 +492,7 @@ async fn other_companies_do_not_exist_for_a_limited_user(pool: PgPool) {
         (Method::POST, format!("/api/v1/companies/{globex}/archive")),
         (Method::GET, format!("/api/v1/companies/{globex}/logo")),
         (Method::DELETE, format!("/api/v1/companies/{globex}/logo")),
-        (Method::PUT, format!("/api/v1/companies/{globex}/favorite")),
-        (Method::GET, format!("/api/v1/companies/{globex}/home")),
-        (
-            Method::GET,
-            format!("/api/v1/companies/{globex_short}/home"),
-        ),
-        (Method::GET, format!("/api/v1/companies/{globex}/activity")),
-        (Method::GET, format!("/api/v1/companies/{globex}/sidebar")),
+        (Method::GET, format!("/api/v1/companies/{globex}/sites")),
     ] {
         let res = app
             .send(method.clone(), &path, Some(json!({ "name": "x" })), &m)

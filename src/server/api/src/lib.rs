@@ -189,15 +189,6 @@ fn protected() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(routes::email::send_test))
         .routes(routes!(routes::password_reset::send))
-        .routes(routes!(
-            routes::sidebar::default_layout,
-            routes::sidebar::update_default_layout
-        ))
-        .routes(routes!(
-            routes::sidebar::company_layout,
-            routes::sidebar::update_company_layout,
-            routes::sidebar::reset_company_layout
-        ))
         .routes(routes!(routes::admin::ping))
         .routes(routes!(routes::users::list, routes::users::create))
         .routes(routes!(routes::users::update, routes::users::delete))
@@ -215,33 +206,13 @@ fn protected() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::companies::list, routes::companies::create))
         .routes(routes!(routes::companies::get, routes::companies::update))
         .routes(routes!(routes::companies::archive))
-        .routes(routes!(routes::home::get))
         .routes(routes!(routes::activity_log::list))
         .routes(routes!(routes::activity_log::categories))
-        .routes(routes!(routes::home::set_quick_notes))
-        .routes(routes!(routes::home::activity))
-        .routes(routes!(routes::companies::shortcuts))
         .routes(routes!(
             routes::companies::logo,
             routes::companies::set_logo,
             routes::companies::remove_logo
         ))
-        .routes(routes!(
-            routes::companies::favorite,
-            routes::companies::unfavorite
-        ))
-        .routes(routes!(
-            routes::companies::list_types,
-            routes::companies::create_type
-        ))
-        .routes(routes!(routes::companies::rename_type))
-        .routes(routes!(routes::companies::archive_type))
-        .routes(routes!(
-            routes::companies::list_statuses,
-            routes::companies::create_status
-        ))
-        .routes(routes!(routes::companies::rename_status))
-        .routes(routes!(routes::companies::archive_status))
         .routes(routes!(routes::sites::list, routes::sites::create))
         .routes(routes!(routes::sites::update, routes::sites::delete))
         .merge(rmm::router())

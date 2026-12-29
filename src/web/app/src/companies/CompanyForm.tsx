@@ -20,14 +20,12 @@ import { IconAlertCircle } from "@tabler/icons-react";
 import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { useCan } from "../auth/guards";
-import { LabelSelect } from "./LabelSelect";
 import { LogoInput, type LogoChange } from "./LogoInput";
 import { countryOptions, regionOptions } from "./places";
 import {
   saveLogo,
   useCreateCompany,
   useUpdateCompany,
-  type Label,
   type Site,
   type CompanyDetail,
 } from "./queries";
@@ -35,8 +33,6 @@ import {
 interface Props {
   /** The company to edit, or `null` to create one. */
   company: CompanyDetail | null;
-  types: readonly Label[];
-  statuses: readonly Label[];
   /** After saving or cancelling. */
   onDone: () => void;
 }
@@ -45,8 +41,6 @@ const MAX_DESCRIPTION = 2000;
 
 interface FormValues {
   name: string;
-  type_id: string | null;
-  status_id: string | null;
   description: string;
   site_name: string;
   address_1: string;
@@ -57,15 +51,9 @@ interface FormValues {
   postal_code: string;
 }
 
-/** The labels offered, plus the company's own if it has since been archived. */
-function withCurrent(labels: readonly Label[], current: Label | null | undefined): readonly Label[] {
-  return current == null || labels.some((l) => l.id === current.id) ? labels : [...labels, current];
-}
-
-/** New company, or edit one: name, type, status, description, logo and primary site. */
-export function CompanyForm({ company, types, statuses, onDone }: Props) {
+/** New company, or edit one: name, description, logo and primary site. */
+export function CompanyForm({ company, onDone }: Props) {
   const isNew = company === null;
-  const canAddLabels = useCan("companies.create");
   // Setting a logo is an edit, so it needs that permission even on a new company.
   const canSetLogo = useCan("companies.edit");
   const create = useCreateCompany();
@@ -81,8 +69,6 @@ export function CompanyForm({ company, types, statuses, onDone }: Props) {
     mode: "controlled",
     initialValues: {
       name: company?.name ?? "",
-      type_id: company?.type?.id ?? null,
-      status_id: company?.status?.id ?? null,
       description: company?.description ?? "",
       site_name: site?.name ?? "",
       address_1: site?.address_1 ?? "",
@@ -125,8 +111,6 @@ export function CompanyForm({ company, types, statuses, onDone }: Props) {
             };
       const fields = {
         name: v.name.trim(),
-        type_id: v.type_id,
-        status_id: v.status_id,
         description: v.description.trim(),
         primary_site: primary,
       };
@@ -163,28 +147,6 @@ export function CompanyForm({ company, types, statuses, onDone }: Props) {
           </Alert>
         )}
         <TextInput label="Name" withAsterisk key={form.key("name")} {...form.getInputProps("name")} />
-        <SimpleGrid cols={{ base: 1, xs: 2 }}>
-          <LabelSelect
-            kind="type"
-            label="Type"
-            labels={withCurrent(types, company?.type)}
-            value={values.type_id}
-            onChange={(id) => {
-              form.setFieldValue("type_id", id);
-            }}
-            canCreate={canAddLabels}
-          />
-          <LabelSelect
-            kind="status"
-            label="Status"
-            labels={withCurrent(statuses, company?.status)}
-            value={values.status_id}
-            onChange={(id) => {
-              form.setFieldValue("status_id", id);
-            }}
-            canCreate={canAddLabels}
-          />
-        </SimpleGrid>
 
         <Stack gap="xs" mt="sm">
           <Title order={2} size="h4">

@@ -12,7 +12,7 @@ const ORIGIN = "https://docs.example.com";
 
 describe("safeRedirect", () => {
   it.each([
-    ["/clients", "/clients"],
+    ["/companies", "/companies"],
     ["/companies/123?tab=sites#top", "/companies/123?tab=sites#top"],
     ["/settings", "/settings"],
   ])("honors the same-origin path %s", (input, expected) => {

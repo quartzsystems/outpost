@@ -7,7 +7,7 @@
 
 use model::{
     AlertSettings, Avatar, BrandingSettings, EmailSettings, ImageFormat, OffsetDateTime,
-    SecuritySettings, SidebarLayout, TaskSettings,
+    SecuritySettings, TaskSettings,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use sqlx::PgExecutor;
@@ -15,7 +15,6 @@ use sqlx::PgExecutor;
 use crate::Error;
 
 const SECURITY: &str = "security";
-const COMPANY_SIDEBAR: &str = "company_sidebar";
 const BRANDING: &str = "branding";
 const EMAIL: &str = "email";
 const ALERTS: &str = "alerts";
@@ -224,52 +223,6 @@ pub async fn set_security<'e>(
         "insert into settings (key, value) values ($1, $2)
          on conflict (key) do update set value = excluded.value",
         SECURITY,
-        value,
-    )
-    .execute(ex)
-    .await?;
-    Ok(())
-}
-
-/// The instance's default company sidebar, or the built-in one if none
-/// was saved.
-pub async fn company_sidebar<'e>(ex: impl PgExecutor<'e>) -> Result<SidebarLayout, Error> {
-    let value = sqlx::query_scalar!("select value from settings where key = $1", COMPANY_SIDEBAR)
-        .fetch_optional(ex)
-        .await?;
-    match value {
-        Some(v) => serde_json::from_value(v).map_err(|e| Error::Corrupt(e.to_string())),
-        None => Ok(SidebarLayout::default()),
-    }
-}
-
-/// The default company sidebar, locking its row (if there is one) until
-/// the transaction ends.
-pub async fn company_sidebar_for_update<'e>(
-    ex: impl PgExecutor<'e>,
-) -> Result<SidebarLayout, Error> {
-    let value = sqlx::query_scalar!(
-        "select value from settings where key = $1 for update",
-        COMPANY_SIDEBAR
-    )
-    .fetch_optional(ex)
-    .await?;
-    match value {
-        Some(v) => serde_json::from_value(v).map_err(|e| Error::Corrupt(e.to_string())),
-        None => Ok(SidebarLayout::default()),
-    }
-}
-
-/// Saves the default company sidebar.
-pub async fn set_company_sidebar<'e>(
-    ex: impl PgExecutor<'e>,
-    layout: &SidebarLayout,
-) -> Result<(), Error> {
-    let value = serde_json::to_value(layout).map_err(|e| Error::Corrupt(e.to_string()))?;
-    sqlx::query!(
-        "insert into settings (key, value) values ($1, $2)
-         on conflict (key) do update set value = excluded.value",
-        COMPANY_SIDEBAR,
         value,
     )
     .execute(ex)

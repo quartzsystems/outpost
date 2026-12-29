@@ -15,36 +15,31 @@ interface Place {
 /** Filters a list by company and by one of its sites. */
 export function PlaceFields({
   value,
-  company: fixed,
   onChange,
 }: {
   value: Place;
-  /** The list is of this company already. */
-  company?: string;
   onChange: (change: Place) => void;
 }) {
-  const company = fixed ?? value.company;
-  const companies = useQuery({ ...companiesQueryOptions, enabled: fixed === undefined });
+  const { company } = value;
+  const companies = useQuery(companiesQueryOptions);
   const sites = useQuery({
     ...sitesQueryOptions(company ?? ""),
     enabled: company !== undefined,
   });
   return (
     <>
-      {fixed === undefined && (
-        <Select
-          label="Company"
-          placeholder="All"
-          w="13rem"
-          searchable
-          clearable
-          data={(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
-          value={value.company ?? null}
-          onChange={(v) => {
-            onChange({ company: v ?? undefined, site: undefined });
-          }}
-        />
-      )}
+      <Select
+        label="Company"
+        placeholder="All"
+        w="13rem"
+        searchable
+        clearable
+        data={(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+        value={value.company ?? null}
+        onChange={(v) => {
+          onChange({ company: v ?? undefined, site: undefined });
+        }}
+      />
       <Select
         label="Site"
         placeholder={company === undefined ? "Company first" : "All"}

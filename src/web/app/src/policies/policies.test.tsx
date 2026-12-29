@@ -9,7 +9,7 @@ import { respond, respondWith, resetApi, result } from "../test/apiMock";
 import { ADA, GRACE, renderApp, signIn } from "../test/render";
 import type { EndpointPolicy, SavePolicy, UpdatePolicy, UpdateSchedule } from "./queries";
 import { newUpdateSettings, nextDays, updateScheduleText } from "./updateWords";
-import { describeCheck, newId } from "./words";
+import { newId } from "./words";
 
 vi.mock("../api/client", () => import("../test/apiMock"));
 
@@ -119,7 +119,7 @@ describe("Policies", () => {
     expect(copy?.id).not.toBe(DEFAULT.monitoring.checks[0]?.id);
   });
 
-  it("edits a policy's checks and shows the packages that hold it", async () => {
+  it("saves a policy's switches, keeps its checks, and shows the packages that hold it", async () => {
     const user = userEvent.setup();
     let sent: SavePolicy | undefined;
     respondWith("PUT", "/api/v1/rmm/policies/{id}", (body) => {
@@ -127,40 +127,12 @@ describe("Policies", () => {
       return result(200, { ...SERVERS, ...sent, version: 2 });
     });
     renderApp(`/policies/${String(SERVERS.short_id)}`);
-    const checks = within(await screen.findByRole("table", { name: "Checks" }));
-    expect(checks.getByText("Above 90% for 15 minutes")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Patching" })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Add Check" }));
-    let dialog = within(await screen.findByRole("dialog", { name: "Add Check" }));
-    await user.click(dialog.getByRole("combobox", { name: "Check" }));
-    await user.click(await screen.findByRole("option", { name: "Disk Space" }));
-    await user.click(dialog.getByRole("button", { name: "Add" }));
-    expect(await dialog.findByText("Enter a name.")).toBeTruthy();
-    await user.type(dialog.getByLabelText("Name"), "Nearly full");
-    await user.click(dialog.getByRole("button", { name: "Add" }));
-    expect(await checks.findByText("Any volume under 10% free")).toBeTruthy();
-
-    await user.click(checks.getByRole("button", { name: "Edit High CPU usage" }));
-    dialog = within(await screen.findByRole("dialog", { name: "Edit Check" }));
-    const minutes = dialog.getByLabelText("For Minutes");
-    await user.clear(minutes);
-    await user.type(minutes, "5");
-    await user.click(dialog.getByRole("button", { name: "Done" }));
-    expect(await checks.findByText("Above 90% for 5 minutes")).toBeTruthy();
-
+    await user.click(await screen.findByRole("switch", { name: /^Run tasks/ }));
+    expect(screen.queryByText("Monitoring")).toBeNull();
+    expect(screen.queryByText("High CPU usage")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved")).toBeTruthy();
-    expect(asEndpoint(sent)?.monitoring.checks).toMatchObject([
-      { id: SERVERS.monitoring.checks[0]?.id, kind: "cpu", minutes: 5 },
-      {
-        kind: "disk",
-        name: "Nearly full",
-        free: 10,
-        unit: "percent",
-        volumes: "all",
-      },
-    ]);
+    expect(asEndpoint(sent)).toMatchObject({ scripts: false, monitoring: SERVERS.monitoring });
 
     await user.click(screen.getByRole("tab", { name: "Packages" }));
     expect(await screen.findByRole("link", { name: "Office" })).toBeTruthy();
@@ -168,7 +140,7 @@ describe("Policies", () => {
 
   it("offers neither deleting nor changing what may not be", async () => {
     renderApp(`/policies/${String(DEFAULT.short_id)}`);
-    await screen.findByRole("table", { name: "Checks" });
+    await screen.findByRole("switch", { name: /^Run tasks/ });
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Make Default" })).toBeNull();
   });
@@ -176,8 +148,8 @@ describe("Policies", () => {
   it("is only to read without the permission, or without every company", async () => {
     signIn({ ...GRACE, role: "manager", all_companies: false });
     renderApp(`/policies/${String(SERVERS.short_id)}`);
-    await screen.findByRole("table", { name: "Checks" });
-    for (const name of ["Save", "Add Check", "Delete", "Make Default"]) {
+    await screen.findByRole("switch", { name: /^Run tasks/ });
+    for (const name of ["Save", "Delete", "Make Default"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -294,48 +266,8 @@ describe("an update schedule in words", () => {
   });
 });
 
-describe("a check in words", () => {
-  const common = {
-    id: "c",
-    name: "C",
-    severity: "warning",
-    enabled: true,
-  } as const;
-  it("says when it fails", () => {
-    expect(
-      describeCheck({
-        ...common,
-        kind: "disk",
-        free: 20,
-        unit: "gigabytes",
-        volumes: "named",
-        names: ["D:", "/srv"],
-      }),
-    ).toBe("D:, /srv under 20 GB free");
-    expect(
-      describeCheck({
-        ...common,
-        kind: "service",
-        windows: "Spooler",
-        linux: null,
-      }),
-    ).toBe("Spooler (Windows) not running for 2 minutes");
-    expect(
-      describeCheck({
-        ...common,
-        kind: "offline",
-        minutes: 1,
-        devices: "servers",
-      }),
-    ).toBe("A server not connected for 1 minute");
-    expect(describeCheck({ ...common, kind: "updates_missing", days: 14 })).toBe(
-      "An update missing for 14 days",
-    );
-    expect(describeCheck({ ...common, kind: "restart_pending", days: 1 })).toBe(
-      "A restart pending for 1 day",
-    );
-  });
-  it("gets an id of its own", () => {
+describe("a new id", () => {
+  it("is a random UUID", () => {
     expect(newId()).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );

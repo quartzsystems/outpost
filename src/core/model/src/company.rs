@@ -4,14 +4,12 @@
 
 use time::OffsetDateTime;
 
-use crate::{CompanyId, CompanyStatusId, CompanyTypeId, SiteId, ValidationError};
+use crate::{CompanyId, SiteId, ValidationError};
 
 const NAME_MAX: usize = 200;
 const SHORT_NAME_MAX: usize = 32;
 /// The longest company description, in characters.
 pub const MAX_COMPANY_DESCRIPTION_CHARS: usize = 2000;
-/// The longest company type or status name, in characters.
-pub const MAX_COMPANY_LABEL_CHARS: usize = 50;
 
 /// A client company: the tenant that owns devices and sites.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +18,6 @@ pub struct Company {
     pub short_id: i64,
     pub name: String,
     pub short_name: Option<String>,
-    pub type_id: Option<CompanyTypeId>,
-    pub status_id: Option<CompanyStatusId>,
     pub description: String,
     /// When the logo was last set; `None` without a logo.
     pub logo_updated_at: Option<OffsetDateTime>,
@@ -41,8 +37,6 @@ impl Company {
 pub struct NewCompany {
     pub name: String,
     pub short_name: Option<String>,
-    pub type_id: Option<CompanyTypeId>,
-    pub status_id: Option<CompanyStatusId>,
     pub description: String,
 }
 
@@ -51,21 +45,11 @@ impl NewCompany {
         Ok(Self {
             name: validate_name(name)?,
             short_name: validate_short_name(short_name)?,
-            type_id: None,
-            status_id: None,
             description: String::new(),
         })
     }
 
-    /// Sets the type, status and description.
-    pub fn with_details(
-        mut self,
-        type_id: Option<CompanyTypeId>,
-        status_id: Option<CompanyStatusId>,
-        description: &str,
-    ) -> Result<Self, ValidationError> {
-        self.type_id = type_id;
-        self.status_id = status_id;
+    pub fn with_description(mut self, description: &str) -> Result<Self, ValidationError> {
         self.description = validate_description(description)?;
         Ok(self)
     }
@@ -77,8 +61,6 @@ impl NewCompany {
 pub struct CompanyPatch {
     pub name: Option<String>,
     pub short_name: Option<Option<String>>,
-    pub type_id: Option<Option<CompanyTypeId>>,
-    pub status_id: Option<Option<CompanyStatusId>>,
     pub description: Option<String>,
 }
 
@@ -94,15 +76,8 @@ impl CompanyPatch {
         })
     }
 
-    /// Also changes the type, status or description, where given.
-    pub fn with_details(
-        mut self,
-        type_id: Option<Option<CompanyTypeId>>,
-        status_id: Option<Option<CompanyStatusId>>,
-        description: Option<&str>,
-    ) -> Result<Self, ValidationError> {
-        self.type_id = type_id;
-        self.status_id = status_id;
+    /// Also changes the description, if given.
+    pub fn with_description(mut self, description: Option<&str>) -> Result<Self, ValidationError> {
         self.description = description.map(validate_description).transpose()?;
         Ok(self)
     }
@@ -120,42 +95,11 @@ impl CompanyPatch {
         if let Some(short_name) = &self.short_name {
             next.short_name.clone_from(short_name);
         }
-        if let Some(type_id) = self.type_id {
-            next.type_id = type_id;
-        }
-        if let Some(status_id) = self.status_id {
-            next.status_id = status_id;
-        }
         if let Some(description) = &self.description {
             next.description.clone_from(description);
         }
         next
     }
-}
-
-/// A company type or status, such as Client or Active.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompanyLabel<Id> {
-    pub id: Id,
-    pub name: String,
-}
-
-/// A company type.
-pub type CompanyType = CompanyLabel<CompanyTypeId>;
-/// A company status.
-pub type CompanyStatus = CompanyLabel<CompanyStatusId>;
-
-/// Checks and trims the name of a new company type or status.
-pub fn company_label_name(name: &str) -> Result<String, ValidationError> {
-    let name = name.trim();
-    let len = name.chars().count();
-    if len == 0 || len > MAX_COMPANY_LABEL_CHARS {
-        return Err(ValidationError::new(
-            "name",
-            format!("must be 1 to {MAX_COMPANY_LABEL_CHARS} characters"),
-        ));
-    }
-    Ok(name.to_owned())
 }
 
 /// One of a company's sites.
@@ -303,8 +247,6 @@ mod tests {
             short_id: 123_456_789,
             name: "Acme".into(),
             short_name: Some("AC".into()),
-            type_id: None,
-            status_id: None,
             description: String::new(),
             logo_updated_at: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
@@ -323,31 +265,13 @@ mod tests {
     }
 
     #[test]
-    fn details_are_checked_and_patched() {
-        let t = CompanyTypeId::new();
-        let o = NewCompany::new("Acme", None)
-            .unwrap()
-            .with_details(Some(t), None, "  Widgets  ")
-            .unwrap();
-        assert_eq!(o.type_id, Some(t));
+    fn descriptions_are_checked_and_patched() {
+        let new = || NewCompany::new("Acme", None).unwrap();
+        let o = new().with_description("  Widgets  ").unwrap();
         assert_eq!(o.description, "Widgets");
-        assert!(
-            NewCompany::new("Acme", None)
-                .unwrap()
-                .with_details(None, None, &"x".repeat(2001))
-                .is_err()
-        );
-        let p = CompanyPatch::default()
-            .with_details(Some(None), None, None)
-            .unwrap();
+        assert!(new().with_description(&"x".repeat(2001)).is_err());
+        let p = CompanyPatch::default().with_description(Some("")).unwrap();
         assert!(!p.is_empty());
-    }
-
-    #[test]
-    fn labels_are_trimmed_and_bounded() {
-        assert_eq!(company_label_name(" Client ").unwrap(), "Client");
-        assert!(company_label_name(" ").is_err());
-        assert!(company_label_name(&"x".repeat(51)).is_err());
     }
 
     #[test]
