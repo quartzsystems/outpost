@@ -58,6 +58,8 @@ message Relay {
     Pong pong = 9;
     // From the device: how it goes about this session, for the record.
     About about = 10;
+    // From either side: something was used, for the record as well.
+    Happened happened = 11;
   }
 }
 
@@ -100,19 +102,36 @@ message Ended {
 message Ping {}
 message Pong {}
 
+enum What {
+  WHAT_UNSPECIFIED = 0;
+  // From the viewer.
+  WHAT_SUSPEND_INPUT = 1;
+  // From the device, once it is so.
+  WHAT_BLOCK_INPUT = 2;
+  WHAT_BLANK_SCREENS = 3;
+  WHAT_STAY_AWAKE = 4;
+  WHAT_SECURE_ATTENTION = 5;
+}
+
+message Happened {
+  What what = 1;
+  // On or off, for what can be switched.
+  optional bool on = 2;
+}
+
 message About {
   string encoder = 1;
   string capture = 2;
+  Codec codec = 3;
 }
 
 // ---------------------------------------------------------------------------
 // Sealed, from the viewer to the device.
 //
 // Every message about a picture, the cursor or input names its display.
-// Switches that hold a state on the device (blanking its screen, blocking its
-// input, keeping it awake, sharing the clipboard) will be messages from here
-// whose state the device confirms; numbers 20 to 29 are left for them on both
-// sides. The helper undoes every such state when a session ends.
+// Switches hold a state on the device, which confirms it (Switches). The
+// helper undoes every such state when a session ends. Numbers 20 to 29 are
+// for them on both sides.
 
 message ViewerMessage {
   oneof body {
@@ -128,6 +147,7 @@ message ViewerMessage {
     ReleaseAll release_all = 9;
     // Ctrl+Alt+Del.
     SecureAttention secure_attention = 10;
+    SetSwitch set_switch = 20;
   }
 }
 
@@ -232,6 +252,22 @@ message InputTag {
   int64 at_us = 2;
 }
 
+enum Switch {
+  SWITCH_UNSPECIFIED = 0;
+  // The device's own mouse and keyboard do nothing.
+  SWITCH_BLOCK_INPUT = 1;
+  // The device's own screens are black.
+  SWITCH_BLANK_SCREENS = 2;
+  // It does not go to sleep, nor its screens off, nor is it locked because
+  // nobody is there.
+  SWITCH_STAY_AWAKE = 3;
+}
+
+message SetSwitch {
+  Switch switch = 1;
+  bool on = 2;
+}
+
 message ReleaseAll {}
 message SecureAttention {}
 
@@ -254,6 +290,7 @@ message DeviceMessage {
     Usage usage = 9;
     Preview preview = 10;
     LogonSessions logon_sessions = 11;
+    Switches switches = 20;
   }
 }
 
@@ -338,6 +375,21 @@ message LogonSessions {
   repeated LogonSession sessions = 1;
   // The one that is shown now.
   uint32 shown = 2;
+}
+
+// How all switches are: when a viewer joins, and whenever one was set or
+// changed by itself.
+message Switches {
+  repeated SwitchState states = 1;
+}
+
+message SwitchState {
+  Switch switch = 1;
+  bool on = 2;
+  // Why this device cannot do it, in words for people; empty if it can.
+  string unavailable = 3;
+  // Why it went off by itself just now, or did not go on.
+  string ended = 4;
 }
 
 message LogonSession {

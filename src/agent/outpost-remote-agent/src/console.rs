@@ -14,7 +14,7 @@ use video::{Encoder, Settings};
 use wire::remote::LogonSession;
 
 use crate::{
-    kit::Kit,
+    kit::{Kit, Lost},
     stage::{Helper, Stage},
 };
 
@@ -115,5 +115,23 @@ impl Kit for Screen {
 
     fn input(&self) -> Box<dyn Input + Send> {
         input::open()
+    }
+
+    fn can_cover(&self) -> Result<(), String> {
+        if capture::can_cover() {
+            Ok(())
+        } else {
+            Err("Needs Windows 10 version 2004 or later on the device.".into())
+        }
+    }
+
+    fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
+        let cover = capture::Cover::new(lost).map_err(|e| e.to_string())?;
+        Ok(Box::new(cover))
+    }
+
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        let awake = service::awake::Awake::new().map_err(|e| e.to_string())?;
+        Ok(Box::new(awake))
     }
 }

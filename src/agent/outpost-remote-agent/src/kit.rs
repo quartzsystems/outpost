@@ -30,7 +30,17 @@ pub trait Kit: Send + Sync {
         failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error>;
     fn input(&self) -> Box<dyn Input + Send>;
+    /// Why the displays cannot be covered, for people.
+    fn can_cover(&self) -> Result<(), String>;
+    /// Covers the displays for whoever is in front of them, for as long as
+    /// what this gives is there. `lost` is told if that ends before.
+    fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String>;
+    /// Keeps the device awake for as long as what this gives is there.
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String>;
 }
+
+/// Is told the reason, for people.
+pub type Lost = Box<dyn FnOnce(String) + Send>;
 
 /// The displays of a device without any, to be changed at will.
 #[derive(Clone, Default)]
@@ -66,12 +76,43 @@ impl Desk {
     }
 }
 
+/// What a device without any has been switched to.
+#[derive(Clone, Default)]
+pub struct Held(Arc<Mutex<Holds>>);
+
+#[derive(Default)]
+pub struct Holds {
+    pub awake: bool,
+    /// Whom to tell that the cover is gone.
+    pub cover: Option<Lost>,
+    /// Why the displays cannot be covered.
+    pub cannot_cover: Option<String>,
+}
+
+impl Held {
+    pub fn get(&self) -> MutexGuard<'_, Holds> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Until this is dropped, which `undoes` it.
+    fn until_dropped(&self, undoes: impl Fn(&mut Holds) + Send + 'static) -> Box<dyn Send> {
+        struct Guard<F: Fn(&mut Holds)>(Held, F);
+        impl<F: Fn(&mut Holds)> Drop for Guard<F> {
+            fn drop(&mut self) {
+                (self.1)(&mut self.0.get());
+            }
+        }
+        Box::new(Guard(self.clone(), undoes))
+    }
+}
+
 /// A device without a screen: a moving picture on each display that is not
 /// encoded, and input that is written down.
 #[derive(Clone)]
 pub struct Pretend {
     pub desk: Desk,
     pub input: Recorder,
+    pub held: Held,
 }
 
 impl Kit for Pretend {
@@ -100,6 +141,20 @@ impl Kit for Pretend {
 
     fn input(&self) -> Box<dyn Input + Send> {
         Box::new(self.input.clone())
+    }
+
+    fn can_cover(&self) -> Result<(), String> {
+        self.held.get().cannot_cover.clone().map_or(Ok(()), Err)
+    }
+
+    fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
+        self.held.get().cover = Some(lost);
+        Ok(self.held.until_dropped(|h| h.cover = None))
+    }
+
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        self.held.get().awake = true;
+        Ok(self.held.until_dropped(|h| h.awake = false))
     }
 }
 

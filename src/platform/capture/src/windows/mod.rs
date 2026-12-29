@@ -6,6 +6,7 @@
 
 #![allow(unsafe_code)]
 
+mod cover;
 mod cursor;
 mod device;
 mod duplication;
@@ -23,6 +24,7 @@ use windows::{
     core::{BOOL, PCWSTR},
 };
 
+pub use cover::{Cover, can_cover};
 pub use device::{Device, Texture};
 
 use crate::{Display, Error, Source};

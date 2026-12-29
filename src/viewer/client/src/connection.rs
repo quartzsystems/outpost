@@ -24,9 +24,9 @@ use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
         AWAY_LIMIT, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
-        Frame as WireFrame, FrameSeen, FrameTimes, LogonSessions, Ping, Preview, Relay, Resume,
-        StartStream, StreamStarted, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage,
-        ViewerWelcome, device_message, relay, viewer_hello::Who,
+        Frame as WireFrame, FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, Relay,
+        Resume, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage,
+        ViewerHello, ViewerMessage, ViewerWelcome, device_message, relay, viewer_hello::Who,
     },
 };
 
@@ -87,6 +87,8 @@ pub enum Event {
     /// A small picture of a display that is not shown.
     Preview(Preview),
     LogonSessions(LogonSessions),
+    /// How all of the device's switches are.
+    Switches(Vec<SwitchState>),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
 }
@@ -96,6 +98,8 @@ pub enum Command {
     Say(ViewerMessage),
     /// This is wanted from now on, also after the connection was lost.
     Show(StartStream),
+    /// Something was used here, for the session's record.
+    Note(Happened),
     /// Go on with this version.
     NotNow,
     /// End the session, with this reason for its record.
@@ -254,7 +258,7 @@ async fn once(
                     loop {
                         match timeout(TICKET_GOOD_FOR, commands.recv()).await {
                             Ok(Some(Command::NotNow)) => break,
-                            Ok(Some(Command::Say(_))) => {}
+                            Ok(Some(Command::Say(_) | Command::Note(_))) => {}
                             Ok(Some(Command::Show(start))) => wanted.set(start),
                             Ok(Some(Command::End(reason))) => return End::Over(reason),
                             Ok(None) => return End::Over(String::new()),
@@ -366,6 +370,13 @@ async fn talk(
                     Some(Command::Show(start)) => {
                         wanted.set(start.clone());
                         start.into()
+                    }
+                    // Not the device's business, but the server's.
+                    Some(Command::Note(used)) => {
+                        if let Err(e) = send(to, used).await {
+                            return End::Lost(e);
+                        }
+                        continue;
                     }
                     Some(Command::NotNow) => continue,
                     Some(Command::End(reason)) => return End::Over(reason),
@@ -505,6 +516,7 @@ impl Coming {
             Some(Body::Usage(u)) => tell(Event::Usage(u)),
             Some(Body::Preview(p)) => tell(Event::Preview(p)),
             Some(Body::LogonSessions(s)) => tell(Event::LogonSessions(s)),
+            Some(Body::Switches(s)) => tell(Event::Switches(s.states)),
             // Something newer than this viewer.
             None => {}
         }

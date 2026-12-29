@@ -26,7 +26,8 @@ mod pipe;
 mod session;
 mod show;
 mod stage;
+mod switches;
 
-pub use kit::{Desk, Kit, Pretend};
+pub use kit::{Desk, Held, Kit, Lost, Pretend};
 pub use orders::{sessions, sessions_on};
 pub use stage::{Helper, InProcess, PretendSession, Stage};

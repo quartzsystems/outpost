@@ -98,11 +98,12 @@ macro_rules! bodies {
 }
 
 bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined, Apart, Ended,
-    Ping, Pong, About);
+    Ping, Pong, About, Happened);
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
-    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention);
+    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
-    CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions);
+    CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
+    Switches);
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,\n                  btrim(u.first_name || ' ' || u.last_name) as \"user_name!\", s.created_at,\n                  s.started_at, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,\n                  s.path, s.encoder, s.capture\n           from remote_sessions s join users u on u.id = s.user_id\n           where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)\n             and ($3::uuid[] is null or s.company_id = any($3))\n           order by s.created_at desc limit 200",
+  "query": "select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,\n                  btrim(u.first_name || ' ' || u.last_name) as \"user_name!\", s.created_at,\n                  s.started_at, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,\n                  s.path, s.codec, s.encoder, s.capture\n           from remote_sessions s join users u on u.id = s.user_id\n           where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)\n             and ($3::uuid[] is null or s.company_id = any($3))\n           order by s.created_at desc limit 200",
   "describe": {
     "columns": [
       {
@@ -138,6 +138,17 @@
       },
       {
         "ordinal": 13,
+        "name": "codec",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_sessions",
+            "name": "codec"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "encoder",
         "type_info": "Text",
         "origin": {
@@ -148,7 +159,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "capture",
         "type_info": "Text",
         "origin": {
@@ -181,8 +192,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "508b408e949c374d7f92e6166fe38e2c1d07a6cbb33a65fb0fb34ae45217d419"
+  "hash": "f389e98754343698354c90e9df459d52ba569e89835e15760da4b260be8d2ea3"
 }

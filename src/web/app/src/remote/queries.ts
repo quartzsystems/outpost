@@ -8,6 +8,8 @@ import { ApiProblem } from "../api/problem";
 import { queryKeys } from "../api/queryKeys";
 
 export type RemoteSessionView = Schemas["RemoteSessionView"];
+export type RemoteSessionDetail = Schemas["RemoteSessionDetail"];
+export type RemoteSessionEvent = Schemas["RemoteSessionEvent"];
 export type NewRemoteSession = Schemas["NewRemoteSession"];
 
 /** Who had a remote desktop session with a device, the newest first. */
@@ -26,10 +28,11 @@ export const remoteSessionsQueryOptions = (device: string) =>
       data?.some((s) => s.ended_at === null) === true ? 10_000 : false,
   });
 
+/** One session, with what was used in it. */
 export const remoteSessionQueryOptions = (id: string) =>
   queryOptions({
     queryKey: [...queryKeys.remoteSessions, "one", id],
-    queryFn: async (): Promise<RemoteSessionView> => {
+    queryFn: async (): Promise<RemoteSessionDetail> => {
       const { data, error, response } = await api.GET("/api/v1/remote/sessions/{id}", {
         params: { path: { id } },
       });

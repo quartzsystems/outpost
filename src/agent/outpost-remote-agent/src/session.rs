@@ -6,10 +6,10 @@
 //! that does the work.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU32, AtomicU64, Ordering},
         mpsc as blocking,
     },
@@ -34,9 +34,9 @@ use tokio::{
 use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
-        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, LogonSession, LogonSessions,
-        Notice, Ping, Relay, SessionOrder, StartStream, Time, ViewerMessage, device_message, relay,
-        viewer_message,
+        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, Happened, LogonSession,
+        LogonSessions, Notice, Ping, Relay, SessionOrder, SetSwitch, StartStream, Switch,
+        SwitchState, Time, ViewerMessage, What, device_message, relay, viewer_message,
     },
 };
 
@@ -202,12 +202,8 @@ async fn talk(
                     None => return End::Lost,
                 },
                 Some(mut message) = shown.recv() => {
-                    if let Some(device_message::Body::StreamStarted(s)) = &message.body {
-                        let about = About {
-                            encoder: s.encoder.clone(),
-                            capture: s.capture.clone(),
-                        };
-                        if to.send(Relay::from(about).to_frame()).await.is_err() {
+                    for relay in helpers.for_the_record(&message) {
+                        if to.send(relay.to_frame()).await.is_err() {
                             return End::Lost;
                         }
                     }
@@ -301,6 +297,7 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
             let _ = say.send(Say::Now(time.into()));
         }
         Some(Body::SecureAttention(_)) => {
+            helpers.note(What::SecureAttention, None);
             let (stage, say) = (helpers.stage.clone(), say.clone());
             spawn_blocking(move || {
                 if let Err(reason) = stage.secure_attention() {
@@ -319,15 +316,68 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
                 helpers.wanted.store(session, Ordering::Relaxed);
                 helpers.look.notify_one();
             }
+            if let Body::SetSwitch(set) = &body {
+                helpers.switches().wish(set.switch(), set.on);
+            }
             helpers.tell(ViewerMessage { body: Some(body) });
         }
     }
 }
 
+/// For a helper that is replaced to end.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+
 struct Current {
     session: u32,
     tell: blocking::Sender<ViewerMessage>,
     _guard: Box<dyn Send>,
+}
+
+/// What the viewer wants switched on, for the next helper, what is, and what
+/// of it the server is yet to know.
+#[derive(Default)]
+struct Switched {
+    wanted: BTreeSet<Switch>,
+    on: BTreeSet<Switch>,
+    happened: Vec<Happened>,
+}
+
+impl Switched {
+    fn wish(&mut self, switch: Switch, on: bool) {
+        if on {
+            self.wanted.insert(switch);
+        } else {
+            self.wanted.remove(&switch);
+        }
+    }
+
+    /// The helper has said how they are.
+    fn confirmed(&mut self, states: &[SwitchState]) {
+        for state in states {
+            let switch = state.switch();
+            if !state.ended.is_empty() {
+                // It is over, also for the next helper.
+                self.wanted.remove(&switch);
+            }
+            let changed = if state.on {
+                self.on.insert(switch)
+            } else {
+                self.on.remove(&switch)
+            };
+            let what = match switch {
+                Switch::BlockInput => What::BlockInput,
+                Switch::BlankScreens => What::BlankScreens,
+                Switch::StayAwake => What::StayAwake,
+                Switch::Unspecified => continue,
+            };
+            if changed {
+                self.happened.push(Happened {
+                    what: what.into(),
+                    on: Some(state.on),
+                });
+            }
+        }
+    }
 }
 
 /// The session's helper: always one, in the logon session the viewer chose, or
@@ -344,6 +394,7 @@ struct Helpers {
     look: Notify,
     /// The logon session that was made visible for this, to be left again.
     entered: Mutex<Option<u32>>,
+    switches: Mutex<Switched>,
     /// The number of the last frame of which anything was sent, and how many
     /// were given up.
     sent: AtomicU64,
@@ -360,6 +411,7 @@ impl Helpers {
             wanted: AtomicU32::new(0),
             look: Notify::new(),
             entered: Mutex::new(None),
+            switches: Mutex::default(),
             sent: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
         }
@@ -379,6 +431,37 @@ impl Helpers {
         self.tell(ViewerMessage { body: None });
     }
 
+    fn switches(&self) -> MutexGuard<'_, Switched> {
+        self.switches.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Something was used, which the server is told with the next message.
+    fn note(&self, what: What, on: Option<bool>) {
+        let what = what.into();
+        self.switches().happened.push(Happened { what, on });
+    }
+
+    /// What the server is told beside a message to the viewer, which it cannot
+    /// read.
+    fn for_the_record(&self, message: &DeviceMessage) -> Vec<Relay> {
+        let mut relays = Vec::new();
+        match &message.body {
+            Some(device_message::Body::StreamStarted(s)) => relays.push(
+                About {
+                    encoder: s.encoder.clone(),
+                    capture: s.capture.clone(),
+                    codec: s.codec,
+                }
+                .into(),
+            ),
+            Some(device_message::Body::Switches(s)) => self.switches().confirmed(&s.states),
+            _ => {}
+        }
+        let happened = std::mem::take(&mut self.switches().happened);
+        relays.extend(happened.into_iter().map(Relay::from));
+        relays
+    }
+
     /// Notes what goes to the viewer, and when it did.
     fn passed(&self, message: &mut DeviceMessage) {
         if let Some(device_message::Body::FramePart(part)) = &mut message.body {
@@ -390,7 +473,7 @@ impl Helpers {
         }
     }
 
-    /// Tells the viewer, if there is room: whatever comes next says more.
+    /// Tells the viewer, if there is room. Only for what is said again if not.
     fn say(&self, message: impl Into<DeviceMessage>) -> bool {
         self.output.try_send(message.into()).is_ok()
     }
@@ -446,7 +529,8 @@ impl Helpers {
         let _ = self
             .wanted
             .compare_exchange(wanted, 0, Ordering::Relaxed, Ordering::Relaxed);
-        self.say(Notice { text: trouble });
+        // Said once, so it waits for room.
+        let _ = self.output.send(Notice { text: trouble }.into()).await;
         self.stage.console()
     }
 
@@ -516,6 +600,18 @@ impl Helpers {
             }
             if running.is_some() {
                 tracing::info!(session, "another logon session is shown");
+                // The one before has said all it will before the next begins:
+                // pictures of both in pieces could not be put together.
+                drop(
+                    self.current
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .take(),
+                );
+                let last = async { while end.recv().await.is_some_and(|w| w != generation) {} };
+                if timeout(LAST_WORDS, last).await.is_err() {
+                    tracing::warn!("the helper before does not end");
+                }
             }
             generation += 1;
             let (sent, dropped) = (
@@ -556,14 +652,64 @@ impl Helpers {
             }
             let _ = ended.send(generation);
         });
+        // Held until this one is there: what the viewer says meanwhile is either
+        // remembered already, or waits to be told to it.
+        let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
+        // What was switched on before stays on, and is confirmed again.
+        for switch in &self.switches().wanted {
+            let set = SetSwitch {
+                switch: (*switch).into(),
+                on: true,
+            };
+            let _ = tell.send(set.into());
+        }
         let start = self.start.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(start) = start {
             let _ = tell.send(start.into());
         }
-        *self.current.lock().unwrap_or_else(|p| p.into_inner()) = Some(Current {
+        *current = Some(Current {
             session,
             tell,
             _guard: helper.guard,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Desk,
+        kit::{Held, Pretend},
+        stage::InProcess,
+    };
+
+    #[tokio::test]
+    async fn a_notice_waits_for_room() {
+        let (output, mut shown) = mpsc::channel(1);
+        let kit = Pretend {
+            desk: Desk::of(&[]),
+            input: input::Recorder::default(),
+            held: Held::default(),
+        };
+        let stage = InProcess::new(Arc::new(kit));
+        let helpers = Helpers::new(Arc::new(stage), output);
+        assert!(helpers.say(Notice {
+            text: "full".into()
+        }));
+        helpers.wanted.store(7, Ordering::Relaxed);
+        let there = [LogonSession {
+            id: 1,
+            ..LogonSession::default()
+        }];
+        let heard = async {
+            tokio::task::yield_now().await;
+            [shown.recv().await, shown.recv().await]
+        };
+        let (_, heard) = tokio::join!(helpers.place(&there), heard);
+        let gone = Notice {
+            text: "That logon session has ended.".into(),
+        };
+        assert_eq!(heard[1], Some(gone.into()));
     }
 }

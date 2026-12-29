@@ -18,7 +18,7 @@ use session::timing::now_us;
 use wgpu::Surface;
 use winit::window::{Fullscreen, Window};
 use wire::remote::{
-    CursorMoved, CursorShape, Display, LogonSessions, Quality, pointer_button::Button,
+    CursorMoved, CursorShape, Display, LogonSessions, Quality, SwitchState, pointer_button::Button,
 };
 
 use crate::{
@@ -34,7 +34,7 @@ use crate::{
 
 /// How near the top edge the pointer brings the toolbar back, in points.
 const EDGE: f32 = 4.0;
-/// Nothing but a new picture is drawn sooner after the last time than this.
+/// Nothing is drawn sooner after the last time than this.
 /// The display does not hold drawing up, so something else has to.
 pub const PACE: Duration = Duration::from_millis(8);
 /// The Statistics overlay is kept up to date this often.
@@ -75,6 +75,9 @@ pub struct Scene<'a> {
     pub previews: &'a HashMap<u32, Latest>,
     pub quality: Quality,
     pub sessions: &'a LogonSessions,
+    /// This computer's mouse and keyboard are its own.
+    pub suspended: bool,
+    pub switches: &'a [SwitchState],
     pub cursors: &'a HashMap<u32, CursorMoved>,
     pub joined: bool,
     pub message: Option<&'a Message>,
@@ -182,7 +185,13 @@ impl Pane {
     /// There is a new picture of a display it shows.
     pub fn take(&mut self, display: u32, way: Shown) {
         self.fresh.insert(display, way);
-        self.window.request_redraw();
+        // Several displays' pictures are drawn together: more often than the
+        // screen can show, the driver would only pile them up.
+        if self.drawn.is_none_or(|at| at.elapsed() >= PACE) {
+            self.window.request_redraw();
+        } else {
+            self.redraw(Duration::ZERO);
+        }
     }
 
     pub fn has_display(&self, display: u32) -> bool {
@@ -191,7 +200,16 @@ impl Pane {
 
     /// Whether the pointer is at the device's screen.
     pub fn at_picture(&self) -> bool {
-        !self.over_interface && self.desk.has(&self.placed, self.pointer)
+        !self.over_interface && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
+    }
+
+    /// Whether the pointer is at a part of the interface now: it may have come
+    /// there since the window was drawn.
+    fn at_panel(&self) -> bool {
+        let scale = egui_winit::pixels_per_point(&self.context, &self.window);
+        let at = pos2(self.pointer.0 / scale, self.pointer.1 / scale);
+        let layer = self.context.layer_id_at(at);
+        layer.is_some_and(|l| l.order != egui::Order::Background)
     }
 
     pub fn shape(&mut self, shape: CursorShape) {
@@ -304,6 +322,8 @@ impl Pane {
                         shows: self.shows,
                         quality: scene.quality,
                         sessions: scene.sessions,
+                        suspended: scene.suspended,
+                        switches: scene.switches,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
                 } else {
@@ -336,7 +356,8 @@ impl Pane {
         self.input
             .handle_platform_output(&self.window, output.platform_output);
         // The device's own cursor is there instead.
-        let hidden = scene.joined && self.cursor.is_some() && self.at_picture();
+        let theirs = scene.joined && !scene.suspended;
+        let hidden = theirs && self.cursor.is_some() && self.at_picture();
         self.window.set_cursor_visible(!hidden);
         if self.view.full_screen != self.full_screen {
             self.full_screen = self.view.full_screen;

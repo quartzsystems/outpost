@@ -25,7 +25,10 @@ use sim::{
 use sqlx::PgPool;
 use wire::{
     CommandRefused, Message as _, command_refused,
-    remote::{About, Ended, KeyFrameWanted, Notice, ViewerHello, relay::Body, viewer_hello::Who},
+    remote::{
+        About, Codec, Ended, Happened, KeyFrameWanted, Notice, ViewerHello, What, relay::Body,
+        viewer_hello::Who,
+    },
 };
 
 const SOON: Duration = Duration::from_secs(5);
@@ -158,6 +161,7 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
         .unwrap();
     side.link
         .say(About {
+            codec: Codec::Tiles.into(),
             encoder: "a test".into(),
             capture: "a pattern".into(),
         })
@@ -165,6 +169,11 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
         .unwrap();
     let (v, d) = tokio::join!(viewer.joined(), side.link.joined());
     assert_eq!((v.unwrap(), d.unwrap()), (1, 1));
+    // Each may only say what it does itself.
+    for what in [What::BlankScreens, What::SuspendInput, What::Unspecified] {
+        let (what, on) = (what.into(), Some(true));
+        side.link.say(Happened { what, on }).await.unwrap();
+    }
     talk(&mut viewer, &mut side, "hello").await;
     let shown = watch.next_of("remote_session").await;
     assert_eq!(shown["device_id"], json!(device.id));
@@ -193,8 +202,26 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
     let s = &sessions[0];
     assert_eq!(s["end_reason"], "the viewer was closed");
     assert_eq!(
-        (&s["encoder"], &s["capture"], &s["path"]),
-        (&json!("a test"), &json!("a pattern"), &json!("relay"))
+        (&s["encoder"], &s["capture"], &s["path"], &s["codec"]),
+        (
+            &json!("a test"),
+            &json!("a pattern"),
+            &json!("relay"),
+            &json!("tiles")
+        )
+    );
+    let uri = format!("/api/v1/remote/sessions/{}", s["id"].as_str().unwrap());
+    let one = bed
+        .app
+        .send(Method::GET, &uri, None, &bed.admin)
+        .await
+        .json();
+    assert_eq!(one["end_reason"], s["end_reason"]);
+    let events = one["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (&events[0]["what"], &events[0]["on"]),
+        (&json!("blank_screens"), &json!(true))
     );
     assert!(!s["started_at"].is_null() && s["user"]["name"] == "Test User");
     assert!(s["bytes_to_viewer"].as_i64().unwrap() > 20);

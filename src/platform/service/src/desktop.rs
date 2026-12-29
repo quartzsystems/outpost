@@ -79,6 +79,13 @@ pub fn follow() -> io::Result<bool> {
     })
 }
 
+/// Whether another desktop has the input now than the one this thread is on. A
+/// thread that has windows cannot follow, but it can ask.
+pub fn has_moved() -> io::Result<bool> {
+    let desktop = input_desktop()?;
+    Ok(ON.with_borrow(|on| on.as_ref().is_some_and(|d| d.name != desktop.name)))
+}
+
 /// Has this process see pixels as they are, whatever the scale people have
 /// set. Before anything else that has to do with the screen.
 pub fn see_pixels() {

@@ -4,12 +4,16 @@
 
 //! Mouse and keyboard, as if somebody were at the device.
 
+pub mod clipboard;
 #[cfg(windows)]
 mod windows;
 
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,6 +48,11 @@ pub enum Act {
         extended: bool,
         down: bool,
     },
+    /// Nothing happens, but somebody was there.
+    Stir,
+    /// Types this character: with the keys that have it, or, where the
+    /// keyboard's layout lacks it, by its Unicode value.
+    Type(char),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -53,6 +62,12 @@ pub struct Error(pub String);
 /// What takes input.
 pub trait Input {
     fn act(&mut self, act: Act) -> Result<(), Error>;
+    /// Has the device's own mouse and keyboard do nothing, or something again.
+    /// Whoever blocks them can still act, from the same thread, and what ends
+    /// with that thread is the block.
+    fn block(&mut self, on: bool) -> Result<(), Error>;
+    /// Whether they are blocked still: at the device, Ctrl+Alt+Del ends it.
+    fn is_blocked(&mut self) -> bool;
 }
 
 /// Knows what is held, so that nothing stays held when nobody is there to let
@@ -61,6 +76,7 @@ pub struct Hands {
     input: Box<dyn Input + Send>,
     keys: BTreeSet<(u16, bool)>,
     buttons: BTreeSet<Button>,
+    blocking: bool,
 }
 
 impl Hands {
@@ -69,7 +85,25 @@ impl Hands {
             input,
             keys: BTreeSet::new(),
             buttons: BTreeSet::new(),
+            blocking: false,
         }
+    }
+
+    pub fn block(&mut self, on: bool) -> Result<(), Error> {
+        self.input.block(on)?;
+        self.blocking = on;
+        Ok(())
+    }
+
+    pub fn is_blocking(&self) -> bool {
+        self.blocking
+    }
+
+    /// Whether the block was ended by somebody else since this was asked last.
+    pub fn was_unblocked(&mut self) -> bool {
+        let ended = self.blocking && !self.input.is_blocked();
+        self.blocking &= !ended;
+        ended
     }
 
     pub fn act(&mut self, act: Act) -> Result<(), Error> {
@@ -92,7 +126,7 @@ impl Hands {
                     self.buttons.remove(&button);
                 }
             }
-            Act::Move { .. } | Act::Wheel { .. } => {}
+            Act::Move { .. } | Act::Wheel { .. } | Act::Stir | Act::Type(_) => {}
         }
         self.input.act(act)
     }
@@ -119,16 +153,31 @@ impl Hands {
 impl Drop for Hands {
     fn drop(&mut self) {
         self.release();
+        if self.blocking {
+            let _ = self.input.block(false);
+        }
     }
 }
 
 /// Writes down what it is told, for tests.
 #[derive(Debug, Clone, Default)]
-pub struct Recorder(Arc<Mutex<Vec<Act>>>);
+pub struct Recorder {
+    acts: Arc<Mutex<Vec<Act>>>,
+    blocked: Arc<AtomicBool>,
+}
 
 impl Recorder {
     pub fn acts(&self) -> MutexGuard<'_, Vec<Act>> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+        self.acts.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn is_blocked(&self) -> bool {
+        self.blocked.load(Ordering::Relaxed)
+    }
+
+    /// Somebody presses Ctrl+Alt+Del at the device.
+    pub fn unblock(&self) {
+        self.blocked.store(false, Ordering::Relaxed);
     }
 }
 
@@ -136,6 +185,15 @@ impl Input for Recorder {
     fn act(&mut self, act: Act) -> Result<(), Error> {
         self.acts().push(act);
         Ok(())
+    }
+
+    fn block(&mut self, on: bool) -> Result<(), Error> {
+        self.blocked.store(on, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn is_blocked(&mut self) -> bool {
+        Self::is_blocked(self)
     }
 }
 
@@ -170,7 +228,15 @@ mod tests {
             hands.act(act).unwrap();
         }
         recorder.acts().clear();
+        hands.block(true).unwrap();
+        assert!(recorder.is_blocked() && !hands.was_unblocked());
         drop(hands);
         assert_eq!(*recorder.acts(), [left(false), key(29, false)]);
+        assert!(!recorder.is_blocked());
+        // Somebody at the device ends it, which is noticed once.
+        let mut hands = Hands::new(Box::new(recorder.clone()));
+        hands.block(true).unwrap();
+        recorder.unblock();
+        assert!(hands.was_unblocked() && !hands.was_unblocked() && !hands.is_blocking());
     }
 }

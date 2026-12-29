@@ -705,7 +705,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get one remote desktop session. */
+        /** Get one remote desktop session, with what was used in it. */
         get: operations["getRemoteSession"];
         put?: never;
         post?: never;
@@ -4159,6 +4159,24 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        /** @description A session, with what was used in it. */
+        RemoteSessionDetail: components["schemas"]["RemoteSessionView"] & {
+            /** @description In the order they happened, the first 1,000. */
+            events: components["schemas"]["RemoteSessionEvent"][];
+        };
+        /** @description Something that was used in a session. */
+        RemoteSessionEvent: {
+            /** Format: date-time */
+            at: string;
+            /** @description On or off, for what can be switched. */
+            on: boolean | null;
+            /**
+             * @description `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
+             *     `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
+             *     `restart_safe_mode` or `returned`: the device, after a restart.
+             */
+            what: string;
+        };
         RemoteSessionList: {
             items: components["schemas"]["RemoteSessionView"][];
         };
@@ -4175,6 +4193,11 @@ export interface components {
             /** Format: int64 */
             bytes_to_viewer: number;
             capture: string;
+            /**
+             * @description What the pictures were sent as: `h264`, `tiles`, which is Outpost's own,
+             *     or `plain`; empty until the device has said.
+             */
+            codec: string;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -7332,7 +7355,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RemoteSessionView"];
+                    "application/json": components["schemas"]["RemoteSessionDetail"];
                 };
             };
             /** @description No such session */

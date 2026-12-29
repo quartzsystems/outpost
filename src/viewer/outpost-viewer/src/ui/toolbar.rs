@@ -6,7 +6,7 @@
 //! small bar of a window that has one monitor.
 
 use egui::{Context, TextureId, Ui};
-use wire::remote::{Display, LogonSession, LogonSessions, Quality};
+use wire::remote::{Display, LogonSession, LogonSessions, Quality, Switch, SwitchState};
 
 use super::{
     icons::Icon,
@@ -42,6 +42,9 @@ pub struct View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
     SecureAttention,
+    /// Send nothing of this computer's mouse and keyboard, or do again.
+    Suspend(bool),
+    Switch(Switch, bool),
     Show(Shows),
     Quality(Quality),
     /// Show this logon session of the device.
@@ -69,6 +72,9 @@ pub struct About<'a> {
     pub shows: Shows,
     pub quality: Quality,
     pub sessions: &'a LogonSessions,
+    pub suspended: bool,
+    /// As the device said last.
+    pub switches: &'a [SwitchState],
 }
 
 /// Draws the toolbar; what was asked for.
@@ -100,15 +106,52 @@ pub fn show(
                 }
             });
         }
-        _ => {
-            if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", Does::Action) {
-                wish = Some(Wish::SecureAttention);
-            }
-        }
+        _ => wish = essentials(ui, about),
     });
     if wish == Some(Wish::SecureAttention) {
         strip.open = None;
     }
+    wish
+}
+
+/// A switch's name for people.
+pub fn name(switch: Switch) -> &'static str {
+    match switch {
+        Switch::BlockInput => "Block Guest Input",
+        Switch::BlankScreens => "Blank Guest Monitor",
+        Switch::StayAwake => "Acquire Wake Lock",
+        Switch::Unspecified => "",
+    }
+}
+
+fn essentials(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
+    let mut wish = None;
+    ui.horizontal(|ui| {
+        if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", Does::Action) {
+            wish = Some(Wish::SecureAttention);
+        }
+    });
+    ui.horizontal(|ui| {
+        let suspended = Does::Switch(about.suspended);
+        if tile(ui, Icon::MouseOff, "Suspend My Input", suspended) {
+            wish = Some(Wish::Suspend(!about.suspended));
+        }
+        for (switch, icon) in [
+            (Switch::BlockInput, Icon::KeyboardOff),
+            (Switch::BlankScreens, Icon::DeviceDesktopOff),
+            (Switch::StayAwake, Icon::Coffee),
+        ] {
+            let state = about.switches.iter().find(|s| s.switch() == switch);
+            let does = match state {
+                None => Does::Not("The device has not said whether it can."),
+                Some(s) if !s.unavailable.is_empty() => Does::Not(&s.unavailable),
+                Some(s) => Does::Switch(s.on),
+            };
+            if tile(ui, icon, name(switch), does) {
+                wish = Some(Wish::Switch(switch, does == Does::Switch(false)));
+            }
+        }
+    });
     wish
 }
 

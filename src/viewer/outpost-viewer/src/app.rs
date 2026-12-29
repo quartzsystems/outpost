@@ -36,8 +36,8 @@ use winit::{
 };
 use wire::remote::{
     CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions, PointerButton,
-    PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, StartStream, StreamStarted,
-    Usage, ViewerMessage, pointer_button::Button,
+    PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch, StartStream,
+    StreamStarted, SwitchState, Usage, ViewerMessage, What, pointer_button::Button,
 };
 
 use crate::{
@@ -48,7 +48,7 @@ use crate::{
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
     ui::{
         overlay::Numbers,
-        toolbar::{View, Wish},
+        toolbar::{self, View, Wish},
     },
 };
 
@@ -115,6 +115,10 @@ pub struct App {
     previews: HashMap<u32, Latest>,
     /// The device's logon sessions.
     sessions: LogonSessions,
+    /// How the device's switches are, as it said last.
+    switches: Vec<SwitchState>,
+    /// Nothing of this computer's mouse and keyboard is sent.
+    suspended: bool,
     pictures: u64,
     cursors: HashMap<u32, CursorMoved>,
     shape: Option<CursorShape>,
@@ -165,6 +169,8 @@ impl App {
             latest: HashMap::new(),
             previews: HashMap::new(),
             sessions: LogonSessions::default(),
+            switches: Vec::new(),
+            suspended: false,
             pictures: 0,
             cursors: HashMap::new(),
             shape: None,
@@ -319,6 +325,8 @@ impl App {
             previews: &self.previews,
             quality: self.wanted.quality(),
             sessions: &self.sessions,
+            suspended: self.suspended,
+            switches: &self.switches,
             cursors: &self.cursors,
             joined: self.state == State::Joined,
             message,
@@ -527,6 +535,13 @@ impl App {
                 }
                 self.sessions = sessions;
             }
+            Event::Switches(switches) => {
+                for s in switches.iter().filter(|s| !s.ended.is_empty()) {
+                    let name = toolbar::name(s.switch());
+                    self.say_notice(format!("{name} is off: {}", sentence(&s.ended)));
+                }
+                self.switches = switches;
+            }
             Event::Notice(text) => {
                 self.report.notices.push(text.clone());
                 self.say_notice(text);
@@ -649,12 +664,33 @@ impl App {
         }
     }
 
+    /// Whether what is done here is done there.
+    fn acts(&self) -> bool {
+        self.state == State::Joined && !self.suspended
+    }
+
+    /// Whoever sits here only watches from now on, or does something again.
+    fn suspend(&mut self, on: bool) {
+        self.suspended = on;
+        self.tell(ReleaseAll {});
+        for pane in &mut self.panes {
+            pane.pressed.clear();
+            pane.moved = false;
+        }
+        self.keys();
+        let _ = self.say.send(Command::Note(wire::remote::Happened {
+            what: What::SuspendInput.into(),
+            on: Some(on),
+        }));
+        self.redraw();
+    }
+
     /// The keyboard is the device's while there is a picture to type at.
     fn keys(&self) {
         #[cfg(windows)]
         for pane in &self.panes {
             if let Some(keyboard) = &pane.keyboard {
-                keyboard.take(self.state == State::Joined && !self.keys_freed && !self.asking);
+                keyboard.take(self.acts() && !self.keys_freed && !self.asking);
             }
         }
     }
@@ -704,9 +740,10 @@ impl App {
 
     /// The pointer's place, if it has changed.
     fn moves(&mut self) {
+        let acts = self.acts();
         for i in 0..self.panes.len() {
             let pane = &mut self.panes[i];
-            if !std::mem::take(&mut pane.moved) || self.state != State::Joined {
+            if !std::mem::take(&mut pane.moved) || !acts {
                 continue;
             }
             // Outside the picture it only goes on with a button held.
@@ -738,6 +775,10 @@ impl App {
                 return;
             }
             pane.strip.open = None;
+            if self.suspended {
+                self.redraw();
+                return;
+            }
             self.keys_freed = false;
             pane.pressed.push(button);
         } else if held {
@@ -765,7 +806,7 @@ impl App {
     #[allow(clippy::cast_possible_truncation)]
     fn wheel(&mut self, i: usize, delta: MouseScrollDelta) {
         let pane = &self.panes[i];
-        if self.state != State::Joined || !pane.at_picture() {
+        if !self.acts() || !pane.at_picture() {
             return;
         }
         let (x, y) = match delta {
@@ -993,6 +1034,11 @@ impl App {
     fn wish(&mut self, wish: Wish, from: WindowId, event_loop: &ActiveEventLoop) {
         match wish {
             Wish::SecureAttention => self.tell(SecureAttention {}),
+            Wish::Suspend(on) => self.suspend(on),
+            Wish::Switch(switch, on) => self.tell(SetSwitch {
+                switch: switch.into(),
+                on,
+            }),
             Wish::Show(Shows::One(id)) if self.choice.popped.contains(&id) => {
                 let own = self
                     .panes

@@ -18,7 +18,7 @@ mod windows;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(windows)]
-pub use windows::{Device, Texture, displays, open, open_plain, prepare};
+pub use windows::{Cover, Device, Texture, can_cover, displays, open, open_plain, prepare};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Display {

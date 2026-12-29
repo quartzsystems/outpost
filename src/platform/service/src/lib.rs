@@ -25,6 +25,8 @@ mod unix;
 
 #[cfg(windows)]
 pub mod attention;
+#[cfg(windows)]
+pub mod awake;
 pub mod contained;
 #[cfg(windows)]
 pub mod desktop;

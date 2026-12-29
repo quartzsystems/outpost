@@ -5,7 +5,7 @@
 //! The helper: it shows the viewer the screen, and does what the viewer's
 //! mouse and keyboard do.
 //!
-//! One thread reads what the service says and acts on input at once, one
+//! One thread reads what the service says, one acts on input at once, one
 //! decides which displays are shown, each of them has one that captures and
 //! encodes, and one writes, small things before pictures. When the service is
 //! gone, so is the helper, and nothing it did stays behind.
@@ -15,6 +15,7 @@ use std::{
     process::ExitCode,
     sync::{Arc, mpsc},
     thread,
+    time::{Duration, Instant},
 };
 
 use input::{Act, Button, Hands};
@@ -28,7 +29,11 @@ use crate::{
     outgoing::Outgoing,
     pipe,
     show::{Director, Order, Origins},
+    switches::Switches,
 };
+
+/// How often the switches are looked after.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 /// `outpost-remote-agent helper SENT DROPPED`, as the service starts it.
 pub fn main(arguments: &[String]) -> ExitCode {
@@ -53,6 +58,15 @@ pub fn main(arguments: &[String]) -> ExitCode {
     }
 }
 
+/// What the thread that acts is told.
+pub enum Do {
+    /// With when it was received.
+    Message(ViewerMessage, i64),
+    /// This cover of the screens is lost, for this reason.
+    Uncovered(u64, String),
+    End,
+}
+
 /// Works until `from` ends.
 pub fn run(
     kit: Arc<dyn Kit>,
@@ -73,60 +87,123 @@ pub fn run(
         let director = Director::new(kit, out, origins.clone(), order.clone());
         thread::spawn(move || director.run(&orders))
     };
-    let mut hands = Hands::new(kit.input());
-    let mut trouble: Option<String> = None;
+    let (act, acts) = mpsc::channel();
+    let actor = {
+        let (out, order, again) = (out.clone(), order.clone(), act.clone());
+        thread::spawn(move || {
+            Actor {
+                hands: Hands::new(kit.input()),
+                switches: Switches::new(kit, out.clone(), again),
+                out,
+                order,
+                origins,
+                trouble: None,
+            }
+            .run(&acts);
+        })
+    };
     while let Ok(message) = pipe::read::<ViewerMessage>(&mut from) {
-        let received_us = now_us();
-        let told = match message.body {
-            None => {
-                hands.release();
-                Some(Order::Pause)
-            }
-            Some(Body::StartStream(s)) => Some(Order::Start(s)),
-            Some(Body::KeyFrameWanted(k)) => Some(Order::KeyFrame(k.display)),
-            Some(Body::FrameSeen(f)) => {
-                out.seen(f.number, received_us);
-                None
-            }
-            Some(Body::ReleaseAll(_)) => {
-                hands.release();
-                None
-            }
-            Some(body) => {
-                for (act, tag) in acts(&body, &origins) {
-                    // Said once, not for every key.
-                    match hands.act(act) {
-                        Ok(()) => trouble = None,
-                        Err(e) if trouble.as_ref() != Some(&e.0) => {
-                            out.now(Notice {
-                                text: format!("Input does not work: {e}."),
-                            });
-                            trouble = Some(e.0);
-                        }
-                        Err(_) => {}
-                    }
-                    if let Some(tag) = tag {
-                        out.now(InputDone {
-                            number: tag.number,
-                            received_us,
-                            done_us: now_us(),
-                        });
-                    }
-                }
-                None
-            }
-        };
-        if let Some(told) = told
-            && order.send(told).is_err()
-        {
+        if act.send(Do::Message(message, now_us())).is_err() {
             break;
         }
     }
-    drop(hands);
+    let _ = act.send(Do::End);
+    let _ = actor.join();
     let _ = order.send(Order::End);
     let _ = director.join();
     out.end();
     let _ = writer.join();
+}
+
+/// Does what the viewer's mouse and keyboard do, and sets its switches. All on
+/// one thread: only the one that blocks the device's own input may act.
+struct Actor {
+    hands: Hands,
+    switches: Switches,
+    out: Arc<Outgoing>,
+    order: mpsc::Sender<Order>,
+    origins: Arc<Origins>,
+    /// What input last failed with.
+    trouble: Option<String>,
+}
+
+impl Actor {
+    fn run(mut self, told: &mpsc::Receiver<Do>) {
+        let mut looked = Instant::now();
+        loop {
+            match told.recv_timeout(LOOK_EVERY) {
+                Ok(Do::Message(message, received_us)) => {
+                    if !self.hear(message, received_us) {
+                        return;
+                    }
+                }
+                Ok(Do::Uncovered(which, reason)) => {
+                    self.switches.uncovered(which, reason, &self.hands);
+                }
+                Ok(Do::End) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if looked.elapsed() >= LOOK_EVERY {
+                looked = Instant::now();
+                self.switches.look(&mut self.hands);
+            }
+        }
+    }
+
+    /// `false` once nobody shows anything any more.
+    fn hear(&mut self, message: ViewerMessage, received_us: i64) -> bool {
+        let told = match message.body {
+            None => {
+                self.hands.release();
+                Order::Pause
+            }
+            Some(Body::StartStream(s)) => {
+                self.switches.viewed(&self.hands);
+                Order::Start(s)
+            }
+            Some(Body::KeyFrameWanted(k)) => Order::KeyFrame(k.display),
+            Some(Body::FrameSeen(f)) => {
+                self.out.seen(f.number, received_us);
+                return true;
+            }
+            Some(Body::ReleaseAll(_)) => {
+                self.hands.release();
+                return true;
+            }
+            Some(Body::SetSwitch(set)) => {
+                self.switches.set(set, &mut self.hands);
+                return true;
+            }
+            Some(body) => {
+                self.act(&body, received_us);
+                return true;
+            }
+        };
+        self.order.send(told).is_ok()
+    }
+
+    fn act(&mut self, body: &Body, received_us: i64) {
+        for (act, tag) in acts(body, &self.origins) {
+            // Said once, not for every key.
+            match self.hands.act(act) {
+                Ok(()) => self.trouble = None,
+                Err(e) if self.trouble.as_ref() != Some(&e.0) => {
+                    self.out.now(Notice {
+                        text: format!("Input does not work: {e}."),
+                    });
+                    self.trouble = Some(e.0);
+                }
+                Err(_) => {}
+            }
+            if let Some(tag) = tag {
+                self.out.now(InputDone {
+                    number: tag.number,
+                    received_us,
+                    done_us: now_us(),
+                });
+            }
+        }
+    }
 }
 
 /// What a message about input has the hands do; the last act has its tag.

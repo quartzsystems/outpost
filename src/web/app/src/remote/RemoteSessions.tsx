@@ -2,9 +2,10 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Alert, Button, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Button, Stack, Text } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column } from "../components/DataTable";
 import { Pending } from "../components/States";
@@ -13,9 +14,7 @@ import type { DeviceView } from "../devices/queries";
 import { dateTime } from "../devices/words";
 import { tookText } from "../jobs/words";
 import { remoteSessionsQueryOptions, useEndRemoteSession, type RemoteSessionView } from "./queries";
-
-/** "The viewer was closed", from the server's own words for it. */
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+import { stateText } from "./words";
 
 /** Who had a remote desktop session with a device. */
 export function RemoteSessions({ device }: { device: DeviceView }) {
@@ -24,7 +23,24 @@ export function RemoteSessions({ device }: { device: DeviceView }) {
   const end = useEndRemoteSession();
   const now = useNow(sessions.data?.some((s) => s.ended_at === null) ?? false);
   const columns: Column<RemoteSessionView>[] = [
-    { key: "who", header: "User", render: (s) => s.user.name },
+    {
+      key: "who",
+      header: "User",
+      render: (s) => (
+        <Anchor
+          size="sm"
+          renderRoot={(props) => (
+            <Link
+              to="/devices/$shortId/remote-sessions/$sessionId"
+              params={{ shortId: String(device.short_id), sessionId: s.id }}
+              {...props}
+            />
+          )}
+        >
+          {s.user.name}
+        </Anchor>
+      ),
+    },
     {
       key: "started",
       header: "Started",
@@ -40,10 +56,7 @@ export function RemoteSessions({ device }: { device: DeviceView }) {
     {
       key: "ended",
       header: "Ended",
-      render: (s) => {
-        if (s.ended_at !== null) return sentence(s.end_reason ?? "it ended");
-        return s.started_at === null ? "Waiting for the viewer" : "Running";
-      },
+      render: stateText,
     },
     {
       key: "end",

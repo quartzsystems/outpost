@@ -11,10 +11,7 @@
 //! beside the connections' own buffers, however slow either side is.
 
 use std::{
-    sync::{
-        Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -29,13 +26,15 @@ use model::{AgentKind, CompanyId, Device, DeviceId, RemoteSessionId, User, UserI
 use signing::{Command, PublicKey, Purpose, SessionKey};
 use tokio::{
     sync::{broadcast, mpsc},
+    task::JoinHandle,
     time::{Instant, sleep_until, timeout, timeout_at},
 };
 use wire::{
     COMMAND_GOOD_FOR, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message as _, OpenRemoteSession,
     RemoteTicket, SILENCE_LIMIT,
     remote::{
-        About, Apart, DeviceKey, Ended, Frame, Joined, Ping, SessionOrder, ViewerWelcome, relay,
+        About, Apart, Codec, DeviceKey, Ended, Frame, Joined, Ping, SessionOrder, ViewerWelcome,
+        What, relay,
     },
 };
 
@@ -103,7 +102,57 @@ enum Parted {
 struct Counts {
     to_viewer: AtomicU64,
     to_device: AtomicU64,
-    about: Mutex<About>,
+}
+
+/// What is written down about a session while it goes on.
+enum Note {
+    About(About),
+    Happened(&'static str, Option<bool>),
+}
+
+/// Neither side may fill the database.
+const NOTES: usize = 1000;
+
+/// Writes the notes down, in their order and without holding anybody up.
+async fn write_down(remote: Remote, id: RemoteSessionId, mut notes: mpsc::Receiver<Note>) {
+    let mut written = 0;
+    while let Some(note) = notes.recv().await {
+        written += 1;
+        if written > NOTES {
+            // Whoever sends is not to find it full either.
+            continue;
+        }
+        let done = match note {
+            Note::About(a) => {
+                let codec = match a.codec() {
+                    Codec::H264 => "h264",
+                    Codec::Tiles => "tiles",
+                    Codec::Plain => "plain",
+                    Codec::Unspecified => "",
+                };
+                let (encoder, capture) = (short(&a.encoder, 200), short(&a.capture, 200));
+                db::remote_sessions::about(&remote.pool, id, codec, &encoder, &capture).await
+            }
+            Note::Happened(what, on) => {
+                db::remote_sessions::happened(&remote.pool, id, what, on).await
+            }
+        };
+        if let Err(e) = done {
+            tracing::error!(error = %e, "noting something about a remote session failed");
+        }
+    }
+}
+
+/// What this side may say it was, by its name in the database.
+fn named(who: Who, what: What) -> Option<&'static str> {
+    Some(match (who, what) {
+        (Who::Viewer, What::SuspendInput) => "suspend_input",
+        (Who::Device, What::BlockInput) => "block_input",
+        (Who::Device, What::BlankScreens) => "blank_screens",
+        (Who::Device, What::StayAwake) => "stay_awake",
+        (Who::Device, What::SecureAttention) => "secure_attention",
+        _ => return None,
+    })
 }
 
 pub struct Session {
@@ -122,6 +171,9 @@ pub struct Session {
     device_key: Option<DeviceKey>,
     epoch: u32,
     counts: Counts,
+    notes: mpsc::Sender<Note>,
+    /// Ends once everything is written.
+    writer: Option<JoinHandle<()>>,
 }
 
 impl Drop for Session {
@@ -139,7 +191,10 @@ impl Drop for Session {
 
 impl Session {
     pub fn new(remote: &Remote, id: RemoteSessionId, device: &Device, user: &User) -> Self {
+        let (notes, noted) = mpsc::channel(64);
         Self {
+            notes,
+            writer: Some(tokio::spawn(write_down(remote.clone(), id, noted))),
             remote: remote.clone(),
             id,
             device: device.id,
@@ -170,13 +225,14 @@ impl Session {
             reason = watch.until_over() => reason,
         };
         tracing::info!(id = %self.id, device = %self.device, reason, "a remote session ended");
-        let about =
-            std::mem::take(&mut *self.counts.about.lock().unwrap_or_else(|p| p.into_inner()));
+        // What was said last is written before it is over.
+        self.notes = mpsc::channel(1).0;
+        if let Some(writer) = self.writer.take() {
+            let _ = timeout(GOODBYE, writer).await;
+        }
         let outcome = db::remote_sessions::Outcome {
             bytes_to_viewer: self.counts.to_viewer.load(Ordering::Relaxed).cast_signed(),
             bytes_to_device: self.counts.to_device.load(Ordering::Relaxed).cast_signed(),
-            encoder: about.encoder,
-            capture: about.capture,
             reason,
         };
         if let Err(e) = db::remote_sessions::ended(&self.remote.pool, self.id, &outcome).await {
@@ -402,7 +458,7 @@ impl Session {
             &mut device.to,
             epoch,
             &self.counts.to_device,
-            &self.counts.about,
+            &self.notes,
         );
         let to_viewer = pass_on(
             Who::Device,
@@ -410,7 +466,7 @@ impl Session {
             &mut viewer.to,
             epoch,
             &self.counts.to_viewer,
-            &self.counts.about,
+            &self.notes,
         );
         tokio::select! {
             parted = to_device => parted,
@@ -449,7 +505,7 @@ impl Session {
                 tokio::select! {
                     message = side.from.next() => {
                         silent = Instant::now() + SILENCE_LIMIT;
-                        if let Some(parted) = heard(who, message, &self.counts.about) {
+                        if let Some(parted) = heard(who, message, &self.notes) {
                             return parted;
                         }
                     }
@@ -501,7 +557,7 @@ fn said(reason: &str) -> String {
 fn heard(
     who: Who,
     message: Option<Result<Message, axum::Error>>,
-    about: &Mutex<About>,
+    notes: &mpsc::Sender<Note>,
 ) -> Option<Parted> {
     let frame = match message {
         Some(Ok(Message::Binary(frame))) => frame,
@@ -511,10 +567,13 @@ fn heard(
     match Frame::read(frame) {
         Ok(Some(Frame::Relay(relay::Body::Ended(e)))) => Some(Parted::Over(said(&e.reason))),
         Ok(Some(Frame::Relay(relay::Body::About(a)))) if who == Who::Device => {
-            *about.lock().unwrap_or_else(|p| p.into_inner()) = About {
-                encoder: short(&a.encoder, 200),
-                capture: short(&a.capture, 200),
-            };
+            let _ = notes.try_send(Note::About(a));
+            None
+        }
+        Ok(Some(Frame::Relay(relay::Body::Happened(h)))) => {
+            if let Some(what) = named(who, h.what()) {
+                let _ = notes.try_send(Note::Happened(what, h.on));
+            }
             None
         }
         // From before the two were parted.
@@ -533,7 +592,7 @@ async fn pass_on(
     to: &mut SplitSink<WebSocket, Message>,
     epoch: u32,
     count: &AtomicU64,
-    about: &Mutex<About>,
+    notes: &mpsc::Sender<Note>,
 ) -> Parted {
     let other = match who {
         Who::Viewer => Who::Device,
@@ -553,7 +612,7 @@ async fn pass_on(
                         Message::Binary(f)
                     }
                     message => {
-                        if let Some(parted) = heard(who, message, about) {
+                        if let Some(parted) = heard(who, message, notes) {
                             return parted;
                         }
                         silent = Instant::now() + SILENCE_LIMIT;

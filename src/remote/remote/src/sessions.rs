@@ -224,6 +224,9 @@ pub struct RemoteSessionView {
     pub bytes_to_device: i64,
     /// How the two reached each other: `relay`, through this server.
     pub path: String,
+    /// What the pictures were sent as: `h264`, `tiles`, which is Outpost's own,
+    /// or `plain`; empty until the device has said.
+    pub codec: String,
     /// What the device encoded and captured with; empty until it has said.
     pub encoder: String,
     pub capture: String,
@@ -246,10 +249,34 @@ impl From<db::remote_sessions::Session> for RemoteSessionView {
             bytes_to_viewer: s.bytes_to_viewer,
             bytes_to_device: s.bytes_to_device,
             path: s.path,
+            codec: s.codec,
             encoder: s.encoder,
             capture: s.capture,
         }
     }
+}
+
+/// Something that was used in a session.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteSessionEvent {
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
+    /// `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
+    /// `restart_safe_mode` or `returned`: the device, after a restart.
+    pub what: String,
+    /// On or off, for what can be switched.
+    #[schema(required = true)]
+    pub on: Option<bool>,
+}
+
+/// A session, with what was used in it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteSessionDetail {
+    #[serde(flatten)]
+    pub session: RemoteSessionView,
+    /// In the order they happened, the first 1,000.
+    pub events: Vec<RemoteSessionEvent>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -505,7 +532,7 @@ async fn stored(remote: &Remote, id: Uuid) -> ApiResult<db::remote_sessions::Ses
         .ok_or_else(no_such_session)
 }
 
-/// Get one remote desktop session.
+/// Get one remote desktop session, with what was used in it.
 #[utoipa::path(
     get,
     path = "/remote/sessions/{id}",
@@ -514,7 +541,7 @@ async fn stored(remote: &Remote, id: Uuid) -> ApiResult<db::remote_sessions::Ses
     params(("id" = Uuid, Path, description = "Remote session id")),
     security(("session" = [])),
     responses(
-        (status = OK, description = "The session", body = RemoteSessionView),
+        (status = OK, description = "The session", body = RemoteSessionDetail),
         (status = NOT_FOUND, description = "No such session",
             body = Problem, content_type = "application/problem+json"),
     )
@@ -523,7 +550,7 @@ pub async fn get(
     State(remote): State<Remote>,
     current: CurrentSession,
     Path(id): Path<Uuid>,
-) -> ApiResult<axum::Json<RemoteSessionView>> {
+) -> ApiResult<axum::Json<RemoteSessionDetail>> {
     let session = stored(&remote, id).await?;
     authorize_in(
         &current,
@@ -531,7 +558,18 @@ pub async fn get(
         session.company_id,
         no_such_session,
     )?;
-    Ok(axum::Json(session.into()))
+    let events = db::remote_sessions::events(&remote.pool, session.id).await?;
+    Ok(axum::Json(RemoteSessionDetail {
+        session: session.into(),
+        events: events
+            .into_iter()
+            .map(|e| RemoteSessionEvent {
+                at: e.at,
+                what: e.what,
+                on: e.on,
+            })
+            .collect(),
+    }))
 }
 
 /// End a remote desktop session, one's own or somebody else's.

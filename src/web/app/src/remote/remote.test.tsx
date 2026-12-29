@@ -11,7 +11,7 @@ import { ACME, OFFICE, device, site, type Device } from "../test/devices";
 import { sendEvent } from "../test/events";
 import { ADA, GRACE, companyPage, renderApp, signIn } from "../test/render";
 import { openViewer } from "./open";
-import type { RemoteSessionView } from "./queries";
+import type { RemoteSessionEvent, RemoteSessionView } from "./queries";
 
 // The page's charts and terminal take long to load on a busy machine.
 beforeAll(async () => {
@@ -39,6 +39,7 @@ function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
     bytes_to_viewer: 0,
     bytes_to_device: 0,
     path: "relay",
+    codec: "",
     encoder: "",
     capture: "",
     ...over,
@@ -72,7 +73,9 @@ beforeEach(() => {
       expires_at: "2099-01-01T00:00:00Z",
     });
   });
-  respondWith("GET", "/api/v1/remote/sessions/{id}", () => result(200, latest));
+  respondWith("GET", "/api/v1/remote/sessions/{id}", () =>
+    result(200, { ...latest, events: [] }),
+  );
 });
 
 afterEach(() => {
@@ -230,6 +233,37 @@ describe("Remote Sessions", () => {
     expect(await table.findByText("Ada Lovelace ended it")).toBeTruthy();
     expect(ended).toEqual([latest.id]);
     expect(table.queryByRole("button", { name: /^End the session/ })).toBeNull();
+  });
+
+  it("has a page for each, with what was used in it", async () => {
+    const used: RemoteSessionEvent[] = [
+      { at: "2026-03-03T05:06:10Z", what: "blank_screens", on: true },
+      { at: "2026-03-03T05:07:00Z", what: "secure_attention", on: null },
+      { at: "2026-03-03T05:08:00Z", what: "blank_screens", on: false },
+    ];
+    respondWith("GET", "/api/v1/remote/sessions/{id}", (_body, request) => {
+      expect(request.params?.path?.id).toBe(OVER.id);
+      return result(200, {
+        ...OVER,
+        codec: "tiles",
+        encoder: "Outpost Tiles",
+        capture: "GDI",
+        bytes_to_viewer: 5_000_000,
+        events: used,
+      });
+    });
+    const { user, table } = await openTab();
+    await user.click(table.getByRole("link", { name: "Ada Lovelace" }));
+    const about = within(await screen.findByRole("region", { name: "About" }));
+    expect(about.getByText("The viewer was closed")).toBeTruthy();
+    expect(about.getByText("Through the server")).toBeTruthy();
+    expect(about.getAllByText("Outpost Tiles")).toHaveLength(2);
+    const rows = within(screen.getByRole("table", { name: "What was used" })).getAllByRole("row");
+    expect(rows.slice(1).map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/Blank Guest MonitorOn$/),
+      expect.stringMatching(/Send Ctrl\+Alt\+Del$/),
+      expect.stringMatching(/Blank Guest MonitorOff$/),
+    ]);
   });
 
   it("offers no End Session to who may not connect", async () => {

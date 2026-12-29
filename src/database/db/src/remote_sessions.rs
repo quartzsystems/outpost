@@ -26,6 +26,8 @@ pub struct Session {
     pub bytes_to_viewer: i64,
     pub bytes_to_device: i64,
     pub path: String,
+    /// `h264`, `tiles` or `plain`; empty until the device has said.
+    pub codec: String,
     pub encoder: String,
     pub capture: String,
 }
@@ -76,8 +78,64 @@ pub struct Outcome {
     pub reason: String,
     pub bytes_to_viewer: i64,
     pub bytes_to_device: i64,
-    pub encoder: String,
-    pub capture: String,
+}
+
+/// How the device goes about a session now.
+pub async fn about<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    codec: &str,
+    encoder: &str,
+    capture: &str,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "update remote_sessions set codec = $2, encoder = $3, capture = $4 where id = $1",
+        id.as_uuid(),
+        codec,
+        encoder,
+        capture,
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// Something that was used in a session.
+#[derive(Debug, Clone)]
+pub struct Event {
+    pub at: OffsetDateTime,
+    pub what: String,
+    /// On or off, for what can be switched.
+    pub on: Option<bool>,
+}
+
+pub async fn happened<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    what: &str,
+    on: Option<bool>,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "insert into remote_session_events (session_id, what, is_on) values ($1, $2, $3)",
+        id.as_uuid(),
+        what,
+        on,
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// What was used in a session, in the order it was.
+pub async fn events<'e>(ex: impl PgExecutor<'e>, id: RemoteSessionId) -> Result<Vec<Event>, Error> {
+    Ok(sqlx::query_as!(
+        Event,
+        r#"select at, what, is_on as "on" from remote_session_events
+           where session_id = $1 order by id"#,
+        id.as_uuid(),
+    )
+    .fetch_all(ex)
+    .await?)
 }
 
 pub async fn ended<'e>(
@@ -87,15 +145,12 @@ pub async fn ended<'e>(
 ) -> Result<(), Error> {
     sqlx::query!(
         "update remote_sessions
-         set ended_at = now(), end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4,
-             encoder = $5, capture = $6
+         set ended_at = now(), end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4
          where id = $1 and ended_at is null",
         id.as_uuid(),
         o.reason,
         o.bytes_to_viewer,
         o.bytes_to_device,
-        o.encoder,
-        o.capture,
     )
     .execute(ex)
     .await?;
@@ -126,7 +181,7 @@ pub async fn find<'e>(
         r#"select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,
                   btrim(u.first_name || ' ' || u.last_name) as "user_name!", s.created_at,
                   s.started_at, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,
-                  s.path, s.encoder, s.capture
+                  s.path, s.codec, s.encoder, s.capture
            from remote_sessions s join users u on u.id = s.user_id
            where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)
              and ($3::uuid[] is null or s.company_id = any($3))
@@ -152,6 +207,7 @@ pub async fn find<'e>(
         bytes_to_viewer: r.bytes_to_viewer,
         bytes_to_device: r.bytes_to_device,
         path: r.path,
+        codec: r.codec,
         encoder: r.encoder,
         capture: r.capture,
     })

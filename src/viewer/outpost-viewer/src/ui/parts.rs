@@ -8,7 +8,7 @@
 
 use egui::{
     Align2, Area, Color32, Context, FontId, Frame, Id, Margin, Order, Rect, Response, RichText,
-    Sense, Stroke, StrokeKind, TextureId, Ui, pos2, vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, TextureId, Ui, pos2, vec2,
 };
 
 use super::{icons::Icon, theme};
@@ -97,6 +97,9 @@ impl Strip {
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, strip.bottom() + 6.0))
             .show(context, |ui| {
+                // Otherwise it has what the panel before it took.
+                let below = context.content_rect().bottom() - strip.bottom();
+                ui.set_max_height((below - 20.0).max(120.0));
                 Frame::new()
                     .fill(theme::SURFACE)
                     .stroke(Stroke::new(1.0, theme::BORDER))
@@ -106,7 +109,8 @@ impl Strip {
                     .show(ui, |ui| {
                         let title = RichText::new(button.name).family(theme::bold());
                         ui.label(title.size(theme::NORMAL).color(Color32::WHITE));
-                        fill(open, ui);
+                        // In a low window it has to be scrolled.
+                        ScrollArea::vertical().show(ui, |ui| fill(open, ui));
                     });
             });
     }
@@ -220,17 +224,28 @@ pub fn card(
 
 /// What a tile does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Does {
+pub enum Does<'a> {
     Action,
     /// It is on or off.
     Switch(bool),
+    /// Nothing, for this reason.
+    Not(&'a str),
 }
 
 /// An icon with its label; whether it was clicked.
-pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does) -> bool {
-    let (rect, response) = ui.allocate_exact_size(TILE, Sense::click());
+pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does<'_>) -> bool {
+    let not = match does {
+        Does::Not(why) => Some(why),
+        _ => None,
+    };
+    let sense = if not.is_some() {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let (rect, response) = ui.allocate_exact_size(TILE, sense);
     let on = does == Does::Switch(true);
-    let fill = if response.hovered() {
+    let fill = if not.is_none() && response.hovered() {
         theme::BORDER
     } else {
         theme::RAISED
@@ -245,6 +260,8 @@ pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does) -> bool {
     );
     let color = if on {
         theme::ACCENT
+    } else if not.is_some() {
+        theme::DIMMED
     } else if response.hovered() {
         Color32::WHITE
     } else {
@@ -259,11 +276,19 @@ pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does) -> bool {
     let text = ui.painter().layout(
         label.to_owned(),
         FontId::proportional(theme::SMALL),
-        if on { theme::ACCENT } else { theme::TEXT },
+        match (on, not) {
+            (true, _) => theme::ACCENT,
+            (_, Some(_)) => theme::DIMMED,
+            _ => theme::TEXT,
+        },
         TILE.x - 8.0,
     );
     let at = rect.center_top() + vec2(-text.size().x / 2.0, 45.0);
     ui.painter().galley(at, text, theme::TEXT);
+    if let Some(why) = not {
+        response.on_hover_text(why);
+        return false;
+    }
     response.clicked()
 }
 

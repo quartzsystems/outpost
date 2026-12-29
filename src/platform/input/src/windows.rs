@@ -6,19 +6,22 @@
 
 #![allow(unsafe_code)]
 
-use std::io;
+use std::{io, ptr::null_mut};
 
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-        KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
+        BlockInput, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
+        KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
+        MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
         MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
-        MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VK_PAUSE,
+        MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MapVirtualKeyExW,
+        SendInput, VK_CAPITAL, VK_PAUSE, VkKeyScanExW,
     },
     WindowsAndMessaging::{
-        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
-        SM_YVIRTUALSCREEN, XBUTTON1, XBUTTON2,
+        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN,
+        SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, XBUTTON1,
+        XBUTTON2,
     },
 };
 
@@ -93,6 +96,8 @@ fn inputs(act: Act, desktop: Desktop, swapped: bool) -> Vec<INPUT> {
             };
             vec![mouse(0, 0, data, if down { pressed } else { released })]
         }
+        Act::Stir => vec![mouse(0, 0, 0, MOUSEEVENTF_MOVE)],
+        Act::Type(c) => typed(c),
         Act::Wheel {
             vertical,
             horizontal,
@@ -115,23 +120,112 @@ fn inputs(act: Act, desktop: Desktop, swapped: bool) -> Vec<INPUT> {
             if extended && !pause {
                 flags |= KEYEVENTF_EXTENDEDKEY;
             }
-            if !down {
-                flags |= KEYEVENTF_KEYUP;
-            }
-            vec![INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: if pause { VK_PAUSE } else { 0 },
-                        wScan: code,
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            }]
+            vec![key(if pause { VK_PAUSE } else { 0 }, code, flags, down)]
         }
     }
+}
+
+fn key(name: u16, code: u16, flags: u32, down: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: name,
+                wScan: code,
+                dwFlags: if down { flags } else { flags | KEYEVENTF_KEYUP },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+/// Where keys are, in the PC's scan code set 1.
+const TAB: u16 = 0x0f;
+const ENTER: u16 = 0x1c;
+const CTRL: u16 = 0x1d;
+const SHIFT: u16 = 0x2a;
+const ALT: u16 = 0x38;
+
+/// The key that has a character, and whether it needs Shift or AltGr with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Key {
+    code: u16,
+    shift: bool,
+    alt_gr: bool,
+}
+
+/// Which key has it in the layout of whoever has the keyboard now. `None` if
+/// none does alone.
+fn key_of(c: char) -> Option<Key> {
+    let plain = |code| Key {
+        code,
+        shift: false,
+        alt_gr: false,
+    };
+    match c {
+        '\n' => return Some(plain(ENTER)),
+        '\t' => return Some(plain(TAB)),
+        _ => {}
+    }
+    let mut units = [0u16; 2];
+    let [unit] = *c.encode_utf16(&mut units) else {
+        return None;
+    };
+    // SAFETY: plain calls with numbers; without a window in front the layout
+    // is this thread's.
+    let (found, name, code, locked) = unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
+        let layout = GetKeyboardLayout(thread);
+        let found = VkKeyScanExW(unit, layout);
+        let name = u32::from(found.cast_unsigned() & 0xff);
+        // One that waits for the next letter is not typed alone.
+        let waits = MapVirtualKeyExW(name, MAPVK_VK_TO_CHAR, layout) & 0x8000_0000 != 0;
+        let code = MapVirtualKeyExW(name, MAPVK_VK_TO_VSC, layout);
+        let locked = GetKeyState(i32::from(VK_CAPITAL)) & 1 != 0;
+        (found, name, if waits { 0 } else { code }, locked)
+    };
+    // Caps Lock would change it.
+    if found == -1 || name == 0 || (locked && c.is_alphabetic()) {
+        return None;
+    }
+    let code = u16::try_from(code).ok().filter(|code| *code != 0)?;
+    let (shift, alt_gr) = match found.cast_unsigned() >> 8 {
+        0 => (false, false),
+        1 => (true, false),
+        6 => (false, true),
+        7 => (true, true),
+        _ => return None,
+    };
+    Some(Key {
+        code,
+        shift,
+        alt_gr,
+    })
+}
+
+/// Pressing and letting go of all that makes this character.
+fn typed(c: char) -> Vec<INPUT> {
+    if c.is_control() && !matches!(c, '\n' | '\t') {
+        return Vec::new();
+    }
+    let Some(found) = key_of(c) else {
+        let mut units = [0u16; 2];
+        let units = c.encode_utf16(&mut units).iter();
+        return units
+            .flat_map(|u| [true, false].map(|down| key(0, *u, KEYEVENTF_UNICODE, down)))
+            .collect();
+    };
+    let held = [
+        (found.shift, SHIFT),
+        (found.alt_gr, CTRL),
+        (found.alt_gr, ALT),
+        (true, found.code),
+    ];
+    let held = held.iter().filter(|(wanted, _)| *wanted);
+    let press = |down| move |(_, code): &(bool, u16)| key(0, *code, KEYEVENTF_SCANCODE, down);
+    let down = held.clone().map(press(true));
+    down.chain(held.rev().map(press(false))).collect()
 }
 
 impl Input for Session {
@@ -159,6 +253,28 @@ impl Input for Session {
                 "Windows did not take it: {}",
                 io::Error::last_os_error()
             )))
+        }
+    }
+
+    fn block(&mut self, on: bool) -> Result<(), Error> {
+        // SAFETY: takes a yes or no. It fails when it is so already.
+        if unsafe { BlockInput(i32::from(on)) } != 0 || !on || self.is_blocked() {
+            Ok(())
+        } else {
+            let e = io::Error::last_os_error();
+            Err(Error(format!("Windows does not block it: {e}")))
+        }
+    }
+
+    fn is_blocked(&mut self) -> bool {
+        // There is no question to ask, but blocking twice is refused.
+        // SAFETY: as above.
+        unsafe {
+            let was_not = BlockInput(1) != 0;
+            if was_not {
+                BlockInput(0);
+            }
+            !was_not
         }
     }
 }

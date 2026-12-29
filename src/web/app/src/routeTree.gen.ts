@@ -38,7 +38,7 @@ import { Route as AppCompaniesIndexRouteImport } from './routes/_app/companies/i
 import { Route as AppCompaniesShortIdRouteRouteImport } from './routes/_app/companies/$shortId/route'
 import { Route as AppCompaniesNewRouteImport } from './routes/_app/companies/new'
 import { Route as AppDevicesIndexRouteImport } from './routes/_app/devices/index'
-import { Route as AppDevicesShortIdRouteImport } from './routes/_app/devices/$shortId'
+import { Route as AppDevicesShortIdRouteRouteImport } from './routes/_app/devices/$shortId/route'
 import { Route as AppGroupsIndexRouteImport } from './routes/_app/groups/index'
 import { Route as AppGroupsShortIdRouteImport } from './routes/_app/groups/$shortId'
 import { Route as AppPackagesIndexRouteImport } from './routes/_app/packages/index'
@@ -67,6 +67,7 @@ import { Route as AppCompaniesShortIdIndexRouteImport } from './routes/_app/comp
 import { Route as AppCompaniesShortIdAgentsRouteImport } from './routes/_app/companies/$shortId/agents'
 import { Route as AppCompaniesShortIdEditRouteImport } from './routes/_app/companies/$shortId/edit'
 import { Route as AppCompaniesShortIdSitesRouteImport } from './routes/_app/companies/$shortId/sites'
+import { Route as AppDevicesShortIdIndexRouteImport } from './routes/_app/devices/$shortId/index'
 import { Route as AppSettingsGroupsIndexRouteImport } from './routes/_app/settings/groups/index'
 import { Route as AppSettingsGroupsNewRouteImport } from './routes/_app/settings/groups/new'
 import { Route as AppSettingsRolesIndexRouteImport } from './routes/_app/settings/roles/index'
@@ -75,6 +76,7 @@ import { Route as AppSettingsUsersIndexRouteImport } from './routes/_app/setting
 import { Route as AppSettingsUsersNewRouteImport } from './routes/_app/settings/users/new'
 import { Route as AppTaskHistoryShortIdIndexRouteImport } from './routes/_app/task-history/$shortId/index'
 import { Route as AppTaskHistoryShortIdRunIdRouteImport } from './routes/_app/task-history/$shortId/$runId'
+import { Route as AppDevicesShortIdRemoteSessionsSessionIdRouteImport } from './routes/_app/devices/$shortId/remote-sessions/$sessionId'
 import { Route as AppSettingsGroupsShortIdEditRouteImport } from './routes/_app/settings/groups/$shortId.edit'
 import { Route as AppSettingsRolesShortIdEditRouteImport } from './routes/_app/settings/roles/$shortId.edit'
 import { Route as AppSettingsUsersShortIdEditRouteImport } from './routes/_app/settings/users/$shortId.edit'
@@ -204,7 +206,7 @@ const AppDevicesIndexRoute = AppDevicesIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppDevicesRouteRoute,
 } as any)
-const AppDevicesShortIdRoute = AppDevicesShortIdRouteImport.update({
+const AppDevicesShortIdRouteRoute = AppDevicesShortIdRouteRouteImport.update({
   id: '/$shortId',
   path: '/$shortId',
   getParentRoute: () => AppDevicesRouteRoute,
@@ -354,6 +356,11 @@ const AppCompaniesShortIdSitesRoute =
     path: '/sites',
     getParentRoute: () => AppCompaniesShortIdRouteRoute,
   } as any)
+const AppDevicesShortIdIndexRoute = AppDevicesShortIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppDevicesShortIdRouteRoute,
+} as any)
 const AppSettingsGroupsIndexRoute = AppSettingsGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -396,6 +403,12 @@ const AppTaskHistoryShortIdRunIdRoute =
     path: '/$runId',
     getParentRoute: () => AppTaskHistoryShortIdRouteRoute,
   } as any)
+const AppDevicesShortIdRemoteSessionsSessionIdRoute =
+  AppDevicesShortIdRemoteSessionsSessionIdRouteImport.update({
+    id: '/remote-sessions/$sessionId',
+    path: '/remote-sessions/$sessionId',
+    getParentRoute: () => AppDevicesShortIdRouteRoute,
+  } as any)
 const AppSettingsGroupsShortIdEditRoute =
   AppSettingsGroupsShortIdEditRouteImport.update({
     id: '/$shortId/edit',
@@ -437,12 +450,12 @@ export interface FileRoutesByFullPath {
   '/update-history': typeof AppUpdateHistoryRoute
   '/updates': typeof AppUpdatesRoute
   '/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
+  '/devices/$shortId': typeof AppDevicesShortIdRouteRouteWithChildren
   '/settings/groups': typeof AppSettingsGroupsRouteRouteWithChildren
   '/settings/roles': typeof AppSettingsRolesRouteRouteWithChildren
   '/settings/users': typeof AppSettingsUsersRouteRouteWithChildren
   '/task-history/$shortId': typeof AppTaskHistoryShortIdRouteRouteWithChildren
   '/companies/new': typeof AppCompaniesNewRoute
-  '/devices/$shortId': typeof AppDevicesShortIdRoute
   '/groups/$shortId': typeof AppGroupsShortIdRoute
   '/packages/$shortId': typeof AppPackagesShortIdRoute
   '/policies/$shortId': typeof AppPoliciesShortIdRoute
@@ -473,10 +486,12 @@ export interface FileRoutesByFullPath {
   '/settings/users/new': typeof AppSettingsUsersNewRoute
   '/task-history/$shortId/$runId': typeof AppTaskHistoryShortIdRunIdRoute
   '/companies/$shortId/': typeof AppCompaniesShortIdIndexRoute
+  '/devices/$shortId/': typeof AppDevicesShortIdIndexRoute
   '/settings/groups/': typeof AppSettingsGroupsIndexRoute
   '/settings/roles/': typeof AppSettingsRolesIndexRoute
   '/settings/users/': typeof AppSettingsUsersIndexRoute
   '/task-history/$shortId/': typeof AppTaskHistoryShortIdIndexRoute
+  '/devices/$shortId/remote-sessions/$sessionId': typeof AppDevicesShortIdRemoteSessionsSessionIdRoute
   '/settings/groups/$shortId/edit': typeof AppSettingsGroupsShortIdEditRoute
   '/settings/roles/$shortId/edit': typeof AppSettingsRolesShortIdEditRoute
   '/settings/users/$shortId/edit': typeof AppSettingsUsersShortIdEditRoute
@@ -494,7 +509,6 @@ export interface FileRoutesByTo {
   '/update-history': typeof AppUpdateHistoryRoute
   '/updates': typeof AppUpdatesRoute
   '/companies/new': typeof AppCompaniesNewRoute
-  '/devices/$shortId': typeof AppDevicesShortIdRoute
   '/groups/$shortId': typeof AppGroupsShortIdRoute
   '/packages/$shortId': typeof AppPackagesShortIdRoute
   '/policies/$shortId': typeof AppPoliciesShortIdRoute
@@ -525,10 +539,12 @@ export interface FileRoutesByTo {
   '/settings/users/new': typeof AppSettingsUsersNewRoute
   '/task-history/$shortId/$runId': typeof AppTaskHistoryShortIdRunIdRoute
   '/companies/$shortId': typeof AppCompaniesShortIdIndexRoute
+  '/devices/$shortId': typeof AppDevicesShortIdIndexRoute
   '/settings/groups': typeof AppSettingsGroupsIndexRoute
   '/settings/roles': typeof AppSettingsRolesIndexRoute
   '/settings/users': typeof AppSettingsUsersIndexRoute
   '/task-history/$shortId': typeof AppTaskHistoryShortIdIndexRoute
+  '/devices/$shortId/remote-sessions/$sessionId': typeof AppDevicesShortIdRemoteSessionsSessionIdRoute
   '/settings/groups/$shortId/edit': typeof AppSettingsGroupsShortIdEditRoute
   '/settings/roles/$shortId/edit': typeof AppSettingsRolesShortIdEditRoute
   '/settings/users/$shortId/edit': typeof AppSettingsUsersShortIdEditRoute
@@ -557,12 +573,12 @@ export interface FileRoutesById {
   '/_app/update-history': typeof AppUpdateHistoryRoute
   '/_app/updates': typeof AppUpdatesRoute
   '/_app/companies/$shortId': typeof AppCompaniesShortIdRouteRouteWithChildren
+  '/_app/devices/$shortId': typeof AppDevicesShortIdRouteRouteWithChildren
   '/_app/settings/groups': typeof AppSettingsGroupsRouteRouteWithChildren
   '/_app/settings/roles': typeof AppSettingsRolesRouteRouteWithChildren
   '/_app/settings/users': typeof AppSettingsUsersRouteRouteWithChildren
   '/_app/task-history/$shortId': typeof AppTaskHistoryShortIdRouteRouteWithChildren
   '/_app/companies/new': typeof AppCompaniesNewRoute
-  '/_app/devices/$shortId': typeof AppDevicesShortIdRoute
   '/_app/groups/$shortId': typeof AppGroupsShortIdRoute
   '/_app/packages/$shortId': typeof AppPackagesShortIdRoute
   '/_app/policies/$shortId': typeof AppPoliciesShortIdRoute
@@ -593,10 +609,12 @@ export interface FileRoutesById {
   '/_app/settings/users/new': typeof AppSettingsUsersNewRoute
   '/_app/task-history/$shortId/$runId': typeof AppTaskHistoryShortIdRunIdRoute
   '/_app/companies/$shortId/': typeof AppCompaniesShortIdIndexRoute
+  '/_app/devices/$shortId/': typeof AppDevicesShortIdIndexRoute
   '/_app/settings/groups/': typeof AppSettingsGroupsIndexRoute
   '/_app/settings/roles/': typeof AppSettingsRolesIndexRoute
   '/_app/settings/users/': typeof AppSettingsUsersIndexRoute
   '/_app/task-history/$shortId/': typeof AppTaskHistoryShortIdIndexRoute
+  '/_app/devices/$shortId/remote-sessions/$sessionId': typeof AppDevicesShortIdRemoteSessionsSessionIdRoute
   '/_app/settings/groups/$shortId/edit': typeof AppSettingsGroupsShortIdEditRoute
   '/_app/settings/roles/$shortId/edit': typeof AppSettingsRolesShortIdEditRoute
   '/_app/settings/users/$shortId/edit': typeof AppSettingsUsersShortIdEditRoute
@@ -625,12 +643,12 @@ export interface FileRouteTypes {
     | '/update-history'
     | '/updates'
     | '/companies/$shortId'
+    | '/devices/$shortId'
     | '/settings/groups'
     | '/settings/roles'
     | '/settings/users'
     | '/task-history/$shortId'
     | '/companies/new'
-    | '/devices/$shortId'
     | '/groups/$shortId'
     | '/packages/$shortId'
     | '/policies/$shortId'
@@ -661,10 +679,12 @@ export interface FileRouteTypes {
     | '/settings/users/new'
     | '/task-history/$shortId/$runId'
     | '/companies/$shortId/'
+    | '/devices/$shortId/'
     | '/settings/groups/'
     | '/settings/roles/'
     | '/settings/users/'
     | '/task-history/$shortId/'
+    | '/devices/$shortId/remote-sessions/$sessionId'
     | '/settings/groups/$shortId/edit'
     | '/settings/roles/$shortId/edit'
     | '/settings/users/$shortId/edit'
@@ -682,7 +702,6 @@ export interface FileRouteTypes {
     | '/update-history'
     | '/updates'
     | '/companies/new'
-    | '/devices/$shortId'
     | '/groups/$shortId'
     | '/packages/$shortId'
     | '/policies/$shortId'
@@ -713,10 +732,12 @@ export interface FileRouteTypes {
     | '/settings/users/new'
     | '/task-history/$shortId/$runId'
     | '/companies/$shortId'
+    | '/devices/$shortId'
     | '/settings/groups'
     | '/settings/roles'
     | '/settings/users'
     | '/task-history/$shortId'
+    | '/devices/$shortId/remote-sessions/$sessionId'
     | '/settings/groups/$shortId/edit'
     | '/settings/roles/$shortId/edit'
     | '/settings/users/$shortId/edit'
@@ -744,12 +765,12 @@ export interface FileRouteTypes {
     | '/_app/update-history'
     | '/_app/updates'
     | '/_app/companies/$shortId'
+    | '/_app/devices/$shortId'
     | '/_app/settings/groups'
     | '/_app/settings/roles'
     | '/_app/settings/users'
     | '/_app/task-history/$shortId'
     | '/_app/companies/new'
-    | '/_app/devices/$shortId'
     | '/_app/groups/$shortId'
     | '/_app/packages/$shortId'
     | '/_app/policies/$shortId'
@@ -780,10 +801,12 @@ export interface FileRouteTypes {
     | '/_app/settings/users/new'
     | '/_app/task-history/$shortId/$runId'
     | '/_app/companies/$shortId/'
+    | '/_app/devices/$shortId/'
     | '/_app/settings/groups/'
     | '/_app/settings/roles/'
     | '/_app/settings/users/'
     | '/_app/task-history/$shortId/'
+    | '/_app/devices/$shortId/remote-sessions/$sessionId'
     | '/_app/settings/groups/$shortId/edit'
     | '/_app/settings/roles/$shortId/edit'
     | '/_app/settings/users/$shortId/edit'
@@ -979,7 +1002,7 @@ declare module '@tanstack/react-router' {
       id: '/_app/devices/$shortId'
       path: '/$shortId'
       fullPath: '/devices/$shortId'
-      preLoaderRoute: typeof AppDevicesShortIdRouteImport
+      preLoaderRoute: typeof AppDevicesShortIdRouteRouteImport
       parentRoute: typeof AppDevicesRouteRoute
     }
     '/_app/groups/': {
@@ -1178,6 +1201,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCompaniesShortIdSitesRouteImport
       parentRoute: typeof AppCompaniesShortIdRouteRoute
     }
+    '/_app/devices/$shortId/': {
+      id: '/_app/devices/$shortId/'
+      path: '/'
+      fullPath: '/devices/$shortId/'
+      preLoaderRoute: typeof AppDevicesShortIdIndexRouteImport
+      parentRoute: typeof AppDevicesShortIdRouteRoute
+    }
     '/_app/settings/groups/': {
       id: '/_app/settings/groups/'
       path: '/'
@@ -1233,6 +1263,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/task-history/$shortId/$runId'
       preLoaderRoute: typeof AppTaskHistoryShortIdRunIdRouteImport
       parentRoute: typeof AppTaskHistoryShortIdRouteRoute
+    }
+    '/_app/devices/$shortId/remote-sessions/$sessionId': {
+      id: '/_app/devices/$shortId/remote-sessions/$sessionId'
+      path: '/remote-sessions/$sessionId'
+      fullPath: '/devices/$shortId/remote-sessions/$sessionId'
+      preLoaderRoute: typeof AppDevicesShortIdRemoteSessionsSessionIdRouteImport
+      parentRoute: typeof AppDevicesShortIdRouteRoute
     }
     '/_app/settings/groups/$shortId/edit': {
       id: '/_app/settings/groups/$shortId/edit'
@@ -1293,13 +1330,30 @@ const AppCompaniesRouteRouteChildren: AppCompaniesRouteRouteChildren = {
 const AppCompaniesRouteRouteWithChildren =
   AppCompaniesRouteRoute._addFileChildren(AppCompaniesRouteRouteChildren)
 
+interface AppDevicesShortIdRouteRouteChildren {
+  AppDevicesShortIdIndexRoute: typeof AppDevicesShortIdIndexRoute
+  AppDevicesShortIdRemoteSessionsSessionIdRoute: typeof AppDevicesShortIdRemoteSessionsSessionIdRoute
+}
+
+const AppDevicesShortIdRouteRouteChildren: AppDevicesShortIdRouteRouteChildren =
+  {
+    AppDevicesShortIdIndexRoute: AppDevicesShortIdIndexRoute,
+    AppDevicesShortIdRemoteSessionsSessionIdRoute:
+      AppDevicesShortIdRemoteSessionsSessionIdRoute,
+  }
+
+const AppDevicesShortIdRouteRouteWithChildren =
+  AppDevicesShortIdRouteRoute._addFileChildren(
+    AppDevicesShortIdRouteRouteChildren,
+  )
+
 interface AppDevicesRouteRouteChildren {
-  AppDevicesShortIdRoute: typeof AppDevicesShortIdRoute
+  AppDevicesShortIdRouteRoute: typeof AppDevicesShortIdRouteRouteWithChildren
   AppDevicesIndexRoute: typeof AppDevicesIndexRoute
 }
 
 const AppDevicesRouteRouteChildren: AppDevicesRouteRouteChildren = {
-  AppDevicesShortIdRoute: AppDevicesShortIdRoute,
+  AppDevicesShortIdRouteRoute: AppDevicesShortIdRouteRouteWithChildren,
   AppDevicesIndexRoute: AppDevicesIndexRoute,
 }
 

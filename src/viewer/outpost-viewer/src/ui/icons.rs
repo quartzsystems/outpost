@@ -21,9 +21,13 @@ pub enum Icon {
     ExternalLink,
     ArrowBackUp,
     Minimize,
+    MouseOff,
+    KeyboardOff,
+    DeviceDesktopOff,
+    Coffee,
 }
 
-const ALL: [Icon; 10] = [
+const ALL: [Icon; 14] = [
     Icon::DeviceDesktop,
     Icon::Tools,
     Icon::Maximize,
@@ -34,6 +38,10 @@ const ALL: [Icon; 10] = [
     Icon::ExternalLink,
     Icon::ArrowBackUp,
     Icon::Minimize,
+    Icon::MouseOff,
+    Icon::KeyboardOff,
+    Icon::DeviceDesktopOff,
+    Icon::Coffee,
 ];
 
 /// Tabler draws on 24 by 24, with lines 2 wide.
@@ -68,6 +76,26 @@ impl Icon {
             Self::Minimize => {
                 "M15 19v-2a2 2 0 0 1 2 -2h2M15 5v2a2 2 0 0 0 2 2h2M5 15h2a2 2 0 0 1 2 2v2\
                  M5 9h2a2 2 0 0 0 2 -2v-2"
+            }
+            Self::MouseOff => {
+                "M7.733 3.704a3.982 3.982 0 0 1 2.267 -.704h4a4 4 0 0 1 4 4v7m-.1 3.895a4 4 0 0 1 -3.9 \
+                 3.105h-4a4 4 0 0 1 -4 -4v-10c0 -.3 .033 -.593 .096 -.874M12 7v1M3 3l18 18"
+            }
+            Self::KeyboardOff => {
+                "M18 18h-14a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2h2m4 0h10a2 2 0 0 1 2 2v8c0 .554 -.226 \
+                 1.056 -.59 1.418M6 10l0 .01M10 10l0 .01M14 10l0 .01M18 10l0 .01M6 14l0 .01\
+                 M18 14l0 .01M10 14l4 0M3 3l18 18"
+            }
+            Self::DeviceDesktopOff => {
+                "M8 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1m-4 0h-12a1 1 0 0 1 -1 -1v-10a1 1 0 0 1 1 -1\
+                 M7 20h10M9 16v4M15 16v4M3 3l18 18"
+            }
+            Self::Coffee => {
+                "M3 14c.83 .642 2.077 1.017 3.5 1c1.423 .017 2.67 -.358 3.5 -1c.83 -.642 2.077 -1.017 \
+                 3.5 -1c1.423 -.017 2.67 .358 3.5 1M8 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2\
+                 M12 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2\
+                 M3 10h14v5a6 6 0 0 1 -6 6h-2a6 6 0 0 1 -6 -6v-5\
+                 M16.746 16.726a3 3 0 1 0 .252 -5.555"
             }
         }
     }
@@ -122,7 +150,7 @@ mod tests {
         for (i, icon) in ALL.into_iter().enumerate() {
             assert_eq!(icon as usize, i);
             let lines = icon.lines();
-            let starts = icon.outline().matches('M').count();
+            let starts = icon.outline().matches(['M', 'm']).count();
             assert_eq!(lines.len(), starts, "{icon:?}");
             let points = lines.iter().flatten().flatten();
             assert!(points.into_iter().all(|v| (0.0..=SIZE).contains(v)));

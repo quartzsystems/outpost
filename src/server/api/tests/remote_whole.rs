@@ -18,7 +18,9 @@ use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
 use common::{TestApp, bed::Bed};
 use input::{Act, Button, Recorder};
-use outpost_remote_agent::{Desk, InProcess, Kit, Pretend, PretendSession, sessions_on};
+use outpost_remote_agent::{
+    Desk, Held, InProcess, Kit, Lost, Pretend, PretendSession, sessions_on,
+};
 use sim::{Device, Machine};
 use sqlx::PgPool;
 use tokio::{
@@ -32,8 +34,8 @@ use video::{Decoder, tiles::TileDecoder};
 use wire::{
     Message as _,
     remote::{
-        InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality, StartStream,
-        pointer_button,
+        Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality,
+        SecureAttention, SetSwitch, StartStream, Switch, What, pointer_button,
     },
 };
 
@@ -44,6 +46,7 @@ struct Real {
     bed: Bed,
     device: String,
     input: Recorder,
+    held: Held,
     stage: InProcess,
     policy: watch::Sender<Option<wire::Policy>>,
     busy: watch::Sender<bool>,
@@ -154,12 +157,14 @@ async fn squeeze(viewer: TcpStream, server: TcpStream, bits_per_second: u32) {
 
 impl Real {
     async fn new(pool: PgPool) -> Self {
-        let input = Recorder::default();
+        let (input, held) = (Recorder::default(), Held::default());
         let kit = Pretend {
             desk: Desk::of(&[(320, 180)]),
             input: input.clone(),
+            held: held.clone(),
         };
-        Self::with(pool, kit, input).await
+        let real = Self::with(pool, kit, input).await;
+        Self { held, ..real }
     }
 
     /// With displays of these sizes beside each other.
@@ -168,6 +173,7 @@ impl Real {
         let kit = Pretend {
             desk: desk.clone(),
             input: input.clone(),
+            held: Held::default(),
         };
         (Self::with(pool, kit, input).await, desk)
     }
@@ -235,6 +241,7 @@ impl Real {
             device: device.id,
             bed,
             input,
+            held: Held::default(),
             stage,
             policy,
             busy,
@@ -520,6 +527,12 @@ enum Heard {
     Preview(u32),
     /// The logon sessions, and which one is shown.
     Sessions(Vec<u32>, u32),
+    /// The switches that are on.
+    On(Vec<Switch>),
+    /// This one is off, for this reason.
+    Off(Switch, String),
+    /// This one cannot be used, for this reason.
+    Cannot(Switch, String),
 }
 
 /// Waits until so many pictures of this display have come since it was asked.
@@ -594,6 +607,19 @@ fn watch(options: Options) -> Watched {
                 Event::LogonSessions(s) => {
                     let ids = s.sessions.iter().map(|s| s.id).collect();
                     hears.lock().unwrap().push(Heard::Sessions(ids, s.shown));
+                }
+                Event::Switches(states) => {
+                    let mut hears = hears.lock().unwrap();
+                    for s in states {
+                        if !s.ended.is_empty() {
+                            hears.push(Heard::Off(s.switch(), s.ended.clone()));
+                        }
+                        if !s.unavailable.is_empty() {
+                            hears.push(Heard::Cannot(s.switch(), s.unavailable.clone()));
+                        }
+                    }
+                    let on = states.iter().filter(|s| s.on).map(|s| s.switch());
+                    hears.push(Heard::On(on.collect()));
                 }
                 _ => {}
             },
@@ -735,6 +761,7 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
             kit: Arc::new(Pretend {
                 desk: Desk::of(&[(width, 200)]),
                 input: Recorder::default(),
+                held: Held::default(),
             }),
         });
     };
@@ -794,6 +821,180 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
         assert!(began.elapsed() < soon, "it is left with the session");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+const SWITCHES: [Switch; 3] = [Switch::BlockInput, Switch::BlankScreens, Switch::StayAwake];
+
+fn set(switch: Switch, on: bool) -> Command {
+    let switch = switch.into();
+    Command::Say(SetSwitch { switch, on }.into())
+}
+
+/// Which of the device's switches are on, by what they do.
+fn is_on(input: &Recorder, held: &Held) -> [bool; 3] {
+    let held = held.get();
+    [input.is_blocked(), held.cover.is_some(), held.awake]
+}
+
+async fn undone(input: &Recorder, held: &Held, within: Duration) {
+    let began = Instant::now();
+    while is_on(input, held) != [false; 3] {
+        assert!(began.elapsed() < within, "{:?}", is_on(input, held));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Joins, and switches on whatever there is.
+async fn all_on(real: &Real, options: Options) -> Watched {
+    let watched = watch(options);
+    let (say, _, heard, _) = &watched;
+    hears(heard, Heard::On(vec![]), LIMIT).await;
+    for (i, switch) in SWITCHES.into_iter().enumerate() {
+        say.send(set(switch, true)).unwrap();
+        hears(heard, Heard::On(SWITCHES[..=i].to_vec()), LIMIT).await;
+    }
+    assert_eq!(is_on(&real.input, &real.held), [true; 3]);
+    watched
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn switches_are_confirmed_undone_and_written_down(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, _, heard, viewer) = all_on(&real, options).await;
+    // Off again, each by itself.
+    say.send(set(Switch::StayAwake, false)).unwrap();
+    hears(&heard, Heard::On(SWITCHES[..2].to_vec()), LIMIT).await;
+    assert_eq!(is_on(&real.input, &real.held), [true, true, false]);
+    // Somebody at the device presses Ctrl+Alt+Del; the cover cannot be kept.
+    real.input.unblock();
+    let why = "Somebody at the device pressed Ctrl+Alt+Del";
+    hears(&heard, Heard::Off(Switch::BlockInput, why.into()), LIMIT).await;
+    let lost = real.held.get().cover.take().unwrap();
+    lost("a test took it".into());
+    let off = Heard::Off(Switch::BlankScreens, "a test took it".into());
+    hears(&heard, off, LIMIT).await;
+    assert_eq!(is_on(&real.input, &real.held), [false; 3]);
+    // The viewer says what it did itself, and nothing in the device's name.
+    for (what, on) in [
+        (What::SuspendInput, Some(true)),
+        (What::StayAwake, Some(true)),
+        (What::SuspendInput, Some(false)),
+    ] {
+        let what = what.into();
+        say.send(Command::Note(Happened { what, on })).unwrap();
+    }
+    say.send(Command::Say(SecureAttention {}.into())).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    say.send(Command::End("done".into())).unwrap();
+    assert_eq!(viewer.await.unwrap().wrong, 0);
+    assert_eq!(real.reason().await, "done");
+    let used: Vec<(String, Option<bool>)> =
+        sqlx::query_as("select what, is_on from remote_session_events order by id")
+            .fetch_all(&real.bed.app.pool)
+            .await
+            .unwrap();
+    let mut used: Vec<_> = used.iter().map(|(w, on)| (w.as_str(), *on)).collect();
+    // The two sides are heard in no certain order.
+    let mine: Vec<_> = used
+        .extract_if(.., |(w, _)| *w == "suspend_input")
+        .collect();
+    assert_eq!(
+        mine,
+        [
+            ("suspend_input", Some(true)),
+            ("suspend_input", Some(false))
+        ]
+    );
+    assert_eq!(
+        used,
+        [
+            ("block_input", Some(true)),
+            ("blank_screens", Some(true)),
+            ("stay_awake", Some(true)),
+            ("stay_awake", Some(false)),
+            ("block_input", Some(false)),
+            ("blank_screens", Some(false)),
+            ("secure_attention", None),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn no_switch_outlives_its_session(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let soon = Duration::from_secs(2);
+    // Its viewer says goodbye.
+    let options = real.start(&real.bed.server).await;
+    let (say, _, _, viewer) = all_on(&real, options).await;
+    say.send(Command::End("done".into())).unwrap();
+    undone(&real.input, &real.held, soon).await;
+    viewer.await.unwrap();
+    real.reason().await;
+    // Its viewer is killed.
+    let options = real.start(&real.bed.server).await;
+    let (_say, _, _, viewer) = all_on(&real, options).await;
+    viewer.abort();
+    undone(&real.input, &real.held, Duration::from_secs(10)).await;
+    // Somebody ends it from the browser.
+    real.reason().await;
+    let options = real.start(&real.bed.server).await;
+    let (_say, _, _, _viewer) = all_on(&real, options).await;
+    real.policy.send_modify(|p| {
+        if let Some(p) = p {
+            p.remote_access = false;
+        }
+    });
+    undone(&real.input, &real.held, soon).await;
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn switches_go_along_and_come_back(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let options = real.start(&line.address).await;
+    let (say, _, heard, viewer) = all_on(&real, options).await;
+    // The viewer loses its connection for a moment, and is told how they are.
+    line.cut();
+    hears(&heard, Heard::On(SWITCHES.to_vec()), LIMIT).await;
+    assert_eq!(is_on(&real.input, &real.held), [true; 3]);
+    // The helper of another logon session takes them over.
+    let (input, held) = (Recorder::default(), Held::default());
+    held.get().cannot_cover = Some("too old".into());
+    real.stage.all().push(PretendSession {
+        about: LogonSession {
+            id: 2,
+            user: "ben".into(),
+            console: false,
+            active: true,
+            unavailable: String::new(),
+        },
+        kit: Arc::new(Pretend {
+            desk: Desk::of(&[(400, 200)]),
+            input: input.clone(),
+            held: held.clone(),
+        }),
+    });
+    say.send(Command::Show(StartStream {
+        windows_session: 2,
+        ..StartStream::default()
+    }))
+    .unwrap();
+    let on = vec![Switch::BlockInput, Switch::StayAwake];
+    // Not what it cannot do, which it says.
+    let cannot = Heard::Cannot(Switch::BlankScreens, "too old".into());
+    hears(&heard, cannot, LIMIT).await;
+    let began = Instant::now();
+    while is_on(&input, &held) != [true, false, true] {
+        assert!(began.elapsed() < LIMIT, "{:?}", is_on(&input, &held));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    say.send(set(Switch::StayAwake, true)).unwrap();
+    hears(&heard, Heard::On(on), LIMIT).await;
+    undone(&real.input, &real.held, LIMIT).await;
+    say.send(Command::End("done".into())).unwrap();
+    undone(&input, &held, LIMIT).await;
+    viewer.await.unwrap();
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -882,6 +1083,18 @@ impl Kit for Breaking {
     fn input(&self) -> Box<dyn input::Input + Send> {
         self.0.input()
     }
+
+    fn can_cover(&self) -> Result<(), String> {
+        self.0.can_cover()
+    }
+
+    fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
+        self.0.cover(lost)
+    }
+
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        self.0.stay_awake()
+    }
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -890,6 +1103,7 @@ async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
     let kit = Breaking(Pretend {
         desk: Desk::of(&[(320, 180)]),
         input: input.clone(),
+        held: Held::default(),
     });
     let real = Real::with(pool, kit, input).await;
     let options = real.start(&real.bed.server).await;
@@ -926,6 +1140,18 @@ impl Kit for Encoded {
     fn input(&self) -> Box<dyn input::Input + Send> {
         self.0.input()
     }
+
+    fn can_cover(&self) -> Result<(), String> {
+        self.0.can_cover()
+    }
+
+    fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
+        self.0.cover(lost)
+    }
+
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        self.0.stay_awake()
+    }
 }
 
 #[cfg(windows)]
@@ -935,6 +1161,7 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
     let kit = Encoded(Pretend {
         desk: Desk::of(&[(1280, 720)]),
         input: input.clone(),
+        held: Held::default(),
     });
     let real = Real::with(pool, kit, input).await;
     for software in [true, false] {
@@ -979,6 +1206,19 @@ impl Kit for ThisScreen {
 
     fn input(&self) -> Box<dyn input::Input + Send> {
         Box::new(self.0.clone())
+    }
+
+    // Nothing happens to the computer this is measured on.
+    fn can_cover(&self) -> Result<(), String> {
+        Err("not while measuring".into())
+    }
+
+    fn cover(&self, _lost: Lost) -> Result<Box<dyn Send>, String> {
+        self.can_cover().map(|()| Box::new(()) as Box<dyn Send>)
+    }
+
+    fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        Err("not while measuring".into())
     }
 }
 
@@ -1060,6 +1300,7 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
             let pretend = Pretend {
                 desk,
                 input: input.clone(),
+                held: Held::default(),
             };
             Real::with(pool, Encoded(pretend), input).await
         }

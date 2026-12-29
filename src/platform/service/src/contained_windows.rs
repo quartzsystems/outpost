@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation},
     Security::{
         DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TOKEN_ALL_ACCESS,
-        TOKEN_DUPLICATE, TokenPrimary, TokenSessionId,
+        TOKEN_DUPLICATE, TokenPrimary, TokenSessionId, TokenUIAccess,
     },
     System::{
         Console::HPCON,
@@ -181,6 +181,19 @@ fn token_for(session: u32) -> io::Result<OwnedHandle> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
+    // Its windows may be above all others, the Start menu's as well: what
+    // covers the screen has to be. Only the system may give this, and
+    // everything else works without.
+    let above = 1u32;
+    // SAFETY: as above.
+    unsafe {
+        SetTokenInformation(
+            token.as_raw_handle(),
+            TokenUIAccess,
+            (&raw const above).cast(),
+            4,
+        )
+    };
     Ok(token)
 }
 
