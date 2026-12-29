@@ -95,6 +95,7 @@ impl Bed {
             policy: policy.subscribe(),
             revoked: watch::Sender::new(false).subscribe(),
             messages: heard,
+            patched: watch::Sender::new(None),
             busy: watch::Sender::new(false),
         };
         let work = tokio::spawn(tasks_on(with, system));

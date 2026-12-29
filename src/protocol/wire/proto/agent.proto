@@ -215,6 +215,10 @@ message Check {
     LoadCheck memory = 5;
     DiskCheck disk = 6;
     ServiceCheck service = 7;
+    // Fails when an update has been missing for so long.
+    DaysCheck updates_missing = 8;
+    // Fails when a restart has been pending for so long.
+    DaysCheck restart_pending = 9;
   }
 }
 
@@ -249,6 +253,11 @@ message DiskCheck {
 message ServiceCheck {
   string windows = 1;
   string linux = 2;
+}
+
+// Fails when something has been so for `days`.
+message DaysCheck {
+  uint32 days = 1;
 }
 
 // The server wants samples as they are taken, this often; 0: no longer. An

@@ -26,6 +26,7 @@ interface Values {
   enabled: boolean;
   percent: number | string;
   minutes: number | string;
+  days: number | string;
   free: number | string;
   unit: "percent" | "gigabytes";
   volumes: "all" | "system" | "named";
@@ -42,6 +43,7 @@ const NEW: Values = {
   enabled: true,
   percent: 90,
   minutes: 15,
+  days: 7,
   free: 10,
   unit: "percent",
   volumes: "all",
@@ -75,6 +77,9 @@ function valuesOf(c: CheckView): Values {
       return { ...common, windows: c.windows ?? "", linux: c.linux ?? "" };
     case "offline":
       return { ...common, minutes: c.minutes, devices: c.devices };
+    case "updates_missing":
+    case "restart_pending":
+      return { ...common, days: c.days };
   }
 }
 
@@ -118,6 +123,9 @@ function checkOf(v: Values, id: string): CheckView {
         minutes: Number(v.minutes),
         devices: v.devices,
       };
+    case "updates_missing":
+    case "restart_pending":
+      return { ...common, kind: v.kind, days: Number(v.days) };
   }
 }
 
@@ -149,6 +157,10 @@ function validate(v: Values) {
       break;
     case "offline":
       errors.minutes = within(v.minutes, 1, 10_080);
+      break;
+    case "updates_missing":
+    case "restart_pending":
+      errors.days = within(v.days, 1, 365);
       break;
   }
   return errors;
@@ -307,6 +319,8 @@ function CheckForm({
             ])}
           </Group>
         )}
+        {v.kind === "updates_missing" && number("days", "Missing For Days")}
+        {v.kind === "restart_pending" && number("days", "Pending For Days")}
         {choice("severity", "Severity", [
           { value: "warning", label: "Warning" },
           { value: "critical", label: "Critical" },

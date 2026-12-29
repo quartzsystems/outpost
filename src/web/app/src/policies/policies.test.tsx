@@ -328,6 +328,12 @@ describe("a check in words", () => {
         devices: "servers",
       }),
     ).toBe("A server not connected for 1 minute");
+    expect(describeCheck({ ...common, kind: "updates_missing", days: 14 })).toBe(
+      "An update missing for 14 days",
+    );
+    expect(describeCheck({ ...common, kind: "restart_pending", days: 1 })).toBe(
+      "A restart pending for 1 day",
+    );
   });
   it("gets an id of its own", () => {
     expect(newId()).toMatch(

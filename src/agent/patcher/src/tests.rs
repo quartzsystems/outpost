@@ -68,6 +68,7 @@ struct Bed {
     revoked: watch::Sender<bool>,
     turn: Arc<Semaphore>,
     messages: mpsc::UnboundedSender<Message>,
+    patched: watch::Sender<Option<Patched>>,
     work: JoinHandle<()>,
     /// Nothing is due.
     settings: Settings,
@@ -113,6 +114,7 @@ impl Bed {
             revoked: watch::Sender::new(false),
             turn: Arc::new(Semaphore::new(1)),
             messages: mpsc::unbounded_channel().0,
+            patched: watch::Sender::new(None),
             work: tokio::spawn(async {}),
             settings,
             version: 0,
@@ -134,6 +136,7 @@ impl Bed {
             revoked: self.revoked.subscribe(),
             turn: self.turn.clone(),
             messages,
+            patched: self.patched.clone(),
             busy: watch::Sender::new(false),
         }));
     }
@@ -332,6 +335,13 @@ async fn a_span_installs_what_is_deployed_and_a_restart_follows() {
     bed.until("pending", |b| b.state().restart_pending_since > 0)
         .await;
     assert!(bed.state().next_restart_at > 0);
+    // The checks know it too.
+    let patched = bed.patched.borrow().unwrap();
+    assert_eq!(
+        patched.restart_pending_since,
+        bed.state().restart_pending_since
+    );
+    assert_eq!(patched.missing, 0);
 
     // The next restart is due, but somebody works there.
     settings.reboot.schedule = span(-1, 1);
@@ -559,6 +569,7 @@ async fn elsewhere_it_says_that_it_cannot() {
     bed.until("said", |b| b.state().policy_version == 1).await;
     let s = bed.state();
     assert!(!s.available && !s.automation);
+    assert_eq!(*bed.patched.borrow(), Some(Patched::default()));
     let answer = bed.order("r1", What::InstallAll).await.unwrap();
     assert!(matches!(answer, Answer::Skipped(_)));
     assert!(bed.fake.settings().0.is_empty());

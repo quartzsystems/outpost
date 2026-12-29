@@ -84,6 +84,10 @@ pub enum CheckKindView {
         minutes: u32,
         devices: CheckedDevicesView,
     },
+    /// Fails when an update has been missing for `days`.
+    UpdatesMissing { days: u32 },
+    /// Fails when a restart has been pending for `days`.
+    RestartPending { days: u32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -140,6 +144,8 @@ impl From<Check> for CheckView {
                     minutes,
                     devices: devices.into(),
                 },
+                CheckKind::UpdatesMissing { days } => CheckKindView::UpdatesMissing { days },
+                CheckKind::RestartPending { days } => CheckKindView::RestartPending { days },
             },
         }
     }
@@ -178,6 +184,8 @@ impl From<CheckView> for Check {
                     minutes,
                     devices: devices.into(),
                 },
+                CheckKindView::UpdatesMissing { days } => CheckKind::UpdatesMissing { days },
+                CheckKindView::RestartPending { days } => CheckKind::RestartPending { days },
             },
         }
     }

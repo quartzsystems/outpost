@@ -14,6 +14,8 @@ export const CHECK_KINDS: readonly { value: CheckKind; label: string }[] = [
   { value: "disk", label: "Disk Space" },
   { value: "service", label: "Service" },
   { value: "offline", label: "Offline" },
+  { value: "updates_missing", label: "Updates Missing" },
+  { value: "restart_pending", label: "Restart Pending" },
 ];
 
 export function kindLabel(kind: CheckKind): string {
@@ -28,6 +30,10 @@ const DEVICES = {
 
 function minutes(n: number): string {
   return n === 1 ? "1 minute" : `${String(n)} minutes`;
+}
+
+function days(n: number): string {
+  return n === 1 ? "1 day" : `${String(n)} days`;
 }
 
 /** When a check fails: "Above 90% for 15 minutes". */
@@ -53,6 +59,10 @@ export function describeCheck(c: CheckView): string {
     }
     case "offline":
       return `${DEVICES[c.devices]} not connected for ${minutes(c.minutes)}`;
+    case "updates_missing":
+      return `An update missing for ${days(c.days)}`;
+    case "restart_pending":
+      return `A restart pending for ${days(c.days)}`;
   }
 }
 

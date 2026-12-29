@@ -2797,6 +2797,16 @@ export interface components {
             kind: "offline";
             /** Format: int32 */
             minutes: number;
+        } | {
+            /** Format: int32 */
+            days: number;
+            /** @enum {string} */
+            kind: "updates_missing";
+        } | {
+            /** Format: int32 */
+            days: number;
+            /** @enum {string} */
+            kind: "restart_pending";
         };
         CheckView: components["schemas"]["CheckKindView"] & {
             enabled: boolean;

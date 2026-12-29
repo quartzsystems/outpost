@@ -44,6 +44,8 @@ fn check(c: &Check) -> Option<wire::Check> {
             windows: windows.clone().unwrap_or_default(),
             linux: linux.clone().unwrap_or_default(),
         }),
+        CheckKind::UpdatesMissing { days } => Kind::UpdatesMissing(wire::DaysCheck { days: *days }),
+        CheckKind::RestartPending { days } => Kind::RestartPending(wire::DaysCheck { days: *days }),
         CheckKind::Offline { .. } => return None,
     };
     Some(wire::Check {

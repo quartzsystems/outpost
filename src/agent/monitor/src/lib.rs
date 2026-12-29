@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use agent::{Monitor, Monitoring, News};
+use agent::{Monitor, Monitoring, News, Patched};
 use facts::Meter;
 use tokio::{
     sync::mpsc,
@@ -215,7 +215,11 @@ impl Watch {
         if let Some(minute) = self.minutes.add(&sample) {
             self.with.queues.push(Body::Minute(minute));
         }
-        let events = self.checks.sample(&sample, Instant::now());
+        let mut events = self.checks.sample(&sample, Instant::now());
+        let patched: Option<Patched> = *self.with.patched.borrow();
+        if let Some(patched) = patched {
+            events.extend(self.checks.updates(patched, Instant::now(), now()));
+        }
         self.noticed(events);
         if !matches!(self.live, Live::Off) {
             self.show(vec![sample.clone()]);
@@ -300,6 +304,7 @@ mod tests {
                 queues: Queues::open(dir.path()),
                 state: dir.path().to_owned(),
                 policy,
+                patched: watch::channel(None).1,
                 news,
             },
         };

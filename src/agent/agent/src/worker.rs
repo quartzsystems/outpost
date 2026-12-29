@@ -143,6 +143,7 @@ impl Worker<'_> {
         let mut work = Vec::new();
         let mut command = Vec::new();
         let mut busy = Vec::new();
+        let patched = watch::Sender::new(None);
         for (commands, queues) in self.agent.commands.iter().zip(queues.iter().cycle()) {
             let (said, messages) = mpsc::unbounded_channel();
             command.push(said);
@@ -156,6 +157,7 @@ impl Worker<'_> {
                 policy: self.policy.subscribe(),
                 revoked: self.revoked.subscribe(),
                 messages,
+                patched: patched.clone(),
                 busy: busy[busy.len() - 1].clone(),
             })));
         }
@@ -165,6 +167,7 @@ impl Worker<'_> {
                 queues,
                 state: self.places.state.clone(),
                 policy: self.policy.subscribe(),
+                patched: patched.subscribe(),
                 news: news_for_monitor,
             })));
         }

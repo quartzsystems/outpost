@@ -24,6 +24,7 @@ use std::{
     time::Duration,
 };
 
+use agent::Patched;
 use jiff::tz::TimeZone;
 use link::{Identity, Outbox, Queues};
 use patching::{Settings, State};
@@ -134,6 +135,8 @@ pub struct With {
     /// Whoever has this runs a task or installs.
     pub turn: Arc<Semaphore>,
     pub messages: mpsc::UnboundedReceiver<Message>,
+    /// How the updates stand, for the checks that ask.
+    pub patched: watch::Sender<Option<Patched>>,
     /// Whether the agent should not be replaced now.
     pub busy: watch::Sender<bool>,
 }
@@ -324,6 +327,7 @@ impl Patcher {
                 .busy
                 .send_if_modified(|b| std::mem::replace(b, busy) != busy);
             self.say(false);
+            self.tell_checks();
             tokio::select! {
                 // What a step says comes before that all of them are over.
                 biased;
@@ -522,6 +526,19 @@ impl Patcher {
                 .collect(),
             progress: self.progress.clone(),
         }
+    }
+
+    /// Where Outpost cannot work with the updates, none is missing.
+    fn tell_checks(&self) {
+        let since = self.kept.wanted.values().filter_map(|w| w.missing_since);
+        let patched = Some(Patched {
+            missing: since.clone().count(),
+            missing_since: since.min().unwrap_or(0),
+            restart_pending_since: self.kept.restart_pending_since,
+        });
+        self.with
+            .patched
+            .send_if_modified(|p| std::mem::replace(p, patched) != patched);
     }
 
     /// Starts what is due, if nothing is under way.

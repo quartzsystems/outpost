@@ -490,6 +490,7 @@ async fn a_real_shell_answers(pool: PgPool) {
         policy: policy.subscribe(),
         revoked: watch::Sender::new(false).subscribe(),
         messages,
+        patched: watch::Sender::new(None),
         busy: watch::Sender::new(false),
     }));
 

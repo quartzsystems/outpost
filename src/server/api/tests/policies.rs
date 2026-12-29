@@ -135,6 +135,14 @@ async fn policies_are_created_edited_and_deleted_with_an_audit_row_each(pool: Pg
             "severity": "critical", "enabled": true, "kind": "offline",
             "minutes": 10, "devices": "desktops",
         },
+        {
+            "id": "0190a0a0-0000-7000-8000-000000000005", "name": "Late",
+            "severity": "critical", "enabled": true, "kind": "updates_missing", "days": 14,
+        },
+        {
+            "id": "0190a0a0-0000-7000-8000-000000000006", "name": "Restart",
+            "severity": "warning", "enabled": true, "kind": "restart_pending", "days": 7,
+        },
     ]);
     let id = bed.new_policy(body.clone()).await;
     let uri = format!("/policies/{id}");

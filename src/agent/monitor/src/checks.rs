@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use agent::Patched;
 use facts::{is_system_volume, same_volume};
 use service::State as ServiceState;
 use tokio::time::Instant;
@@ -31,6 +32,8 @@ const DOWN_FOR: Duration = Duration::from_secs(120);
 /// After a longer gap between samples the device was asleep, and what was
 /// before says nothing about now.
 const GAP: Duration = Duration::from_secs(30);
+/// In seconds.
+const DAY: i64 = 24 * 60 * 60;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Verdict {
@@ -174,7 +177,12 @@ impl Checks {
                         events.extend(self.settle(&check, &volume, Some(verdict), now, at));
                     }
                 }
-                Some(check::Kind::Service(_)) | None => {}
+                Some(
+                    check::Kind::Service(_)
+                    | check::Kind::UpdatesMissing(_)
+                    | check::Kind::RestartPending(_),
+                )
+                | None => {}
             }
         }
         events
@@ -208,6 +216,37 @@ impl Checks {
                         Verdict::Fails(format!("{name} is not running"))
                     }
                 }
+            };
+            events.extend(self.settle(&check, "", Some(verdict), now, at));
+        }
+        events
+    }
+
+    /// By the device's clock: what counts are days, and restarts between.
+    pub fn updates(&mut self, patched: Patched, now: Instant, at: i64) -> Vec<AlertEvent> {
+        let mut events = Vec::new();
+        for check in self.policy.checks.clone() {
+            let (days, since) = match &check.kind {
+                Some(check::Kind::UpdatesMissing(c)) => (c.days, patched.missing_since),
+                Some(check::Kind::RestartPending(c)) => (c.days, patched.restart_pending_since),
+                _ => continue,
+            };
+            let passed = (at - since) / DAY;
+            // Fewer days than that is fine: the one that failed is over.
+            let verdict = if since == 0 || passed < i64::from(days) {
+                Verdict::Passes
+            } else {
+                let passed = match passed {
+                    1 => "1 day".to_owned(),
+                    n => format!("{n} days"),
+                };
+                Verdict::Fails(match (&check.kind, patched.missing) {
+                    (Some(check::Kind::RestartPending(_)), _) => {
+                        format!("A restart has been pending for {passed}")
+                    }
+                    (_, 1) => format!("An update has been missing for {passed}"),
+                    (_, n) => format!("{n} updates are missing, the first for {passed}"),
+                })
             };
             events.extend(self.settle(&check, "", Some(verdict), now, at));
         }
@@ -611,6 +650,54 @@ mod tests {
         assert_eq!(look(ServiceState::Running, 180).len(), 1);
         let events = look(ServiceState::Missing, 180);
         assert_eq!(events[0].message, "Spooler does not exist");
+    }
+
+    #[test]
+    fn missing_updates_and_a_pending_restart_count_in_days() {
+        let days = |days| wire::DaysCheck { days };
+        let mut b = Bench::new(vec![
+            check("missing", check::Kind::UpdatesMissing(days(3))),
+            check("restart", check::Kind::RestartPending(days(1))),
+        ]);
+        let start = b.at;
+        // How things stand for two minutes and a half.
+        let mut look = |after: i64, patched: Patched| {
+            let mut events = Vec::new();
+            for n in 0..30 {
+                b.now += Duration::from_secs(5);
+                let at = start + after * DAY + n * 5;
+                events.extend(b.checks.updates(patched, b.now, at));
+            }
+            events
+        };
+        let missing = |missing, since| Patched {
+            missing,
+            missing_since: since,
+            restart_pending_since: 0,
+        };
+        // Fine, which is said once.
+        assert_eq!(look(0, Patched::default()).len(), 2);
+        assert!(look(2, missing(1, start)).is_empty());
+        let events = look(4, missing(2, start));
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            (&*events[0].check_id, &*events[0].message),
+            ("missing", "2 updates are missing, the first for 4 days")
+        );
+        assert!(look(5, missing(2, start)).is_empty());
+        // The first was installed; the other is not missing for long.
+        let events = look(5, missing(1, start + 4 * DAY));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind(), alert_event::Kind::Closed);
+        let events = look(
+            7,
+            Patched {
+                restart_pending_since: start + 6 * DAY,
+                ..Patched::default()
+            },
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].message, "A restart has been pending for 1 day");
     }
 
     #[test]

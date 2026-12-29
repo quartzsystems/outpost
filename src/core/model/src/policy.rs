@@ -28,6 +28,8 @@ const MAX_SERVICE_CHARS: usize = 256;
 const MAX_LOAD_MINUTES: u32 = 24 * 60;
 /// The longest a device may be away, in minutes: a week.
 const MAX_OFFLINE_MINUTES: u32 = 7 * 24 * 60;
+/// The longest an update may be missing or a restart pending: a year.
+const MAX_DAYS: u32 = 365;
 
 text_enum!(
     /// How bad it is when a check fails.
@@ -100,6 +102,13 @@ pub enum CheckKind {
     Offline {
         minutes: u32,
         devices: CheckedDevices,
+    },
+    /// An update that should have been installed is still missing.
+    UpdatesMissing {
+        days: u32,
+    },
+    RestartPending {
+        days: u32,
     },
 }
 
@@ -222,6 +231,10 @@ impl CheckKind {
             }
             Self::Offline { minutes, .. } => {
                 within("minutes", minutes, 1, MAX_OFFLINE_MINUTES)?;
+                self
+            }
+            Self::UpdatesMissing { days } | Self::RestartPending { days } => {
+                within("days", days, 1, MAX_DAYS)?;
                 self
             }
         })
@@ -594,6 +607,8 @@ mod tests {
         let cpu = |percent, minutes| settings(CheckKind::Cpu { percent, minutes }).is_ok();
         assert!(cpu(90, 15) && cpu(1, 1) && cpu(99, 1440));
         assert!(!cpu(0, 15) && !cpu(100, 15) && !cpu(90, 0) && !cpu(90, 1441));
+        let missing = |days| settings(CheckKind::UpdatesMissing { days }).is_ok();
+        assert!(missing(1) && missing(365) && !missing(0) && !missing(366));
         let named = |names: &[&str]| {
             settings(CheckKind::Disk {
                 free: FreeSpace::Gigabytes(5),

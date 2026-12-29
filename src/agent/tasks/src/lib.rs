@@ -71,6 +71,7 @@ pub fn tasks_on(with: Commands, system: System) -> Monitor {
         revoked: with.revoked.clone(),
         turn: turn.clone(),
         messages,
+        patched: with.patched.clone(),
         busy: patcher_busy.clone(),
     });
     let runner = async move {

@@ -39,6 +39,17 @@ pub struct Agent {
 
 pub type Monitor = Pin<Box<dyn Future<Output = ()> + Send>>;
 
+/// How a device stands with its updates, for the checks that ask.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Patched {
+    /// How many updates are missing.
+    pub missing: usize,
+    /// Since when the first of them is, in seconds since 1970; 0: none is.
+    pub missing_since: i64,
+    /// Since when a restart is pending; 0: none is.
+    pub restart_pending_since: i64,
+}
+
 /// What monitoring works with.
 pub struct Monitoring {
     /// For what counts only now.
@@ -49,6 +60,8 @@ pub struct Monitoring {
     pub state: PathBuf,
     /// The policy that applies, `None` until there was one.
     pub policy: watch::Receiver<Option<Policy>>,
+    /// `None` until that is known.
+    pub patched: watch::Receiver<Option<Patched>>,
     pub news: mpsc::UnboundedReceiver<News>,
 }
 
@@ -68,6 +81,8 @@ pub struct Commands {
     pub revoked: watch::Receiver<bool>,
     /// What the server says, its commands among it.
     pub messages: mpsc::UnboundedReceiver<server_message::Body>,
+    /// For who works on updates to say how they stand.
+    pub patched: watch::Sender<Option<Patched>>,
     /// Whether anything is under way: an update waits until nothing is.
     pub busy: watch::Sender<bool>,
 }
