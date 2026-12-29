@@ -3,7 +3,7 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M3.md` the ones after it;
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
@@ -41,6 +41,10 @@ logos or their UI assets anywhere in code, docs or UI.
   The two never depend on each other; what both need lives in `core/`, `security/` or
   `database/`. Tables a component owns are prefixed `rmm_` or `remote_`; shared
   tables have no prefix. `ci/layers.sh` checks the dependencies.
+- What gets installed on a device is an **update**, never a "patch", in the UI, the API and
+  the docs. Patching is the feature. Tests never change Windows Update's settings, install
+  an update or restart anything on a developer's machine: they use the fake updater, and
+  `ci/agent-test.sh` is for CI's runners only.
 - Web UI: Mantine for components, forms and hooks, Tabler icons,
   TanStack Router (file routes) and TanStack Query over the generated
   `openapi-fetch` client; `@xterm/xterm` for the terminal. No Tailwind, Sass, CSS-in-JS runtime, other component
@@ -49,12 +53,12 @@ logos or their UI assets anywhere in code, docs or UI.
   only in `src/web/app/src/theme.ts`. Nothing is loaded from another origin.
 - Navigation is the left sidebar only. The main one (`layout/MainSidebar.tsx`) has
   exactly seven items, in this order: Dashboard, Clients, Endpoints, Alerts,
-  Automations, Patching, Settings. Clients, Endpoints, Automations and Settings are
-  dropdowns that hold pages; the others are single links until they have pages to hold. The
+  Automations, Patching, Settings. Clients, Endpoints, Automations, Patching and Settings
+  are dropdowns that hold pages; the others are single links until they have pages to hold. The
   pages under `/settings` are listed beside them (`layout/SettingsLayout.tsx`,
-  `admin/pages.ts`), not in the sidebar. Inside a company, `CompanySidebar.tsx`
-  shows headers with that company's pages. The header bar has no tabs; do not add
-  any.
+  `admin/pages.ts`), not in the sidebar. A company is a page with the tabs Info,
+  Sites and Agents, under the same sidebar. The companies list is a plain table, without
+  recents or favorites. The header bar has no tabs; do not add any.
 - Brand assets are the Quartz-supplied Outpost logo files: the favicon in
   `src/web/app/public/`, logo and mark SVGs in `src/web/app/src/assets/`, shown
   through `components/Logo.tsx`. Use them as supplied; do not redraw or recolor.
@@ -90,6 +94,8 @@ src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log
 src/agent/monitor    what outpost-agent measures, reports and checks
 src/agent/tasks      running tasks, once each
+src/agent/patcher    a device's updates: assessing, installing and restarting by the policy
+                     or when asked
 src/agent/terminals  terminals on a device
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
@@ -135,7 +141,8 @@ just package        .deb, .rpm and SHA256SUMS into dist/ (Linux)
 just package-next   the same build as the next patch version, into dist-next/
 just install-test IMAGE   install/update test in a container
 just load-test      2,000 simulated agents against a release build, about 20 minutes;
-                    `just load-test tasks` for tasks and terminals, about 2
+                    `just load-test tasks` for tasks and terminals, about 2;
+                    `just load-test updates` for updates, about 5
 ```
 
 `DATABASE_URL` defaults to the dev database,

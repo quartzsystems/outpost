@@ -246,11 +246,13 @@ Installing again on the same machine replaces the agents and keeps the device.
 
 ### Monitoring
 
-Every device has a **policy**: which checks run on it and which features it has. The
-Default policy applies until you assign another to a company, a site or a device; the
-nearest one wins. It warns about CPU or memory above 90% for 15 minutes, and raises a
-critical alert when the system volume has under 10% free, any volume under 5%, or a server
-has been offline for 5 minutes. Policies are under Endpoints.
+Every device has an **Endpoint policy**: which checks run on it and which features it
+has. It comes with the **package** of the device's site. Until you make others, every site
+has the Default package, and with it the Default policy. It warns about CPU or memory above
+90% for 15 minutes, and raises a critical alert when the system volume has under 10% free,
+any volume under 5%, or a server has been offline for 5 minutes. The checks cannot be
+changed in the web UI for now; a new policy starts with those of the default one. Policies
+and Packages are under Endpoints; a company's Sites tab says which package each site has.
 
 - **Email.** Enter who is to get it under Settings, Alerts. It uses the mail server set up
   under Settings, General, Email, and is sent for critical alerts only unless you choose
@@ -284,7 +286,42 @@ look at who has these permissions under Settings, Roles:
   updated itself; tasks wait until then.
 - Terminals are WebSocket connections, which the reverse proxy must pass (see above).
 
-### Updates
+### Patching
+
+Outpost can keep Windows devices up to date. It does nothing to a device's updates until
+you turn it on:
+
+1. Under Endpoints, Policies, add a **Desktop Updates** or a **Server Updates** policy, and
+   turn on **Enable Update Automation**. Look at its schedules: a new policy installs
+   every day (desktops) or every Sunday (servers) from 01:00 to 04:00, in the device's own
+   time, and restarts in the hour after that if an update needs it.
+2. Under Endpoints, Packages, put it into a package, and assign that to sites.
+
+- While automation is on, Windows installs nothing by itself, unless the policy says it
+  may. Turning automation off, giving the site another package, archiving the device or
+  removing the agents puts every setting of Windows Update back to what it was. A device
+  that is offline does so when it next connects, or when the agents are removed.
+- Devices get their updates from where they already do: Microsoft, or your WSUS server.
+  Outpost neither stores nor passes on any.
+- Where a domain sets the same settings, the domain wins, and the device's Patching tab
+  says so. Take the device out of that domain policy, or both may install updates.
+- **Exclusions**, under Patching, keep a KB from being installed on the companies, sites,
+  groups or devices you choose. It is still listed, and can be installed by hand.
+- With **Auto Update** on and **Auto Reboot** off, Windows does not restart while someone
+  is signed in, but may when nobody is. Leave Auto Update off, as it is by default, to be
+  sure that only the policy restarts a device.
+- Update History is kept for a year.
+
+| Permission | Lets them | Built-in roles that have it |
+|---|---|---|
+| `policies.manage` | change policies and packages, with access to all companies; give a site of their companies another package | Administrator, Manager |
+| `patching.manage` | assess, install by hand and exclude, for their companies | Administrator, Manager, Technician |
+| `devices.manage` | restart devices of their companies | Administrator, Manager, Technician |
+| `device_groups.manage` | make and change groups of devices, under Endpoints, Groups | Administrator, Manager, Technician |
+
+macOS and Linux devices are left alone.
+
+### Updates of the agents
 
 Agents update themselves to the server's version within about 10 minutes of a server
 update. If a new version cannot connect, the device goes back to the one before by
@@ -300,7 +337,9 @@ On the device, with administrator or root rights:
 | macOS | `sudo /Library/Outpost/outpost-setup uninstall` |
 | Linux | `sudo /opt/outpost-agent/outpost-setup uninstall` |
 
-This removes both services and everything they stored. The device stays in the list as
+This removes both services and everything they stored. On Windows it first puts Windows
+Update's settings back to what they were, with or without a connection; if it cannot, it
+says why and removes nothing. The device stays in the list as
 offline; **Archive** on its page takes it off. Archiving also locks the device out: its
 agents are disconnected and refused, even if they are still installed.
 

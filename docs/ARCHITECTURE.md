@@ -6,8 +6,9 @@ by PostgreSQL. It is installed from a `.deb` or `.rpm` and runs under systemd.
 It has two components in one service: the RMM (`rmm`) and remote desktop (`remote`).
 Each is a crate with its own routes, mounted by `api`, and each has an agent on every
 device. So far devices enroll, connect, report what they are and how they are doing,
-run the checks of their policy, run tasks, open terminals and update themselves;
-patching and remote sessions come in later milestones (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
+run the checks of their policy, run tasks, open terminals, update themselves and, on
+Windows, have their system's updates installed; remote sessions come in a later
+milestone (`docs/M0.md`, section 11). Outpost is the sister product of Papyrus, whose foundation it started
 from; the two share no code or database.
 
 ## Processes and runtime
@@ -41,6 +42,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `core/release` | `VERSION` and build id, read from the root `VERSION` file at build time | nothing |
 | `core/model` | Domain types, typed ids (UUIDv7), validation | `release`, `task` |
 | `core/task` | What the Script Editor builds: the document, its checks, variables, and the interpreter that runs it. Shared by the server, the agents and the tests | nothing |
+| `core/patching` | What an update policy says, when its schedules are due, and how an update stands. Shared by the server, the agents and the tests | nothing |
 | `security/authn` | argon2id password hashing, session tokens, CSRF tokens, TOTP, recovery codes | `model` |
 | `security/authz` | `authorize(actor, action, resource)` | `model` |
 | `security/vault` | Envelope encryption: master key, data keys, seal/open | nothing |
@@ -48,7 +50,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `protocol/wire` | The Protobuf messages between agents and server, close codes, heartbeat times | nothing |
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
 | `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
-| `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules and terminals; patching as it is built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules, terminals, packages, groups of devices, updates and exclusions | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `remote/remote` | The remote desktop component: sessions between viewers and devices, as they are built | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
@@ -61,10 +63,11 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
 | `agent/monitor` | What `outpost-agent` measures and checks: samples, minutes, live samples, inventory, the policy's checks | `agent`, `platform/*`, `wire` |
 | `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
+| `agent/patcher` | A device's updates: assessing, downloading, installing and restarting by the policy or when asked, and what is told of it | `agent`, `core/patching`, `platform/facts`, `platform/updates`, `signing`, `wire` |
 | `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
-| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `terminals` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
-| `agent/sim` | Simulated devices for the tests and the load test | `signing`, `wire` |
+| `agent/sim` | Simulated devices for the tests and the load test | `core/patching`, `signing`, `wire` |
 
 `core/` and `security/` crates do no network or database I/O and do not depend on
 axum or sqlx, so they are unit-tested without a database.
@@ -146,9 +149,12 @@ types (`src/web/app/src/api/schema.d.ts`) are generated from it.
 The migrations group the tables by subject: `0001_shared` (functions), `0002_users_and_roles`,
 `0003_signing_in`, `0004_companies`, `0005_groups_and_access`, `0006_audit_log`,
 `0007_instance` (instance keys and settings), `0008_devices` (enrollment tokens and
-devices), `0009_monitoring` (policies, metrics, inventory and alerts),
-`0010_command_keys` and `0013_tasks` (tasks, jobs and their runs, schedules and
-terminal sessions).
+devices), `0009_monitoring` (policies, packages, metrics, inventory and alerts),
+`0010_command_keys`, `0011_patching` (how a device stands with its updates),
+`0012_device_groups`, `0013_tasks` (tasks, jobs and their runs, schedules and
+terminal sessions) and `0014_updates` (updates, exclusions and installs), whose counting
+`0015_update_counts` replaces. `0016_companies` drops what companies no longer have:
+types, statuses, favorites, visits, quick notes and sidebars.
 
 ## Devices and their agents
 
@@ -193,11 +199,15 @@ build does not start with others. See `docs/releasing.md` for the key.
 
 ## Monitoring
 
-**Policies.** A device has exactly one: its own, else its site's, else its company's,
-else the instance's default (the view `rmm_device_policies`). Every edit of any policy
-takes the next number of one sequence, so a version alone names a policy in one state.
-The server sends each agent its policy after the welcome and whenever it changes; the
-agent keeps it on disk and answers with the version it runs.
+**Policies and packages.** A policy is of one kind: Endpoint (the checks, and the
+switches for remote access, scripts and terminals), Desktop Updates or Server Updates. A
+package has a slot for each kind. A site has exactly one package, its own or the
+instance's default, and a device takes its policies from there and from nowhere else:
+the Endpoint policy, or the default one if the slot is empty, and the update policy for
+what it is, desktop or server, or none (the view `rmm_device_policies`). Every edit of
+any policy takes the next number of one sequence, so a version alone names a policy in
+one state. The server sends each agent its policies after the welcome and whenever they
+change; the agent keeps them on disk and answers with the version it runs.
 
 **Measuring.** `outpost-agent` samples every 5 seconds and keeps two minutes in memory.
 Each minute becomes one record in a queue on disk (`agent/link/queue.rs`), which leaves
@@ -299,6 +309,62 @@ after 30 minutes without input, when the user is signed out or loses the right, 
 policy turns Terminal off, or with the device's connection. The shell and all it started
 end with it. `rmm_terminal_sessions` says who had one, not what was typed.
 
+## Groups of devices
+
+A group is static, holding what a person put in it, or dynamic, holding what matches its
+rules, and its scope is a site, a company or all of them. Not to be confused with
+`groups`, which are of users.
+
+Who is in which is stored (`rmm_group_members`), so using a group works nothing out. The
+rules are a typed document, checked when it is saved and turned into a query whose values
+are bound parameters. Triggers note each device that changed in a way rules may look at in
+`rmm_group_work`, in the transaction that changed it; one task in `rmm/groups.rs` takes
+them from there, works out those devices only and announces what changed. Once a day it
+goes over the rules that depend on the date. Groups that look at each other are worked out
+in order, and never lead back to themselves.
+
+## Patching
+
+Windows only. Agents of other systems say that it is not available and touch nothing.
+
+**Who decides.** The server sends the update policy and the device's excluded KBs. The
+agent (`agent/patcher`) works from what it last received and its own clock, so a device
+that is offline during a span still installs. `core/patching` says what is due and what
+status an update has, for both sides. The "next" times on a device's page are the ones the
+agent worked out.
+
+**Windows' own settings.** While automation is on, Outpost sets up to four values of the
+Windows Update policy in the registry. Before the first of them changes, what each was, or
+that there was none, is written to a record on disk, which later changes never overwrite.
+Giving back sets each to what the record says, removes the keys that were not there,
+restarts the Windows Update service and deletes the record last, so that it can be
+interrupted and run again. The agent does it when automation ends, whatever ended it, and
+`outpost-setup uninstall` does it from the record with no agent and no server. A value
+that something else, such as a domain, changes meanwhile is left alone and named on the
+device's page.
+
+**Assessing.** Once a day, at a time that follows from the device's id, after installs and
+restarts, and when asked. The agent sends a hash of what it found; the server asks for the
+list only if it has another one, and of at most 32 devices at a time, since 2,000 that
+connect at once would otherwise keep each other waiting. `rmm_updates` has each distinct
+update once, `rmm_device_updates` how it stands on each device. Triggers keep the totals
+for each company, update and device, and no page counts rows.
+
+**Installing.** Updates are installed one at a time, and before each one the agent asks
+again whether it may: the span may have ended, a person may have called it off, an
+exclusion may have come. The install is on the disk before it starts. If the agent or the
+machine stops, nothing is started again blindly: the next assessment says what became of
+each. A task and an install never run at the same time. Results have a queue of their own
+on the device (see Monitoring), so each is in `rmm_update_installs` once, for a year.
+
+**By hand.** Run Assessment, Install Updates Now, installing chosen updates and Restart
+are jobs like those of tasks: signed, sent until the device has them, done once.
+
+**Exclusions** name KBs and the companies, sites, groups and devices they apply to. A
+device's KBs are the sum of all that apply. Triggers note in
+`rmm_update_work` whom a change concerns, and `rmm/patching.rs` sends those their policy
+anew.
+
 ## Signing in
 
 1. `POST /auth/login` checks the password (argon2id, in `spawn_blocking`). A user
@@ -399,4 +465,9 @@ for ten minutes against the packaged server, stay away for five and return, and 
 compares every stored row with what was measured. `ci/load-test.sh BIN tasks` runs a task
 on 2,000 while they stay, while 500 of them leave at different moments and while the
 server is killed, compares every run with what its device did, and has 50 terminals show
-1 MB each. The agents' test also runs a task of each kind, a schedule and a terminal.
+1 MB each. `ci/load-test.sh BIN updates` has 2,000 devices report 460 updates each and
+install what they need while some leave and some restart, and compares every install and
+every count. The agents' test also runs a task of each kind, a schedule and a terminal; on
+Windows it compares the settings of Windows Update before and after each way in which
+Outpost gives them back, and has a real assessment. It installs no updates and restarts
+nothing: that is tested against a fake updater.

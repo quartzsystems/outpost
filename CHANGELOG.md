@@ -15,15 +15,15 @@ All notable changes to Outpost are recorded here. Add entries under
   server's version, going back if a new one does not work.
 - Enrollment tokens that belong to a site and run out, and archiving a device, which
   locks it out.
-- A company's sites can be added, changed and deleted on its Sites page.
+- A company's sites can be added, changed and deleted on its Sites tab.
 - The sidebar is now Dashboard, Clients, Endpoints, Alerts, Automations, Patching and
   Settings. Signing in leads to the dashboard. The administration pages moved from
-  `/admin` to `/settings`, and the companies list to `/clients`.
+  `/admin` to `/settings`, and Companies is under Clients.
 - Monitoring (milestone M2): every device reports CPU, memory, disks and network, shown
   live and as history for up to 30 days on its page, and its hardware and installed
   software. What it measures while the server cannot be reached is delivered later.
-- Policies say what to check on a device and which features it has. They are assigned to
-  a company, a site or a device, and the nearest one applies.
+- Policies say which features a device has. Packages bundle them
+  and are assigned to sites.
 - Alerts open when a check fails (CPU, memory, disk space, a service, offline) and close
   when it passes again. They can be acknowledged or closed by hand, with the new
   permission `alerts.manage`, and send email to the addresses under Settings, Alerts.
@@ -36,7 +36,20 @@ All notable changes to Outpost are recorded here. Add entries under
 - A terminal on a device, in the browser, from its Remote button.
 - Policies can turn Scripts and Terminal off. The new permissions are `scripts.manage` and
   `terminal.connect`. Devices do only what the server has signed.
-- Device Groups is now called Groups, at `/groups`.
+- Patching (milestone M4): Windows devices are assessed for the updates they need, and
+  download, install and restart on the schedules of an update policy, one for desktops and
+  one for servers, also while they are offline. Windows' own automatic updating is off
+  meanwhile. When Outpost stops patching a device or is removed from it, every setting of
+  Windows Update is what it was before.
+- Updates and Update History show every device's updates and installs, and a device's
+  Patching tab its compliance and schedule. Assessing, installing and restarting can also
+  be done by hand.
+- Exclusions keep KBs from being installed on companies, sites, groups or devices.
+- Groups of devices, at `/groups`: static ones, and dynamic ones that hold every device
+  matching their rules. They filter the Devices page and are targets of tasks and
+  exclusions. The new permission is `device_groups.manage`.
+- Policies can warn about updates that have been missing, and restarts that have been
+  pending, for a number of days.
 - The server may hold up to 65,536 open files, for the agents' connections.
 - A server short of memory no longer calls a right password wrong when signing in; it
   answers with an error.
