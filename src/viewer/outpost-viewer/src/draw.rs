@@ -4,12 +4,7 @@
 
 //! Drawing a window: the picture, and the interface over it.
 
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    rc::Rc,
-    sync::{Arc, Mutex},
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
 use capture::{Bitmap, Pixels};
 use egui::{ClippedPrimitive, TextureId, TexturesDelta};
@@ -42,7 +37,10 @@ pub struct Gpu {
     queue: Queue,
     /// Where decoders leave their pictures, and where they are taken up.
     #[cfg(windows)]
-    shared: Option<(Arc<Mutex<window::Writer>>, RefCell<window::Opener>)>,
+    shared: Option<(
+        Arc<std::sync::Mutex<window::Writer>>,
+        RefCell<window::Opener>,
+    )>,
     /// For pictures from memory, by their display.
     copies: RefCell<HashMap<u32, wgpu::Texture>>,
     /// The adapter, for people.
@@ -53,7 +51,7 @@ pub struct Gpu {
 #[cfg(windows)]
 struct Shared {
     device: capture::Device,
-    writer: Arc<Mutex<window::Writer>>,
+    writer: Arc<std::sync::Mutex<window::Writer>>,
 }
 
 #[cfg(windows)]
@@ -110,7 +108,10 @@ impl Gpu {
         .map_err(|e| format!("The graphics adapter cannot be used: {e}."))?;
         #[cfg(windows)]
         let shared = match window::share(&device, &queue) {
-            Ok((writer, opener)) => Some((Arc::new(Mutex::new(writer)), RefCell::new(opener))),
+            Ok((writer, opener)) => Some((
+                Arc::new(std::sync::Mutex::new(writer)),
+                RefCell::new(opener),
+            )),
             Err(e) => {
                 tracing::warn!(error = %e, "pictures go through memory");
                 None

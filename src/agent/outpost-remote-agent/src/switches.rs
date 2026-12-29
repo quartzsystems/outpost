@@ -10,8 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use input::{Act, Hands};
-use wire::remote::{SetSwitch, Switch, SwitchState, Switches as Said};
+use input::{
+    Act, Hands,
+    clipboard::{Clipboard, Copied},
+};
+use session::text::Texts;
+use wire::remote::{ClipboardPart, Notice, SetSwitch, Switch, SwitchState, Switches as Said};
 
 use crate::{helper::Do, kit::Kit, outgoing::Outgoing};
 
@@ -30,6 +34,10 @@ pub struct Switches {
     covers: u64,
     awake: Option<Box<dyn Send>>,
     stirred: Instant,
+    clipboard: Option<Box<dyn Clipboard>>,
+    /// Whether anybody said that it is to be shared or not.
+    clipboard_set: bool,
+    coming: Texts,
     cannot_cover: String,
     /// The viewer is there to be told.
     viewing: bool,
@@ -46,6 +54,9 @@ impl Switches {
             covers: 0,
             awake: None,
             stirred: Instant::now(),
+            clipboard: None,
+            clipboard_set: false,
+            coming: Texts::default(),
             cannot_cover,
             viewing: false,
         }
@@ -75,6 +86,7 @@ impl Switches {
                     &self.cannot_cover,
                 ),
                 state(Switch::StayAwake, self.awake.is_some(), ""),
+                state(Switch::ShareClipboard, self.clipboard.is_some(), ""),
             ],
         });
     }
@@ -82,7 +94,14 @@ impl Switches {
     /// A viewer is there, for the first time or again.
     pub fn viewed(&mut self, hands: &Hands) {
         self.viewing = true;
-        self.say(hands, None);
+        self.coming = Texts::default();
+        let mut ended = None;
+        if !self.clipboard_set {
+            // The only one that is on by itself.
+            let done = self.share_clipboard(true);
+            ended = done.err().map(|reason| (Switch::ShareClipboard, reason));
+        }
+        self.say(hands, ended);
     }
 
     pub fn set(&mut self, set: SetSwitch, hands: &mut Hands) {
@@ -91,6 +110,7 @@ impl Switches {
             Switch::BlockInput => hands.block(set.on).map_err(|e| e.0),
             Switch::BlankScreens => self.blank(set.on),
             Switch::StayAwake => self.keep_awake(set.on),
+            Switch::ShareClipboard => self.share_clipboard(set.on),
             // From a newer viewer.
             Switch::Unspecified => return,
         };
@@ -126,6 +146,40 @@ impl Switches {
             self.awake = Some(self.kit.stay_awake()?);
         }
         Ok(())
+    }
+
+    fn share_clipboard(&mut self, on: bool) -> Result<(), String> {
+        self.clipboard_set = true;
+        if !on {
+            self.clipboard = None;
+        } else if self.clipboard.is_none() {
+            let out = self.out.clone();
+            let hear = Box::new(move |copied| {
+                let text = match copied {
+                    Copied::Text(text) => return out.text(text),
+                    Copied::TooLarge => {
+                        "What was copied at the device is larger than 1 MB, so it is not shared."
+                            .to_owned()
+                    }
+                    Copied::Failed(why) => {
+                        format!("What was copied is not on the device's clipboard: {why}.")
+                    }
+                };
+                out.now(Notice { text });
+            });
+            self.clipboard = Some(self.kit.clipboard(hear)?);
+        }
+        Ok(())
+    }
+
+    /// Something was copied at the viewer.
+    pub fn copied(&mut self, part: &ClipboardPart) {
+        let Some(clipboard) = &self.clipboard else {
+            return;
+        };
+        if let Some(text) = self.coming.add(part) {
+            clipboard.put(text);
+        }
     }
 
     /// The cover is not there any more.

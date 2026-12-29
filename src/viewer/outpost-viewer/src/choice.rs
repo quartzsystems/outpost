@@ -79,6 +79,7 @@ impl Spot {
         format!("{} {} {} {}", self.x, self.y, self.width, self.height)
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn read(text: &str) -> Option<Self> {
         let mut parts = text.split(' ');
         let spot = Self {
@@ -154,12 +155,12 @@ impl Memory {
         Vec::new()
     }
 
-    pub fn keep(&self, display: u32, spot: Spot) {
-        tracing::debug!(self.device, display, spot = spot.write(), "not kept");
+    pub fn keep(&self, id: u32, spot: Spot) {
+        tracing::debug!(self.device, id, spot = spot.write(), "not kept");
     }
 
-    pub fn forget(&self, display: u32) {
-        tracing::debug!(self.device, display, "not kept");
+    pub fn forget(&self, id: u32) {
+        tracing::debug!(self.device, id, "not kept");
     }
 }
 

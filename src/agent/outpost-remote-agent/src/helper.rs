@@ -11,6 +11,7 @@
 //! gone, so is the helper, and nothing it did stays behind.
 
 use std::{
+    collections::VecDeque,
     io::{Read, Write},
     process::ExitCode,
     sync::{Arc, mpsc},
@@ -21,7 +22,7 @@ use std::{
 use input::{Act, Button, Hands};
 use session::timing::now_us;
 use wire::remote::{
-    InputDone, InputTag, Notice, ViewerMessage, pointer_button, viewer_message::Body,
+    InputDone, InputTag, MAX_TYPED, Notice, ViewerMessage, pointer_button, viewer_message::Body,
 };
 
 use crate::{
@@ -34,6 +35,9 @@ use crate::{
 
 /// How often the switches are looked after.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// Text is typed so many characters at a time, this often.
+const TYPE_EVERY: Duration = Duration::from_millis(10);
+const TYPE_AT_ONCE: usize = 16;
 
 /// `outpost-remote-agent helper SENT DROPPED`, as the service starts it.
 pub fn main(arguments: &[String]) -> ExitCode {
@@ -98,6 +102,9 @@ pub fn run(
                 order,
                 origins,
                 trouble: None,
+                typing: VecDeque::new(),
+                typed: Instant::now(),
+                keys: VecDeque::new(),
             }
             .run(&acts);
         })
@@ -125,13 +132,23 @@ struct Actor {
     origins: Arc<Origins>,
     /// What input last failed with.
     trouble: Option<String>,
+    /// What is yet to be typed, and the keys that were pressed meanwhile:
+    /// their turn is after it.
+    typing: VecDeque<char>,
+    typed: Instant,
+    keys: VecDeque<(Body, i64)>,
 }
 
 impl Actor {
     fn run(mut self, told: &mpsc::Receiver<Do>) {
         let mut looked = Instant::now();
         loop {
-            match told.recv_timeout(LOOK_EVERY) {
+            let wait = if self.typing.is_empty() {
+                LOOK_EVERY
+            } else {
+                TYPE_EVERY
+            };
+            match told.recv_timeout(wait) {
                 Ok(Do::Message(message, received_us)) => {
                     if !self.hear(message, received_us) {
                         return;
@@ -143,9 +160,31 @@ impl Actor {
                 Ok(Do::End) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+            self.type_on();
             if looked.elapsed() >= LOOK_EVERY {
                 looked = Instant::now();
                 self.switches.look(&mut self.hands);
+            }
+        }
+    }
+
+    /// Types a little more of what is to be typed: programs that get all of it
+    /// at once lose some.
+    fn type_on(&mut self) {
+        if self.typing.is_empty() || self.typed.elapsed() < TYPE_EVERY {
+            return;
+        }
+        self.typed = Instant::now();
+        let some = self.typing.len().min(TYPE_AT_ONCE);
+        for c in self.typing.drain(..some).collect::<Vec<_>>() {
+            self.done(Act::Type(c), None, 0);
+        }
+        if self.typing.is_empty() {
+            for (body, received_us) in std::mem::take(&mut self.keys) {
+                match body {
+                    Body::ReleaseAll(_) => self.hands.release(),
+                    body => self.act(&body, received_us),
+                }
             }
         }
     }
@@ -154,6 +193,8 @@ impl Actor {
     fn hear(&mut self, message: ViewerMessage, received_us: i64) -> bool {
         let told = match message.body {
             None => {
+                self.typing.clear();
+                self.keys.clear();
                 self.hands.release();
                 Order::Pause
             }
@@ -166,12 +207,31 @@ impl Actor {
                 self.out.seen(f.number, received_us);
                 return true;
             }
-            Some(Body::ReleaseAll(_)) => {
+            Some(Body::ReleaseAll(all)) => {
+                if !self.typing.is_empty() {
+                    // The keys that wait are let go of after their turn.
+                    self.keys.push_back((Body::ReleaseAll(all), received_us));
+                }
                 self.hands.release();
                 return true;
             }
             Some(Body::SetSwitch(set)) => {
                 self.switches.set(set, &mut self.hands);
+                return true;
+            }
+            Some(Body::ClipboardPart(part)) => {
+                self.switches.copied(&part);
+                return true;
+            }
+            Some(Body::TypeText(t)) => {
+                // Not with whatever is held.
+                self.hands.release();
+                let text = t.text.replace("\r\n", "\n");
+                self.typing.extend(text.chars().take(MAX_TYPED));
+                return true;
+            }
+            Some(body @ Body::KeyChanged(_)) if !self.typing.is_empty() => {
+                self.keys.push_back((body, received_us));
                 return true;
             }
             Some(body) => {
@@ -184,24 +244,28 @@ impl Actor {
 
     fn act(&mut self, body: &Body, received_us: i64) {
         for (act, tag) in acts(body, &self.origins) {
-            // Said once, not for every key.
-            match self.hands.act(act) {
-                Ok(()) => self.trouble = None,
-                Err(e) if self.trouble.as_ref() != Some(&e.0) => {
-                    self.out.now(Notice {
-                        text: format!("Input does not work: {e}."),
-                    });
-                    self.trouble = Some(e.0);
-                }
-                Err(_) => {}
-            }
-            if let Some(tag) = tag {
-                self.out.now(InputDone {
-                    number: tag.number,
-                    received_us,
-                    done_us: now_us(),
+            self.done(act, tag, received_us);
+        }
+    }
+
+    fn done(&mut self, act: Act, tag: Option<InputTag>, received_us: i64) {
+        // Said once, not for every key.
+        match self.hands.act(act) {
+            Ok(()) => self.trouble = None,
+            Err(e) if self.trouble.as_ref() != Some(&e.0) => {
+                self.out.now(Notice {
+                    text: format!("Input does not work: {e}."),
                 });
+                self.trouble = Some(e.0);
             }
+            Err(_) => {}
+        }
+        if let Some(tag) = tag {
+            self.out.now(InputDone {
+                number: tag.number,
+                received_us,
+                done_us: now_us(),
+            });
         }
     }
 }

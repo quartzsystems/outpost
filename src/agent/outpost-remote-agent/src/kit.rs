@@ -10,7 +10,10 @@ use std::{
 };
 
 use capture::{Change, Device, Display, Error, Source, pattern::Pattern};
-use input::{Input, Recorder};
+use input::{
+    Input, Recorder,
+    clipboard::{self, Clipboard, Hear},
+};
 use video::{Encoder, Plain, Settings};
 
 /// The device's screen, encoders and input. What it makes stays on the thread
@@ -37,6 +40,9 @@ pub trait Kit: Send + Sync {
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String>;
     /// Keeps the device awake for as long as what this gives is there.
     fn stay_awake(&self) -> Result<Box<dyn Send>, String>;
+    /// Listens to the device's clipboard for as long as what this gives is
+    /// there.
+    fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String>;
 }
 
 /// Is told the reason, for people.
@@ -113,6 +119,7 @@ pub struct Pretend {
     pub desk: Desk,
     pub input: Recorder,
     pub held: Held,
+    pub clipboard: clipboard::Pretend,
 }
 
 impl Kit for Pretend {
@@ -155,6 +162,10 @@ impl Kit for Pretend {
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
         self.held.get().awake = true;
         Ok(self.held.until_dropped(|h| h.awake = false))
+    }
+
+    fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
+        Ok(self.clipboard.open(hear))
     }
 }
 

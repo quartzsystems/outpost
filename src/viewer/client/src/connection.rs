@@ -5,6 +5,7 @@
 //! A session's connection, from the ticket to the reason it ended.
 
 use std::{
+    collections::VecDeque,
     sync::{Mutex, PoisonError},
     time::Duration,
 };
@@ -13,6 +14,7 @@ use link::remote::{Receiver, Sender, connect_viewer};
 use session::{
     channel::{Agreed, Half, Opener, Sealer, Side},
     frames::{Assembler, Frame},
+    text::Texts,
     timing::{Clock, now_us},
 };
 use signing::{PublicKey, SessionKey};
@@ -89,6 +91,8 @@ pub enum Event {
     LogonSessions(LogonSessions),
     /// How all of the device's switches are.
     Switches(Vec<SwitchState>),
+    /// This was copied at the device.
+    Copied(String),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
 }
@@ -100,6 +104,8 @@ pub enum Command {
     Show(StartStream),
     /// Something was used here, for the session's record.
     Note(Happened),
+    /// This was copied here.
+    Copy(String),
     /// Go on with this version.
     NotNow,
     /// End the session, with this reason for its record.
@@ -258,7 +264,7 @@ async fn once(
                     loop {
                         match timeout(TICKET_GOOD_FOR, commands.recv()).await {
                             Ok(Some(Command::NotNow)) => break,
-                            Ok(Some(Command::Say(_) | Command::Note(_))) => {}
+                            Ok(Some(Command::Say(_) | Command::Note(_) | Command::Copy(_))) => {}
                             Ok(Some(Command::Show(start))) => wanted.set(start),
                             Ok(Some(Command::End(reason))) => return End::Over(reason),
                             Ok(None) => return End::Over(String::new()),
@@ -347,6 +353,8 @@ async fn talk(
         let mut ping = Instant::now() + HEARTBEAT_EVERY;
         let mut ask = ping;
         let mut asked = 0;
+        // Copied text goes when there is nothing else to say.
+        let mut text = VecDeque::new();
         loop {
             let message: ViewerMessage = tokio::select! {
                 biased;
@@ -360,6 +368,7 @@ async fn talk(
                     }
                     Some(Say::Apart) => {
                         sealer = None;
+                        text.clear();
                         continue;
                     }
                     Some(Say::Now(message)) => message,
@@ -378,6 +387,11 @@ async fn talk(
                         }
                         continue;
                     }
+                    // Instead of what was copied before.
+                    Some(Command::Copy(copied)) => {
+                        text = session::text::cut(copied).collect();
+                        continue;
+                    }
                     Some(Command::NotNow) => continue,
                     Some(Command::End(reason)) => return End::Over(reason),
                     None => return End::Over(String::new()),
@@ -394,6 +408,7 @@ async fn talk(
                     }
                     continue;
                 }
+                Some(part) = async { text.pop_front() }, if !text.is_empty() => part.into(),
             };
             // Nobody is there to hear it.
             let Some(sealer) = &mut sealer else { continue };
@@ -472,6 +487,7 @@ async fn talk(
 struct Coming {
     assembler: Assembler,
     clock: Clock,
+    texts: Texts,
 }
 
 impl Coming {
@@ -517,6 +533,11 @@ impl Coming {
             Some(Body::Preview(p)) => tell(Event::Preview(p)),
             Some(Body::LogonSessions(s)) => tell(Event::LogonSessions(s)),
             Some(Body::Switches(s)) => tell(Event::Switches(s.states)),
+            Some(Body::ClipboardPart(part)) => {
+                if let Some(text) = self.texts.add(&part) {
+                    tell(Event::Copied(text));
+                }
+            }
             // Something newer than this viewer.
             None => {}
         }

@@ -8,7 +8,10 @@
 use std::io;
 
 use capture::{Device, Display, Error, Source};
-use input::Input;
+use input::{
+    Input,
+    clipboard::{Clipboard, Hear},
+};
 use service::contained::{Program, start_in_session};
 use video::{Encoder, Settings};
 use wire::remote::LogonSession;
@@ -133,5 +136,9 @@ impl Kit for Screen {
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
         let awake = service::awake::Awake::new().map_err(|e| e.to_string())?;
         Ok(Box::new(awake))
+    }
+
+    fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
+        input::clipboard::open(hear).map_err(|e| e.0)
     }
 }

@@ -17,7 +17,10 @@ use std::{
 use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
 use common::{TestApp, bed::Bed};
-use input::{Act, Button, Recorder};
+use input::{
+    Act, Button, Recorder,
+    clipboard::{self, Clipboard, Hear},
+};
 use outpost_remote_agent::{
     Desk, Held, InProcess, Kit, Lost, Pretend, PretendSession, sessions_on,
 };
@@ -35,7 +38,7 @@ use wire::{
     Message as _,
     remote::{
         Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality,
-        SecureAttention, SetSwitch, StartStream, Switch, What, pointer_button,
+        SecureAttention, SetSwitch, StartStream, Switch, TypeText, What, pointer_button,
     },
 };
 
@@ -47,6 +50,7 @@ struct Real {
     device: String,
     input: Recorder,
     held: Held,
+    clipboard: clipboard::Pretend,
     stage: InProcess,
     policy: watch::Sender<Option<wire::Policy>>,
     busy: watch::Sender<bool>,
@@ -158,13 +162,19 @@ async fn squeeze(viewer: TcpStream, server: TcpStream, bits_per_second: u32) {
 impl Real {
     async fn new(pool: PgPool) -> Self {
         let (input, held) = (Recorder::default(), Held::default());
+        let clipboard = clipboard::Pretend::default();
         let kit = Pretend {
             desk: Desk::of(&[(320, 180)]),
             input: input.clone(),
             held: held.clone(),
+            clipboard: clipboard.clone(),
         };
         let real = Self::with(pool, kit, input).await;
-        Self { held, ..real }
+        Self {
+            held,
+            clipboard,
+            ..real
+        }
     }
 
     /// With displays of these sizes beside each other.
@@ -174,6 +184,7 @@ impl Real {
             desk: desk.clone(),
             input: input.clone(),
             held: Held::default(),
+            clipboard: clipboard::Pretend::default(),
         };
         (Self::with(pool, kit, input).await, desk)
     }
@@ -242,6 +253,7 @@ impl Real {
             bed,
             input,
             held: Held::default(),
+            clipboard: clipboard::Pretend::default(),
             stage,
             policy,
             busy,
@@ -527,8 +539,11 @@ enum Heard {
     Preview(u32),
     /// The logon sessions, and which one is shown.
     Sessions(Vec<u32>, u32),
-    /// The switches that are on.
+    /// The switches that are on, but for the clipboard's, which is from the
+    /// start.
     On(Vec<Switch>),
+    Shared(bool),
+    Copied(String),
     /// This one is off, for this reason.
     Off(Switch, String),
     /// This one cannot be used, for this reason.
@@ -619,7 +634,13 @@ fn watch(options: Options) -> Watched {
                         }
                     }
                     let on = states.iter().filter(|s| s.on).map(|s| s.switch());
-                    hears.push(Heard::On(on.collect()));
+                    let (shared, on) = on.partition(|s| *s == Switch::ShareClipboard);
+                    hears.push(Heard::On(on));
+                    let shared: Vec<_> = shared;
+                    hears.push(Heard::Shared(!shared.is_empty()));
+                }
+                Event::Copied(text) => {
+                    hears.lock().unwrap().push(Heard::Copied(text.clone()));
                 }
                 _ => {}
             },
@@ -762,6 +783,7 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
                 desk: Desk::of(&[(width, 200)]),
                 input: Recorder::default(),
                 held: Held::default(),
+                clipboard: clipboard::Pretend::default(),
             }),
         });
     };
@@ -909,6 +931,7 @@ async fn switches_are_confirmed_undone_and_written_down(pool: PgPool) {
     assert_eq!(
         used,
         [
+            ("share_clipboard", Some(true)),
             ("block_input", Some(true)),
             ("blank_screens", Some(true)),
             ("stay_awake", Some(true)),
@@ -918,6 +941,125 @@ async fn switches_are_confirmed_undone_and_written_down(pool: PgPool) {
             ("secure_attention", None),
         ]
     );
+}
+
+/// Waits until the device's clipboard has this.
+async fn has(clipboard: &clipboard::Pretend, text: &str) {
+    let began = Instant::now();
+    while clipboard.text() != text {
+        assert!(
+            began.elapsed() < LIMIT,
+            "{} bytes are not there",
+            text.len()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_is_copied_is_on_both_sides(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let theirs = real.clipboard.clone();
+    // What was copied before stays where it is.
+    theirs.copy("a secret from before");
+    let options = real.start(&line.address).await;
+    let (say, pictures, heard, viewer) = watch(options);
+    pictures.more(1).await;
+    assert!(theirs.is_heard());
+    {
+        let heard = heard.lock().unwrap();
+        assert!(heard.contains(&Heard::Shared(true)), "it is on by itself");
+        assert!(!heard.iter().any(|h| matches!(h, Heard::Copied(_))));
+    }
+    // Both ways, as much as there may be.
+    let large = "€uro ".repeat(clipboard::MOST / 7);
+    for text in ["hello from the device", &large] {
+        theirs.copy(text);
+        hears(&heard, Heard::Copied(text.to_owned()), LIMIT).await;
+    }
+    for text in ["hello from the viewer", &large, "a\r\nb"] {
+        say.send(Command::Copy(text.to_owned())).unwrap();
+        has(&theirs, text).await;
+    }
+    // More is told, not sent.
+    theirs.copy(&"a".repeat(clipboard::MOST + 1));
+    // Off, nothing goes either way.
+    say.send(set(Switch::ShareClipboard, false)).unwrap();
+    hears(&heard, Heard::Shared(false), LIMIT).await;
+    theirs.copy("not for the viewer");
+    say.send(Command::Copy("not for the device".into()))
+        .unwrap();
+    pictures.more(1).await;
+    assert_eq!(theirs.text(), "not for the viewer");
+    assert!(!theirs.is_heard());
+    // It stays off when the viewer comes back.
+    line.cut();
+    hears(&heard, Heard::Shared(false), LIMIT).await;
+    say.send(set(Switch::ShareClipboard, true)).unwrap();
+    hears(&heard, Heard::Shared(true), LIMIT).await;
+    theirs.copy("shared again");
+    hears(&heard, Heard::Copied("shared again".into()), LIMIT).await;
+    // Nobody on the way could read any of it.
+    assert!(!line.heard(b"hello from"));
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!(report.notices.len(), 1, "{:?}", report.notices);
+    assert!(report.notices[0].contains("larger than 1 MB"));
+    let began = Instant::now();
+    while theirs.is_heard() {
+        assert!(began.elapsed() < LIMIT, "it is heard after the session");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_text_is_typed_in_order_and_before_later_keys(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, pictures, _, viewer) = watch(options);
+    pictures.more(1).await;
+    let text: String = ('!'..='~')
+        .chain("é€😀".chars())
+        .cycle()
+        .take(1200)
+        .collect();
+    let typed = TypeText {
+        text: format!("{text}\r\nend"),
+    };
+    let key = |down| KeyChanged {
+        display: 1,
+        scan_code: 0x1c,
+        extended: false,
+        down,
+        tag: None,
+    };
+    say.send(Command::Say(typed.into())).unwrap();
+    say.send(Command::Say(key(true).into())).unwrap();
+    say.send(Command::Say(key(false).into())).unwrap();
+    let enter = |down| Act::Key {
+        code: 0x1c,
+        extended: false,
+        down,
+    };
+    let mut expected: Vec<Act> = format!("{text}\nend").chars().map(Act::Type).collect();
+    expected.extend([enter(true), enter(false)]);
+    let began = Instant::now();
+    while real.input.acts().len() < expected.len() {
+        assert!(began.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(*real.input.acts() == expected, "in another order");
+    say.send(Command::End("done".into())).unwrap();
+    viewer.await.unwrap();
+    real.reason().await;
+    let typed: i64 = sqlx::query_scalar(
+        "select count(*) from remote_session_events where what = 'type_clipboard'",
+    )
+    .fetch_one(&real.bed.app.pool)
+    .await
+    .unwrap();
+    assert_eq!(typed, 1);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -973,6 +1115,7 @@ async fn switches_go_along_and_come_back(pool: PgPool) {
             desk: Desk::of(&[(400, 200)]),
             input: input.clone(),
             held: held.clone(),
+            clipboard: clipboard::Pretend::default(),
         }),
     });
     say.send(Command::Show(StartStream {
@@ -1095,6 +1238,10 @@ impl Kit for Breaking {
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
         self.0.stay_awake()
     }
+
+    fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
+        self.0.clipboard(hear)
+    }
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -1104,6 +1251,7 @@ async fn another_encoder_takes_over_from_one_that_breaks(pool: PgPool) {
         desk: Desk::of(&[(320, 180)]),
         input: input.clone(),
         held: Held::default(),
+        clipboard: clipboard::Pretend::default(),
     });
     let real = Real::with(pool, kit, input).await;
     let options = real.start(&real.bed.server).await;
@@ -1152,6 +1300,10 @@ impl Kit for Encoded {
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
         self.0.stay_awake()
     }
+
+    fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
+        self.0.clipboard(hear)
+    }
 }
 
 #[cfg(windows)]
@@ -1162,6 +1314,7 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         desk: Desk::of(&[(1280, 720)]),
         input: input.clone(),
         held: Held::default(),
+        clipboard: clipboard::Pretend::default(),
     });
     let real = Real::with(pool, kit, input).await;
     for software in [true, false] {
@@ -1218,6 +1371,10 @@ impl Kit for ThisScreen {
     }
 
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {
+        Err("not while measuring".into())
+    }
+
+    fn clipboard(&self, _hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Err("not while measuring".into())
     }
 }
@@ -1301,6 +1458,7 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
                 desk,
                 input: input.clone(),
                 held: Held::default(),
+                clipboard: clipboard::Pretend::default(),
             };
             Real::with(pool, Encoded(pretend), input).await
         }

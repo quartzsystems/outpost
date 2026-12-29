@@ -4,11 +4,12 @@
 
 //! What the agent and the viewer share of a remote desktop session: the
 //! encrypted [`channel`] between them, [`frames`] cut in parts and put together
-//! again, how fast to send ([`rate`]), and measuring ([`timing`]).
+//! again, copied [`text`], how fast to send ([`rate`]), and measuring ([`timing`]).
 //!
 //! Nothing here does any I/O.
 
 pub mod channel;
 pub mod frames;
 pub mod rate;
+pub mod text;
 pub mod timing;

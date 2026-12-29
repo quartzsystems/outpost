@@ -37,7 +37,7 @@ use winit::{
 use wire::remote::{
     CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions, PointerButton,
     PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch, StartStream,
-    StreamStarted, SwitchState, Usage, ViewerMessage, What, pointer_button::Button,
+    StreamStarted, SwitchState, TypeText, Usage, ViewerMessage, What, pointer_button::Button,
 };
 
 use crate::{
@@ -54,6 +54,12 @@ use crate::{
 
 /// How long a notice stays.
 const NOTICE: Duration = Duration::from_secs(6);
+/// More characters than this are only typed once somebody has said so.
+#[cfg(windows)]
+const ASK_ABOVE: usize = 500;
+#[cfg(windows)]
+const TOO_LONG: &str = "What is on the clipboard is longer than the 10,000 characters that can be \
+                        typed.";
 /// How long the session gets to say goodbye when the window is closed.
 const GOODBYE: Duration = Duration::from_secs(3);
 
@@ -63,6 +69,9 @@ pub enum Happened {
     Made(Made),
     #[cfg(windows)]
     Key(window::Pressed),
+    /// Something was copied on this computer.
+    #[cfg(windows)]
+    Copied(input::clipboard::Copied),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),
 }
@@ -79,6 +88,15 @@ pub struct Plan {
     pub until: Option<Instant>,
     /// Starts the viewer again after an update, with the same arguments.
     pub link: Vec<String>,
+}
+
+/// What somebody is asked before it is done.
+enum Asking {
+    /// Whether to end the session, with more than one window open.
+    End,
+    /// Whether to type this much.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Type(String),
 }
 
 /// One display whose pictures arrive.
@@ -119,11 +137,14 @@ pub struct App {
     switches: Vec<SwitchState>,
     /// Nothing of this computer's mouse and keyboard is sent.
     suspended: bool,
+    /// This computer's, while there is a session.
+    #[cfg(windows)]
+    clipboard: Option<Box<dyn input::clipboard::Clipboard>>,
     pictures: u64,
     cursors: HashMap<u32, CursorMoved>,
     shape: Option<CursorShape>,
-    /// Whether to end the session, with more than one window open.
-    asking: bool,
+    /// What is asked in the first window.
+    asking: Option<Asking>,
     state: State,
     /// A newer viewer is being fetched.
     updating: bool,
@@ -171,10 +192,12 @@ impl App {
             sessions: LogonSessions::default(),
             switches: Vec::new(),
             suspended: false,
+            #[cfg(windows)]
+            clipboard: None,
             pictures: 0,
             cursors: HashMap::new(),
             shape: None,
-            asking: false,
+            asking: None,
             state: State::Connecting,
             updating: false,
             device: String::new(),
@@ -272,6 +295,17 @@ impl App {
         let Some(commands) = self.commands.take() else {
             return;
         };
+        #[cfg(windows)]
+        {
+            let proxy = self.proxy.clone();
+            let hear = Box::new(move |copied| {
+                let _ = proxy.send_event(Happened::Copied(copied));
+            });
+            match input::clipboard::open(hear) {
+                Ok(clipboard) => self.clipboard = Some(clipboard),
+                Err(e) => self.say_notice(format!("The clipboard is not shared: {e}.")),
+            }
+        }
         let (options, proxy) = (self.plan.options.clone(), self.proxy.clone());
         self.connection = Some(std::thread::spawn(move || {
             let tell = |event| {
@@ -484,7 +518,7 @@ impl App {
                     }
                     State::Ended(reason) => {
                         self.report.ended.clone_from(reason);
-                        self.asking = false;
+                        self.asking = None;
                     }
                     _ => {}
                 }
@@ -541,6 +575,15 @@ impl App {
                     self.say_notice(format!("{name} is off: {}", sentence(&s.ended)));
                 }
                 self.switches = switches;
+            }
+            Event::Copied(text) => {
+                #[cfg(windows)]
+                if let Some(clipboard) = &self.clipboard {
+                    clipboard.put(text);
+                }
+                #[cfg(not(windows))]
+                drop(text);
+                return;
             }
             Event::Notice(text) => {
                 self.report.notices.push(text.clone());
@@ -664,6 +707,51 @@ impl App {
         }
     }
 
+    /// Types this computer's clipboard on the device.
+    #[cfg(windows)]
+    fn type_clipboard(&mut self) {
+        use input::clipboard::Copied;
+        let text = match input::clipboard::text() {
+            Ok(Some(Copied::Text(text))) if !text.is_empty() => text,
+            Ok(Some(Copied::TooLarge)) => return self.say_notice(TOO_LONG),
+            Ok(_) => return self.say_notice("There is no text on this computer's clipboard."),
+            Err(e) => return self.say_notice(format!("The clipboard cannot be read: {e}.")),
+        };
+        match text.chars().count() {
+            n if n > wire::remote::MAX_TYPED => self.say_notice(TOO_LONG),
+            n if n > ASK_ABOVE => {
+                self.asking = Some(Asking::Type(text));
+                self.keys();
+            }
+            _ => self.tell(TypeText { text }),
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn type_clipboard(&mut self) {
+        self.say_notice("This computer's clipboard cannot be read.");
+    }
+
+    /// Something was copied on this computer.
+    #[cfg(windows)]
+    fn copied(&mut self, copied: input::clipboard::Copied) {
+        use input::clipboard::Copied;
+        let mut switches = self.switches.iter();
+        let shared = switches.any(|s| s.switch() == wire::remote::Switch::ShareClipboard && s.on);
+        match copied {
+            Copied::Text(text) if shared && self.state == State::Joined => {
+                let _ = self.say.send(Command::Copy(text));
+            }
+            Copied::TooLarge if shared => {
+                self.say_notice("What was copied is larger than 1 MB, so it is not shared.");
+            }
+            Copied::Failed(why) => {
+                self.say_notice(format!("What was copied at the device is not here: {why}."));
+            }
+            _ => {}
+        }
+    }
+
     /// Whether what is done here is done there.
     fn acts(&self) -> bool {
         self.state == State::Joined && !self.suspended
@@ -690,7 +778,7 @@ impl App {
         #[cfg(windows)]
         for pane in &self.panes {
             if let Some(keyboard) = &pane.keyboard {
-                keyboard.take(self.acts() && !self.keys_freed && !self.asking);
+                keyboard.take(self.acts() && !self.keys_freed && self.asking.is_none());
             }
         }
     }
@@ -928,13 +1016,25 @@ impl App {
         };
         Some(match &self.state {
             State::Joined => {
-                if self.asking && pane.main {
-                    return Some(Message {
-                        title: "End the session?".into(),
-                        more: format!("It has {} windows open.", self.panes.len()),
-                        busy: false,
-                        choices: &["End Session", "Cancel"],
-                    });
+                match &self.asking {
+                    Some(Asking::End) if pane.main => {
+                        return Some(Message {
+                            title: "End the session?".into(),
+                            // This one is not among them while it is drawn.
+                            more: format!("It has {} windows open.", self.panes.len() + 1),
+                            busy: false,
+                            choices: &["End Session", "Cancel"],
+                        });
+                    }
+                    Some(Asking::Type(text)) if pane.main => {
+                        return Some(Message {
+                            title: format!("Type {} characters?", text.chars().count()),
+                            more: format!("They go to whatever has the keyboard on {device}."),
+                            busy: false,
+                            choices: &["Type", "Cancel"],
+                        });
+                    }
+                    _ => {}
                 }
                 let shown = &pane.desk.displays;
                 if shown.is_empty() && !self.displays.is_empty() {
@@ -991,9 +1091,12 @@ impl App {
                 let _ = self.say.send(Command::NotNow);
             }
             (State::Ended(_), _) => event_loop.exit(),
-            (State::Joined, 0) if self.asking => event_loop.exit(),
             (State::Joined, _) => {
-                self.asking = false;
+                match self.asking.take() {
+                    Some(Asking::End) if choice == 0 => event_loop.exit(),
+                    Some(Asking::Type(text)) if choice == 0 => self.tell(TypeText { text }),
+                    _ => {}
+                }
                 self.keys();
             }
             _ => {}
@@ -1034,6 +1137,7 @@ impl App {
     fn wish(&mut self, wish: Wish, from: WindowId, event_loop: &ActiveEventLoop) {
         match wish {
             Wish::SecureAttention => self.tell(SecureAttention {}),
+            Wish::TypeClipboard => self.type_clipboard(),
             Wish::Suspend(on) => self.suspend(on),
             Wish::Switch(switch, on) => self.tell(SetSwitch {
                 switch: switch.into(),
@@ -1074,7 +1178,7 @@ impl App {
         match pane.shows {
             Shows::One(display) if !pane.main => self.put_back(display),
             _ if self.panes.len() > 1 && self.state == State::Joined => {
-                self.asking = true;
+                self.asking = Some(Asking::End);
                 self.keys();
                 self.redraw();
             }
@@ -1159,6 +1263,8 @@ impl ApplicationHandler<Happened> for App {
             Happened::Made(made) => self.made(made),
             #[cfg(windows)]
             Happened::Key(pressed) => self.key(pressed),
+            #[cfg(windows)]
+            Happened::Copied(copied) => self.copied(copied),
             Happened::Updated(Ok(())) => {
                 self.start_again = true;
                 event_loop.exit();

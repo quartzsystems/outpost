@@ -7,8 +7,8 @@
 //! add buttons and tiles, and need nothing new here for that.
 
 use egui::{
-    Align2, Area, Color32, Context, FontId, Frame, Id, Margin, Order, Rect, Response, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, TextureId, Ui, pos2, vec2,
+    Align, Align2, Area, Color32, Context, FontId, Frame, Id, Margin, Order, Rect, Response,
+    RichText, ScrollArea, Sense, Stroke, StrokeKind, TextureId, Ui, pos2, text::LayoutJob, vec2,
 };
 
 use super::{icons::Icon, theme};
@@ -267,13 +267,7 @@ pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does<'_>) -> bool {
     } else {
         theme::TEXT
     };
-    let middle = rect.center_top() + vec2(0.0, 25.0);
-    icon.paint(
-        ui.painter(),
-        Rect::from_center_size(middle, vec2(24.0, 24.0)),
-        color,
-    );
-    let text = ui.painter().layout(
+    let mut words = LayoutJob::simple(
         label.to_owned(),
         FontId::proportional(theme::SMALL),
         match (on, not) {
@@ -283,7 +277,17 @@ pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does<'_>) -> bool {
         },
         TILE.x - 8.0,
     );
-    let at = rect.center_top() + vec2(-text.size().x / 2.0, 45.0);
+    words.halign = Align::Center;
+    let text = ui.painter().layout_job(words);
+    // A second line has its room from above.
+    let up = if text.rows.len() > 1 { 7.0 } else { 0.0 };
+    let middle = rect.center_top() + vec2(0.0, 25.0 - up);
+    icon.paint(
+        ui.painter(),
+        Rect::from_center_size(middle, vec2(24.0, 24.0)),
+        color,
+    );
+    let at = rect.center_top() + vec2(0.0, 45.0 - up);
     ui.painter().galley(at, text, theme::TEXT);
     if let Some(why) = not {
         response.on_hover_text(why);

@@ -25,9 +25,11 @@ pub enum Icon {
     KeyboardOff,
     DeviceDesktopOff,
     Coffee,
+    Clipboard,
+    ClipboardTypography,
 }
 
-const ALL: [Icon; 14] = [
+const ALL: [Icon; 16] = [
     Icon::DeviceDesktop,
     Icon::Tools,
     Icon::Maximize,
@@ -42,6 +44,8 @@ const ALL: [Icon; 14] = [
     Icon::KeyboardOff,
     Icon::DeviceDesktopOff,
     Icon::Coffee,
+    Icon::Clipboard,
+    Icon::ClipboardTypography,
 ];
 
 /// Tabler draws on 24 by 24, with lines 2 wide.
@@ -89,6 +93,15 @@ impl Icon {
             Self::DeviceDesktopOff => {
                 "M8 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1m-4 0h-12a1 1 0 0 1 -1 -1v-10a1 1 0 0 1 1 -1\
                  M7 20h10M9 16v4M15 16v4M3 3l18 18"
+            }
+            Self::Clipboard => {
+                "M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\
+                 M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"
+            }
+            Self::ClipboardTypography => {
+                "M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\
+                 M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\
+                 M9 12v-1h6v1M12 11v6M11 17h2"
             }
             Self::Coffee => {
                 "M3 14c.83 .642 2.077 1.017 3.5 1c1.423 .017 2.67 -.358 3.5 -1c.83 -.642 2.077 -1.017 \

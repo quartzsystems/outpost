@@ -150,7 +150,9 @@ fn named(who: Who, what: What) -> Option<&'static str> {
         (Who::Device, What::BlockInput) => "block_input",
         (Who::Device, What::BlankScreens) => "blank_screens",
         (Who::Device, What::StayAwake) => "stay_awake",
+        (Who::Device, What::ShareClipboard) => "share_clipboard",
         (Who::Device, What::SecureAttention) => "secure_attention",
+        (Who::Device, What::TypeClipboard) => "type_clipboard",
         _ => return None,
     })
 }

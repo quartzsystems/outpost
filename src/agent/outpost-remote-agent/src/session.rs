@@ -6,7 +6,7 @@
 //! that does the work.
 
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -77,6 +77,8 @@ enum Say {
     Apart,
     /// Sealed, before any picture.
     Now(DeviceMessage),
+    /// For the server's record.
+    Used(What),
 }
 
 /// How a connection ended.
@@ -199,6 +201,10 @@ async fn talk(
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
                         None => continue,
                     },
+                    Some(Say::Used(what)) => {
+                        let what = what.into();
+                        Relay::from(Happened { what, on: None }).to_frame()
+                    }
                     None => return End::Lost,
                 },
                 Some(mut message) = shown.recv() => {
@@ -297,7 +303,7 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
             let _ = say.send(Say::Now(time.into()));
         }
         Some(Body::SecureAttention(_)) => {
-            helpers.note(What::SecureAttention, None);
+            let _ = say.send(Say::Used(What::SecureAttention));
             let (stage, say) = (helpers.stage.clone(), say.clone());
             spawn_blocking(move || {
                 if let Err(reason) = stage.secure_attention() {
@@ -317,7 +323,10 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
                 helpers.look.notify_one();
             }
             if let Body::SetSwitch(set) = &body {
-                helpers.switches().wish(set.switch(), set.on);
+                helpers.switches().wanted.insert(set.switch(), set.on);
+            }
+            if let Body::TypeText(_) = &body {
+                let _ = say.send(Say::Used(What::TypeClipboard));
             }
             helpers.tell(ViewerMessage { body: Some(body) });
         }
@@ -333,31 +342,23 @@ struct Current {
     _guard: Box<dyn Send>,
 }
 
-/// What the viewer wants switched on, for the next helper, what is, and what
-/// of it the server is yet to know.
+/// What the viewer wants switched on or off, for the next helper, what is on,
+/// and what of it the server is yet to know.
 #[derive(Default)]
 struct Switched {
-    wanted: BTreeSet<Switch>,
+    wanted: BTreeMap<Switch, bool>,
     on: BTreeSet<Switch>,
     happened: Vec<Happened>,
 }
 
 impl Switched {
-    fn wish(&mut self, switch: Switch, on: bool) {
-        if on {
-            self.wanted.insert(switch);
-        } else {
-            self.wanted.remove(&switch);
-        }
-    }
-
     /// The helper has said how they are.
     fn confirmed(&mut self, states: &[SwitchState]) {
         for state in states {
             let switch = state.switch();
             if !state.ended.is_empty() {
                 // It is over, also for the next helper.
-                self.wanted.remove(&switch);
+                self.wanted.insert(switch, false);
             }
             let changed = if state.on {
                 self.on.insert(switch)
@@ -368,6 +369,7 @@ impl Switched {
                 Switch::BlockInput => What::BlockInput,
                 Switch::BlankScreens => What::BlankScreens,
                 Switch::StayAwake => What::StayAwake,
+                Switch::ShareClipboard => What::ShareClipboard,
                 Switch::Unspecified => continue,
             };
             if changed {
@@ -433,12 +435,6 @@ impl Helpers {
 
     fn switches(&self) -> MutexGuard<'_, Switched> {
         self.switches.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// Something was used, which the server is told with the next message.
-    fn note(&self, what: What, on: Option<bool>) {
-        let what = what.into();
-        self.switches().happened.push(Happened { what, on });
     }
 
     /// What the server is told beside a message to the viewer, which it cannot
@@ -655,11 +651,11 @@ impl Helpers {
         // Held until this one is there: what the viewer says meanwhile is either
         // remembered already, or waits to be told to it.
         let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-        // What was switched on before stays on, and is confirmed again.
-        for switch in &self.switches().wanted {
+        // What was switched on or off before stays so, and is confirmed again.
+        for (switch, on) in &self.switches().wanted {
             let set = SetSwitch {
                 switch: (*switch).into(),
-                on: true,
+                on: *on,
             };
             let _ = tell.send(set.into());
         }
@@ -691,6 +687,7 @@ mod tests {
             desk: Desk::of(&[]),
             input: input::Recorder::default(),
             held: Held::default(),
+            clipboard: Default::default(),
         };
         let stage = InProcess::new(Arc::new(kit));
         let helpers = Helpers::new(Arc::new(stage), output);

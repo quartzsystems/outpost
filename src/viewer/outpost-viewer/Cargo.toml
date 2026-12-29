@@ -32,6 +32,7 @@ video = { version = "0.1.0", path = "../../platform/video" }
 wire = { version = "0.1.0", path = "../../protocol/wire" }
 
 [target."cfg(windows)".dependencies]
+input = { version = "0.1.0", path = "../../platform/input" }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
 window = { version = "0.1.0", path = "../../platform/window" }
 windows-registry = "0.101.0"

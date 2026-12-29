@@ -12,7 +12,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let files = protox::compile(["proto/agent.proto", "proto/remote.proto"], ["proto"])?;
     // Pictures are handed on without being copied.
     prost_build::Config::new()
-        .bytes([".outpost.remote.v1.FramePart.data"])
+        .bytes([
+            ".outpost.remote.v1.FramePart.data",
+            ".outpost.remote.v1.ClipboardPart.data",
+        ])
         .compile_fds(files)?;
     Ok(())
 }

@@ -3,7 +3,7 @@
 // root directory of this project.
 
 //! What a helper sends: small things first, then the pictures of all displays
-//! in the order they were made. They share one line, and so one count and one
+//! in the order they were made, and copied text when there is nothing else. They share one line, and so one count and one
 //! rate.
 
 use std::{
@@ -28,6 +28,7 @@ pub struct Outgoing {
 struct Waiting {
     now: VecDeque<DeviceMessage>,
     parts: VecDeque<DeviceMessage>,
+    text: VecDeque<DeviceMessage>,
     rate: Rate,
     /// The last frame's number, and how many pictures were given up.
     number: u64,
@@ -43,6 +44,7 @@ impl Outgoing {
             waiting: Mutex::new(Waiting {
                 now: VecDeque::new(),
                 parts: VecDeque::new(),
+                text: VecDeque::new(),
                 rate: Rate::default(),
                 number: sent,
                 dropped,
@@ -65,6 +67,12 @@ impl Outgoing {
     /// In turn with the pictures.
     pub fn after(&self, message: impl Into<DeviceMessage>) {
         self.waiting().parts.push_back(message.into());
+        self.changed.notify_one();
+    }
+
+    /// Something was copied, which takes the place of what was before.
+    pub fn text(&self, text: String) {
+        self.waiting().text = session::text::cut(text).map(Into::into).collect();
         self.changed.notify_one();
     }
 
@@ -124,6 +132,7 @@ impl Outgoing {
     pub fn clear(&self) {
         let mut waiting = self.waiting();
         waiting.parts.clear();
+        waiting.text.clear();
         waiting.rate.reconnected();
     }
 
@@ -139,7 +148,8 @@ impl Outgoing {
                 let mut waiting = self.waiting();
                 loop {
                     let next = waiting.now.pop_front();
-                    if let Some(next) = next.or_else(|| waiting.parts.pop_front()) {
+                    let next = next.or_else(|| waiting.parts.pop_front());
+                    if let Some(next) = next.or_else(|| waiting.text.pop_front()) {
                         break next;
                     }
                     if waiting.ended {

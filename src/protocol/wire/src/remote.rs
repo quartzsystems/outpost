@@ -22,6 +22,10 @@ pub use generated::*;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// How much of a picture goes into one part, well within a frame.
 pub const MAX_PART_BYTES: usize = 32 * 1024;
+/// The largest text that is passed from one clipboard to the other.
+pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+/// The longest text that is typed, in characters.
+pub const MAX_TYPED: usize = 10_000;
 /// Either side may be gone this long before the session ends.
 pub const AWAY_LIMIT: Duration = Duration::from_secs(30);
 /// A viewer's ticket is good this long, once.
@@ -100,10 +104,10 @@ macro_rules! bodies {
 bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined, Apart, Ended,
     Ping, Pong, About, Happened);
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
-    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch);
+    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch, ClipboardPart, TypeText);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
-    Switches);
+    Switches, ClipboardPart);
 
 #[cfg(test)]
 mod tests {

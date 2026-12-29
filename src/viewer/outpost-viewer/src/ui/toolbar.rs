@@ -42,6 +42,8 @@ pub struct View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
     SecureAttention,
+    /// Type what is on this computer's clipboard.
+    TypeClipboard,
     /// Send nothing of this computer's mouse and keyboard, or do again.
     Suspend(bool),
     Switch(Switch, bool),
@@ -108,7 +110,7 @@ pub fn show(
         }
         _ => wish = essentials(ui, about),
     });
-    if wish == Some(Wish::SecureAttention) {
+    if matches!(wish, Some(Wish::SecureAttention | Wish::TypeClipboard)) {
         strip.open = None;
     }
     wish
@@ -120,6 +122,7 @@ pub fn name(switch: Switch) -> &'static str {
         Switch::BlockInput => "Block Guest Input",
         Switch::BlankScreens => "Blank Guest Monitor",
         Switch::StayAwake => "Acquire Wake Lock",
+        Switch::ShareClipboard => "Share Clipboard",
         Switch::Unspecified => "",
     }
 }
@@ -129,6 +132,15 @@ fn essentials(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
     ui.horizontal(|ui| {
         if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", Does::Action) {
             wish = Some(Wish::SecureAttention);
+        }
+        let does = if about.suspended {
+            Does::Not("Your input is suspended.")
+        } else {
+            Does::Action
+        };
+        let icon = Icon::ClipboardTypography;
+        if tile(ui, icon, "Send Clipboard Keystrokes", does) {
+            wish = Some(Wish::TypeClipboard);
         }
     });
     ui.horizontal(|ui| {
@@ -140,6 +152,7 @@ fn essentials(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
             (Switch::BlockInput, Icon::KeyboardOff),
             (Switch::BlankScreens, Icon::DeviceDesktopOff),
             (Switch::StayAwake, Icon::Coffee),
+            (Switch::ShareClipboard, Icon::Clipboard),
         ] {
             let state = about.switches.iter().find(|s| s.switch() == switch);
             let does = match state {

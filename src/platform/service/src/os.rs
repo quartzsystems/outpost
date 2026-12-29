@@ -173,8 +173,8 @@ fn text(units: &[u16]) -> String {
     String::from_utf16_lossy(&units[..end])
 }
 
-/// The physical network adapters.
-pub fn adapters() -> Vec<Adapter> {
+/// What each physical network adapter is, as `read` sees it.
+fn physical<T>(read: impl Fn(&MIB_IF_ROW2) -> T) -> Vec<T> {
     /// Loopback, and the layers Windows puts over an adapter.
     const HARDWARE: u8 = 1;
     const FILTER: u8 = 2;
@@ -197,20 +197,76 @@ pub fn adapters() -> Vec<Adapter> {
     let adapters = rows
         .iter()
         .filter(|r| r.InterfaceAndOperStatusFlags._bitfield & (HARDWARE | FILTER) == HARDWARE)
-        .map(|r| {
-            let length = (r.PhysicalAddressLength as usize).min(r.PhysicalAddress.len());
-            Adapter {
-                name: text(&r.Alias),
-                hardware_address: r.PhysicalAddress[..length].to_vec(),
-                received: r.InOctets,
-                sent: r.OutOctets,
-            }
-        })
+        .map(read)
         .collect();
     // SAFETY: `table` came from GetIfTable2, is freed once, and nothing
     // borrowed from it is used again.
     unsafe { FreeMibTable(table.cast()) };
     adapters
+}
+
+/// The physical network adapters.
+pub fn adapters() -> Vec<Adapter> {
+    physical(|r| {
+        let length = (r.PhysicalAddressLength as usize).min(r.PhysicalAddress.len());
+        Adapter {
+            name: text(&r.Alias),
+            hardware_address: r.PhysicalAddress[..length].to_vec(),
+            received: r.InOctets,
+            sent: r.OutOctets,
+        }
+    })
+}
+
+/// Whether the device is on a network now that it finds again by itself, with
+/// nobody signed in: a wired one, or, if `wireless` is of use, a wireless one
+/// that is known to the whole device.
+pub fn has_lasting_network(wireless: bool) -> bool {
+    /// As IANA numbers them.
+    const ETHERNET: u32 = 6;
+    const WIRELESS: u32 = 71;
+    /// `IfOperStatusUp`.
+    const UP: i32 = 1;
+
+    let connected = physical(|r| {
+        let g = r.InterfaceGuid;
+        let last = u64::from_be_bytes(g.data4);
+        let id = format!(
+            "{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}",
+            g.data1,
+            g.data2,
+            g.data3,
+            last >> 48,
+            last & 0xffff_ffff_ffff
+        );
+        (r.OperStatus == UP).then_some((r.Type, id))
+    });
+    connected
+        .into_iter()
+        .flatten()
+        .any(|(kind, id)| match kind {
+            ETHERNET => true,
+            WIRELESS => wireless && knows_network(&id),
+            _ => false,
+        })
+}
+
+/// Whether Windows connects this wireless adapter to some network by itself.
+/// Networks that only one user knows are kept elsewhere.
+fn knows_network(adapter: &str) -> bool {
+    let data = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
+    let profiles = std::path::Path::new(&data)
+        .join(r"Microsoft\Wlansvc\Profiles\Interfaces")
+        .join(adapter);
+    let Ok(profiles) = std::fs::read_dir(profiles) else {
+        return false;
+    };
+    profiles
+        .filter_map(Result::ok)
+        .filter_map(|file| std::fs::read(file.path()).ok())
+        .any(|text| {
+            String::from_utf8_lossy(&text).contains("<connectionMode>auto</connectionMode>")
+        })
 }
 
 /// The memory in the machine, a part of which Windows may not use.
