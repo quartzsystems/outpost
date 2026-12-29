@@ -100,6 +100,10 @@ impl Spot {
     }
 }
 
+/// Its name among them; displays have numbers.
+#[cfg(windows)]
+const FOLDER: &str = "Folder";
+
 /// What this user's settings say about each device: which of its monitors had
 /// a window of their own, and where.
 pub struct Memory {
@@ -121,6 +125,17 @@ impl Memory {
     fn key(&self) -> windows_registry::Result<windows_registry::Key> {
         let path = format!("Software\\Outpost\\Viewer\\Devices\\{}", self.device);
         windows_registry::CURRENT_USER.create(path)
+    }
+
+    /// The folder on the device where the last transfer went.
+    pub fn folder(&self) -> Option<String> {
+        self.key().and_then(|k| k.get_string(FOLDER)).ok()
+    }
+
+    pub fn keep_folder(&self, folder: &str) {
+        if let Err(e) = self.key().and_then(|k| k.set_string(FOLDER, folder)) {
+            tracing::warn!(error = %e, "cannot remember a folder");
+        }
     }
 
     pub fn popped(&self) -> Vec<(u32, Spot)> {
@@ -151,6 +166,14 @@ impl Memory {
 /// Nowhere to keep it yet.
 #[cfg(not(windows))]
 impl Memory {
+    pub fn folder(&self) -> Option<String> {
+        None
+    }
+
+    pub fn keep_folder(&self, folder: &str) {
+        tracing::debug!(self.device, folder, "not kept");
+    }
+
     pub fn popped(&self) -> Vec<(u32, Spot)> {
         Vec::new()
     }

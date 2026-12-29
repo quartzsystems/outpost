@@ -24,7 +24,9 @@ use wire::remote::{
 use crate::{
     draw::{Canvas, Gpu},
     place::{Area, Desk, Placed, place},
+    transfers,
     ui::{
+        files,
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
         theme,
@@ -84,6 +86,9 @@ pub struct Scene<'a> {
     pub message: Option<&'a Message>,
     pub notice: Option<&'a str>,
     pub numbers: &'a Numbers,
+    pub files: &'a transfers::State,
+    pub no_files: Option<&'a str>,
+    pub device: &'a str,
 }
 
 /// What came of drawing a window.
@@ -297,6 +302,7 @@ impl Pane {
             .iter()
             .any(|d| self.canvas.picture_id(d.id).is_some());
         let monitors = self.monitors(scene);
+        let mut files_wish = None;
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
             let painter = ui.painter().clone();
@@ -326,6 +332,8 @@ impl Pane {
                         suspended: scene.suspended,
                         may_restart: scene.may_restart,
                         switches: scene.switches,
+                        files: scene.files,
+                        no_files: scene.no_files,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
                 } else {
@@ -334,6 +342,16 @@ impl Pane {
                         .find(|m| self.shows == Shows::One(m.display.id));
                     toolbar::bar(&context, number.map_or(0, |m| m.number), view, now)
                 };
+            }
+            if self.main && scene.joined {
+                let asked = scene.files.asked.front();
+                let browser = scene.files.browser.as_ref();
+                let done = match (asked, browser) {
+                    (Some(exists), _) => files::question(&context, exists, scene.files.for_all),
+                    (_, Some(b)) => files::browser(&context, scene.device, b),
+                    _ => None,
+                };
+                files_wish = done.map(Wish::Files);
             }
             if let Some(m) = scene.message {
                 if has_picture {
@@ -354,7 +372,9 @@ impl Pane {
                 context.request_repaint_after(COUNT_EVERY);
             }
         });
-        let asked = scene.message.is_some_and(|m| !m.choices.is_empty());
+        done.wish = files_wish.or(done.wish);
+        let asked = scene.message.is_some_and(|m| !m.choices.is_empty())
+            || (self.main && scene.files.is_modal());
         self.over_interface = context.is_pointer_over_egui()
             || (scene.message.is_some() && !scene.joined)
             || asked

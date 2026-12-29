@@ -9,17 +9,21 @@ use egui::{Context, TextureId, Ui};
 use wire::remote::{Display, LogonSession, LogonSessions, Quality, Switch, SwitchState};
 
 use super::{
+    files,
     icons::Icon,
     parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
 };
 use crate::{
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
+    transfers::{self, FileWish},
 };
 
 /// The place of the View panel's button.
 pub const VIEW: usize = 0;
-const BUTTONS: [Button; 2] = [
+const ESSENTIALS: usize = 1;
+const FILES: usize = 2;
+const BUTTONS: [Button; 3] = [
     Button {
         icon: Icon::DeviceDesktop,
         name: "View",
@@ -27,6 +31,10 @@ const BUTTONS: [Button; 2] = [
     Button {
         icon: Icon::Tools,
         name: "Essentials",
+    },
+    Button {
+        icon: Icon::Transfer,
+        name: "File Transfer",
     },
 ];
 
@@ -39,8 +47,9 @@ pub struct View {
 }
 
 /// What somebody asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wish {
+    Files(FileWish),
     SecureAttention,
     /// Type what is on this computer's clipboard.
     TypeClipboard,
@@ -81,6 +90,9 @@ pub struct About<'a> {
     pub may_restart: bool,
     /// As the device said last.
     pub switches: &'a [SwitchState],
+    pub files: &'a transfers::State,
+    /// Why this device has no File Transfer.
+    pub no_files: Option<&'a str>,
 }
 
 /// Draws the toolbar; what was asked for.
@@ -92,16 +104,18 @@ pub fn show(
 ) -> Option<Wish> {
     let mut wish = None;
     let mut unfolded = strip.unfolded;
-    strip.show(context, &BUTTONS, |open, ui| match open {
+    let busy = |i| i == FILES && about.files.is_running();
+    let buttons: Vec<_> = (0..).zip(BUTTONS).map(|(i, b)| (b, busy(i))).collect();
+    strip.show(context, &buttons, |open, ui| match open {
         VIEW => {
             heading(ui, "Select Monitors");
             wish = select(ui, about.monitors, about.shows);
             heading(ui, "Select Quality");
-            wish = wish.or(quality(ui, about.quality));
+            wish = wish.take().or(quality(ui, about.quality));
             heading(ui, "Zoom");
             zoom(ui, view, about.scale);
             heading(ui, "Select Logon Session");
-            wish = wish.or(logon_session(ui, about.sessions));
+            wish = wish.take().or(logon_session(ui, about.sessions));
             ui.horizontal(|ui| {
                 let full = Does::Switch(view.full_screen);
                 if tile(ui, Icon::Maximize, "Full Screen", full) {
@@ -113,12 +127,18 @@ pub fn show(
                 }
             });
         }
-        _ => wish = essentials(ui, about, &mut unfolded),
+        ESSENTIALS => wish = essentials(ui, about, &mut unfolded),
+        _ => wish = files::panel(ui, about.files, about.no_files).map(Wish::Files),
     });
     strip.unfolded = unfolded && strip.open.is_some();
     if matches!(
         wish,
-        Some(Wish::SecureAttention | Wish::TypeClipboard | Wish::Restart(_))
+        Some(
+            Wish::SecureAttention
+                | Wish::TypeClipboard
+                | Wish::Restart(_)
+                | Wish::Files(FileWish::ReceiveFiles | FileWish::ReceiveFolder)
+        )
     ) {
         strip.open = None;
     }
@@ -132,6 +152,8 @@ pub fn name(switch: Switch) -> &'static str {
         Switch::BlankScreens => "Blank Guest Monitor",
         Switch::StayAwake => "Acquire Wake Lock",
         Switch::ShareClipboard => "Share Clipboard",
+        Switch::Printing => "Activate Remote Printing",
+        Switch::Sound => "Device Sound",
         Switch::Unspecified => "",
     }
 }

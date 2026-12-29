@@ -173,6 +173,12 @@ impl Sealer {
         frame.put_slice(&self.0.head);
         // There is as much room as it needs.
         message.encode(&mut frame).map_err(|_| Error::UsedUp)?;
+        self.close(frame)
+    }
+
+    /// Apart from the above, which is compiled anew for each kind of message,
+    /// and in debug builds by crates that are not optimized.
+    fn close(&mut self, mut frame: BytesMut) -> Result<Bytes, Error> {
         let nonce = self.0.nonce()?;
         let text = InOutBuf::from(&mut frame[HEAD_BYTES..]);
         let tag = self

@@ -5,15 +5,17 @@
 //! A session's connection, from the ticket to the reason it ended.
 
 use std::{
-    collections::VecDeque,
-    sync::{Mutex, PoisonError},
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use link::remote::{Receiver, Sender, connect_viewer};
 use session::{
+    bulk::Item,
     channel::{Agreed, Half, Opener, Sealer, Side},
     frames::{Assembler, Frame},
+    line::Line,
     text::Texts,
     timing::{Clock, now_us},
 };
@@ -25,13 +27,15 @@ use tokio::{
 use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
-        AWAY_LIMIT, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
-        Frame as WireFrame, FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview,
-        RESTART_LIMIT, Relay, RestartWanted, Resume, StartStream, StreamStarted, SwitchState,
-        TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome,
-        device_message, relay, viewer_hello::Who,
+        AWAY_LIMIT, Abilities, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
+        FileExists, FileOutcome, Folder, Frame as WireFrame, FrameSeen, FrameTimes, Happened,
+        LogonSessions, Ping, Preview, RESTART_LIMIT, Relay, RestartWanted, Resume, StartStream,
+        StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage,
+        ViewerWelcome, device_message, relay, viewer_hello::Who,
     },
 };
+
+use crate::transfers::{self, Files, Transfer};
 
 const TRY_EVERY: Duration = Duration::from_secs(1);
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -47,6 +51,8 @@ pub struct Options {
     pub version: String,
     /// What to show at first; see [`Command::Show`].
     pub start: StartStream,
+    /// The directory for what has to be remembered beyond this process.
+    pub state: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +106,16 @@ pub enum Event {
     Copied(String),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
+    /// What the device can do beyond showing its screen; not said by an older
+    /// agent.
+    Abilities(Abilities),
+    /// A part of what is in a folder on the device.
+    Folder(Folder),
+    Transfer(Transfer),
+    /// Somebody has to decide about a file; see [`Files::Decide`].
+    Exists(FileExists),
+    /// This one did not arrive, and the transfer goes on.
+    FileFailed(FileOutcome),
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +127,7 @@ pub enum Command {
     Note(Happened),
     /// This was copied here.
     Copy(String),
+    Files(Files),
     /// Restart the device, in safe mode or not.
     Restart(bool),
     /// Go on with this version.
@@ -167,12 +184,40 @@ pub async fn run(
     mut commands: mpsc::UnboundedReceiver<Command>,
     tell: impl Fn(Event) + Sync,
 ) {
-    let reason = hold(&options, &mut commands, &tell).await;
+    let line = Arc::new(Line::default());
+    let notes = options.state.join("transfers");
+    // Those of a viewer that did not get to its end.
+    files::notes::sweep(&notes, None);
+    let (say, mut events) = mpsc::unbounded_channel();
+    let files = transfers::Worker::new(line.clone(), notes, say);
+    let ways = Ways { line, files };
+    let told = async {
+        while let Some(event) = events.recv().await {
+            tell(event);
+        }
+        std::future::pending().await
+    };
+    let reason = tokio::select! {
+        reason = hold(&options, &ways, &mut commands, &tell) => reason,
+        reason = told => reason,
+    };
+    // Nothing is left in part once the end is told.
+    let _ = tokio::task::spawn_blocking(move || drop(ways)).await;
+    while let Ok(event) = events.try_recv() {
+        tell(event);
+    }
     tell(Event::State(State::Ended(reason)));
+}
+
+/// What a session works with, whatever becomes of its connection.
+struct Ways {
+    line: Arc<Line<Say>>,
+    files: transfers::Worker,
 }
 
 async fn hold(
     options: &Options,
+    ways: &Ways,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     tell: &(impl Fn(Event) + Sync),
 ) -> String {
@@ -188,13 +233,14 @@ async fn hold(
     loop {
         let lost = {
             let once = once(
-                options, &wanted, &half, &mut known, commands, tell, &mut tries,
+                options, ways, &wanted, &half, &mut known, commands, tell, &mut tries,
             );
             match once.await {
                 End::Over(reason) => return reason,
                 End::Lost(reason) => reason,
             }
         };
+        ways.line.behind.apart();
         // Without a session there is nothing to come back to: the ticket may
         // be used up.
         if known.is_none() {
@@ -225,6 +271,7 @@ async fn hold(
                     Some(Command::End(reason)) => return reason,
                     None => return String::new(),
                     Some(Command::Show(start)) => wanted.set(start),
+                    Some(Command::Files(f)) => ways.files.tell(transfers::Do::Want(f)),
                     // What is done now is not done later.
                     Some(_) => {}
                 },
@@ -251,8 +298,10 @@ async fn send(to: &mut Sender, message: impl Into<Relay>) -> Result<(), String> 
 }
 
 /// One connection, for as long as it lasts.
+#[allow(clippy::too_many_arguments)]
 async fn once(
     options: &Options,
+    ways: &Ways,
     wanted: &Wanted,
     half: &Half,
     known: &mut Option<Known>,
@@ -292,6 +341,7 @@ async fn once(
                             Ok(Some(Command::NotNow)) => break,
                             Ok(Some(
                                 Command::Say(_)
+                                | Command::Files(_)
                                 | Command::Note(_)
                                 | Command::Copy(_)
                                 | Command::Restart(_),
@@ -337,7 +387,10 @@ async fn once(
     };
     tell(Event::MayRestart(known.welcome.may_restart));
     tell(Event::State(known.apart()));
-    let end = talk(wanted, half, known, &mut to, &mut from, commands, tell).await;
+    let end = talk(
+        ways, wanted, half, known, &mut to, &mut from, commands, tell,
+    )
+    .await;
     if let End::Over(reason) = &end {
         let ended = Ended {
             reason: reason.clone(),
@@ -365,14 +418,16 @@ fn agree(half: &Half, welcome: &ViewerWelcome, key: &DeviceKey) -> Result<Agreed
         .map_err(|e| e.to_string())
 }
 
-enum Say {
+pub(crate) enum Say {
     Joined(Sealer),
     Apart,
     Now(ViewerMessage),
 }
 
 /// Carries both directions.
+#[allow(clippy::too_many_arguments)]
 async fn talk(
+    ways: &Ways,
     wanted: &Wanted,
     half: &Half,
     known: &mut Known,
@@ -381,14 +436,22 @@ async fn talk(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     tell: &(impl Fn(Event) + Sync),
 ) -> End {
+    let Ways { line, files } = ways;
     let (say, mut said) = mpsc::unbounded_channel();
+    line.begin(move |message| {
+        let _ = say.send(message);
+    });
+    // The device is asked to have what it sends behind the pictures counted,
+    // whatever is to be shown.
+    let show = |start: StartStream| StartStream {
+        counts_bulk: true,
+        ..start
+    };
     let write = async {
         let mut sealer: Option<Sealer> = None;
         let mut ping = Instant::now() + HEARTBEAT_EVERY;
         let mut ask = ping;
         let mut asked = 0;
-        // Copied text goes when there is nothing else to say.
-        let mut text = VecDeque::new();
         loop {
             let message: ViewerMessage = tokio::select! {
                 biased;
@@ -398,11 +461,10 @@ async fn talk(
                         (ask, asked) = (Instant::now(), 0);
                         // Everything begins anew: whoever was gone has missed
                         // something.
-                        wanted.get().into()
+                        show(wanted.get()).into()
                     }
                     Some(Say::Apart) => {
                         sealer = None;
-                        text.clear();
                         continue;
                     }
                     Some(Say::Now(message)) => message,
@@ -412,7 +474,7 @@ async fn talk(
                     Some(Command::Say(message)) => message,
                     Some(Command::Show(start)) => {
                         wanted.set(start.clone());
-                        start.into()
+                        show(start).into()
                     }
                     // Not the device's business, but the server's.
                     Some(Command::Note(used)) => {
@@ -423,7 +485,12 @@ async fn talk(
                     }
                     // Instead of what was copied before.
                     Some(Command::Copy(copied)) => {
-                        text = session::text::cut(copied).collect();
+                        let parts = session::text::cut(copied);
+                        line.behind.send(parts.map(Item::Clipboard));
+                        continue;
+                    }
+                    Some(Command::Files(wanted)) => {
+                        files.tell(transfers::Do::Want(wanted));
                         continue;
                     }
                     Some(Command::Restart(safe_mode)) => {
@@ -436,6 +503,7 @@ async fn talk(
                     Some(Command::End(reason)) => return End::Over(reason),
                     None => return End::Over(String::new()),
                 },
+                seen = line.next_seen(), if sealer.is_some() => seen.into(),
                 () = sleep_until(ask), if sealer.is_some() => {
                     asked += 1;
                     ask = Instant::now() + if asked < 8 { ASK_AT_FIRST } else { ASK_EVERY };
@@ -448,7 +516,7 @@ async fn talk(
                     }
                     continue;
                 }
-                Some(part) = async { text.pop_front() }, if !text.is_empty() => part.into(),
+                item = line.next_item(), if sealer.is_some() => item.from_viewer(),
             };
             // Nobody is there to hear it.
             let Some(sealer) = &mut sealer else { continue };
@@ -481,7 +549,8 @@ async fn talk(
                     }
                     relay::Body::Restarting(_) => {
                         opener = None;
-                        let _ = say.send(Say::Apart);
+                        line.behind.apart();
+                        line.say(Say::Apart);
                         known.restarting.get_or_insert_with(Instant::now);
                         tell(Event::State(known.apart()));
                     }
@@ -497,7 +566,9 @@ async fn talk(
                             Ok((sealer, o)) => {
                                 opener = Some(o);
                                 coming = Coming::default();
-                                let _ = say.send(Say::Joined(sealer));
+                                line.joined();
+                                line.say(Say::Joined(sealer));
+                                files.tell(transfers::Do::Joined);
                                 known.restarting = None;
                                 tell(Event::State(State::Joined));
                             }
@@ -506,7 +577,8 @@ async fn talk(
                     }
                     relay::Body::Apart(_) => {
                         opener = None;
-                        let _ = say.send(Say::Apart);
+                        line.behind.apart();
+                        line.say(Say::Apart);
                         tell(Event::State(known.apart()));
                     }
                     relay::Body::Ended(e) => return End::Over(e.reason),
@@ -519,10 +591,10 @@ async fn talk(
                     let opened = opener.open(sealed).map_err(|e| e.to_string());
                     let done = opened
                         .and_then(|m| DeviceMessage::decode(m).map_err(|e| e.to_string()))
-                        .and_then(|m| coming.heard(m, tell));
+                        .and_then(|m| coming.heard(m, ways, tell));
                     match done {
                         Ok(Some(answer)) => {
-                            let _ = say.send(Say::Now(answer));
+                            line.say(Say::Now(answer));
                         }
                         Ok(None) => {}
                         Err(e) => return End::Over(e),
@@ -550,9 +622,12 @@ impl Coming {
     fn heard(
         &mut self,
         message: DeviceMessage,
-        tell: &impl Fn(Event),
+        ways: &Ways,
+        tell: &(impl Fn(Event) + Sync),
     ) -> Result<Option<ViewerMessage>, String> {
         use device_message::Body;
+        let Ways { line, files } = ways;
+        let receipt = line.taken.receipt(message.bulk_bytes());
         let received_us = now_us();
         match message.body {
             Some(Body::FramePart(part)) => {
@@ -593,8 +668,24 @@ impl Coming {
                     tell(Event::Copied(text));
                 }
             }
+            Some(Body::Abilities(abilities)) => {
+                line.behind.counted();
+                tell(Event::Abilities(abilities));
+            }
+            Some(Body::BulkSeen(seen)) => line.behind.seen(seen.bytes, received_us),
+            Some(Body::Folder(folder)) => tell(Event::Folder(folder)),
+            Some(
+                body @ (Body::FileBegin(_)
+                | Body::FilePiece(_)
+                | Body::FileEnd(_)
+                | Body::AllSent(_)
+                | Body::FileOutcome(_)
+                | Body::GoOnFrom(_)
+                | Body::FileExists(_)
+                | Body::StopTransfer(_)),
+            ) => files.tell(transfers::Do::Heard(body, receipt)),
             // Something newer than this viewer.
-            None => {}
+            None | Some(_) => {}
         }
         Ok(None)
     }

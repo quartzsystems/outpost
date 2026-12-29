@@ -18,6 +18,7 @@ client = { version = "0.1.0", path = "../client" }
 egui = { version = "0.38", default-features = false }
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false }
+files = { version = "0.1.0", path = "../../remote/files" }
 kurbo = "0.13.2"
 pollster = "1.0.3"
 release = { version = "0.1.0", path = "../../core/release" }
@@ -33,6 +34,7 @@ wire = { version = "0.1.0", path = "../../protocol/wire" }
 
 [target."cfg(windows)".dependencies]
 input = { version = "0.1.0", path = "../../platform/input" }
+rfd = { version = "0.18.0", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
 window = { version = "0.1.0", path = "../../platform/window" }
 windows-registry = "0.101.0"

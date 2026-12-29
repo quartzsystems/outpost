@@ -26,7 +26,8 @@ pub struct Button {
     pub name: &'static str,
 }
 
-fn button(ui: &mut Ui, button: Button, open: bool) -> Response {
+/// `busy`: something of its panel is running.
+fn button(ui: &mut Ui, button: Button, open: bool, busy: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
     let (fill, color) = if open {
         (theme::RAISED, theme::ACCENT)
@@ -38,6 +39,10 @@ fn button(ui: &mut Ui, button: Button, open: bool) -> Response {
     ui.painter().rect_filled(rect, theme::RADIUS, fill);
     let icon = Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
     button.icon.paint(ui.painter(), icon, color);
+    if busy {
+        let at = rect.right_top() + vec2(-8.0, 7.0);
+        ui.painter().circle_filled(at, 3.5, theme::ACCENT);
+    }
     // The panel says the same.
     if open {
         response
@@ -82,18 +87,18 @@ impl Strip {
     pub fn show(
         &mut self,
         context: &Context,
-        buttons: &[Button],
+        buttons: &[(Button, bool)],
         fill: impl FnOnce(usize, &mut Ui),
     ) {
         let strip = strip(context, |ui| {
-            for (i, b) in buttons.iter().enumerate() {
-                if button(ui, *b, self.open == Some(i)).clicked() {
+            for (i, (b, busy)) in buttons.iter().enumerate() {
+                if button(ui, *b, self.open == Some(i), *busy).clicked() {
                     self.open = (self.open != Some(i)).then_some(i);
                     self.unfolded = false;
                 }
             }
         });
-        let Some((open, button)) = self.open.and_then(|i| Some((i, buttons.get(i)?))) else {
+        let Some((open, (button, _))) = self.open.and_then(|i| Some((i, buttons.get(i)?))) else {
             return;
         };
         Area::new(Id::unique("panel"))

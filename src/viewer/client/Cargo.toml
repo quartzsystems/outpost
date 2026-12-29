@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 capture = { version = "0.1.0", path = "../../platform/capture" }
+files = { version = "0.1.0", path = "../../remote/files" }
 link = { version = "0.1.0", path = "../../agent/link" }
 session = { version = "0.1.0", path = "../../remote/session" }
 signing = { version = "0.1.0", path = "../../security/signing" }

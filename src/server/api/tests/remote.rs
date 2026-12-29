@@ -174,7 +174,14 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
     // Each may only say what it does itself.
     for what in [What::BlankScreens, What::SuspendInput, What::Unspecified] {
         let (what, on) = (what.into(), Some(true));
-        side.link.say(Happened { what, on }).await.unwrap();
+        side.link
+            .say(Happened {
+                what,
+                on,
+                ..Happened::default()
+            })
+            .await
+            .unwrap();
     }
     talk(&mut viewer, &mut side, "hello").await;
     let shown = watch.next_of("remote_session").await;

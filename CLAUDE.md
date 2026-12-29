@@ -112,7 +112,9 @@ src/agent/terminals  terminals on a device
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
 src/agent/sim        simulated devices; bins tls-proxy, load-test and terminal
-src/remote/session   what a session's two ends share: the sealed channel, frames, rate, clocks
+src/remote/session   what a session's two ends share: the sealed channel, frames, rate, clocks,
+                     what travels behind the pictures
+src/remote/files     files and folders from one end of a session to the other
 src/viewer/client    a viewer without its window: link, connection, statistics, headless
 src/viewer/outpost-viewer  the viewer: window, drawing, toolbar, updating itself
 src/server/http      what api, rmm and remote share: Problem errors, extractors,
@@ -160,6 +162,7 @@ just load-test      2,000 simulated agents against a release build, about 20 min
                     `just load-test updates` for updates, about 5;
                     `just load-test remote` for remote desktop sessions, about 7
 just measure-remote this Windows computer's screen in the viewer, and how long each stage took
+just measure-files  how fast files go in a session, and what that does to the pictures
 ```
 
 `DATABASE_URL` defaults to the dev database,

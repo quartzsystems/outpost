@@ -17,15 +17,21 @@ use std::{
 use agent::{Monitor, Sessions};
 use link::Identity;
 use signing::{Command, Purpose};
-use tokio::{sync::watch, task::JoinHandle};
+use tokio::{
+    sync::watch,
+    task::{JoinHandle, spawn_blocking},
+    time::sleep,
+};
 use wire::{
     CommandRefused, Message, OpenRemoteSession, Policy, RemoteTicket, command_refused,
-    remote::SessionOrder, server_message::Body,
+    remote::{RESTART_LIMIT, SessionOrder},
+    server_message::Body,
 };
 
 use crate::{
     session::{self, TURNED_OFF},
     stage::Stage,
+    transfers,
 };
 
 /// A device that is still there after so long does not restart.
@@ -51,6 +57,16 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
     Box::pin(async move {
         // First of all: a device never stays in safe mode by accident.
         stage.begin(&with.state);
+        // Files that are there in part are for a session that goes on after a
+        // restart. If none does, they go.
+        let state = with.state.clone();
+        let sweep = move |except: Option<String>| {
+            let state = state.clone();
+            spawn_blocking(move || transfers::sweep(&state, except.as_deref()))
+        };
+        let mut swept = false;
+        let goes_on = sleep(RESTART_LIMIT);
+        tokio::pin!(goes_on);
         let seen = Seen::load(with.state.join("remote-sessions.json"));
         let mut current: Option<Current> = None;
         loop {
@@ -80,6 +96,7 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                                     before.stop.send_replace(true);
                                     let _ = before.task.await;
                                 }
+                                let _ = sweep(Some(ticket.session_id.clone())).await;
                                 let (stop, stopped) = watch::channel(false);
                                 let session = session::Session {
                                     identity: with.identity.clone(),
@@ -109,7 +126,20 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                     Some(_) => {}
                     None => return,
                 },
-                () = over => current = None,
+                () = over => {
+                    current = None;
+                    // One that is cut off by a restart goes on after it.
+                    if !seen.is_restarting() {
+                        swept = true;
+                        sweep(None);
+                    }
+                }
+                () = &mut goes_on, if !swept => {
+                    swept = true;
+                    if current.is_none() {
+                        sweep(None);
+                    }
+                }
             }
         }
     })
@@ -156,7 +186,7 @@ impl Seen {
     }
 
     /// Whether it is about to go. Not for ever: somebody may have stopped it.
-    fn is_restarting(&self) -> bool {
+    pub fn is_restarting(&self) -> bool {
         let at = self.orders().restarted;
         at.is_some_and(|at| at.elapsed() < STOPPED_AFTER)
     }

@@ -112,7 +112,7 @@ impl Switches {
             Switch::StayAwake => self.keep_awake(set.on),
             Switch::ShareClipboard => self.share_clipboard(set.on),
             // From a newer viewer.
-            Switch::Unspecified => return,
+            Switch::Printing | Switch::Sound | Switch::Unspecified => return,
         };
         if let Err(reason) = &done {
             tracing::warn!(?switch, reason, "a switch does not work");

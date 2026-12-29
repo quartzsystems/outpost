@@ -60,6 +60,12 @@ pub struct Ready {
     pub place: PathBuf,
 }
 
+/// Where the viewer keeps what it has to remember for itself.
+pub fn state() -> PathBuf {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    local.unwrap_or_else(std::env::temp_dir).join("Outpost")
+}
+
 #[cfg(not(windows))]
 pub fn settle() -> Result<Ready, String> {
     Err("On this system the viewer only runs with --headless for now.".into())

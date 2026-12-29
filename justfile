@@ -133,6 +133,11 @@ measure-remote *options: db-up
       OUTPOST_VIEWER_OPTIONS="--record $(cygpath -w "$PWD/.dev/measured.csv") {{options}}" \
       cargo nextest run --cargo-profile measure --locked -p api --test remote_whole --run-ignored only --test-threads 1 --no-capture measure
 
+# How fast files go in a session, and what that does to the pictures;
+# OUTPOST_MEASURE_MB and OUTPOST_MEASURE_FILES say how much.
+measure-files: db-up
+    cargo nextest run --cargo-profile measure --locked -p api --test remote_files --run-ignored only --no-capture measure_files
+
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.
 dev: db-up web-install

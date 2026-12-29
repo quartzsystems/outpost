@@ -3,13 +3,17 @@
 // root directory of this project.
 
 //! What the agent and the viewer share of a remote desktop session: the
-//! encrypted [`channel`] between them, [`frames`] cut in parts and put together
-//! again, copied [`text`], how fast to send ([`rate`]), and measuring ([`timing`]).
+//! encrypted [`channel`] between them and what each says through it ([`line`]),
+//! [`frames`] cut in parts and put together again, copied [`text`], what travels
+//! behind the pictures ([`bulk`]), how fast to send ([`rate`]), and measuring
+//! ([`timing`]).
 //!
 //! Nothing here does any I/O.
 
+pub mod bulk;
 pub mod channel;
 pub mod frames;
+pub mod line;
 pub mod rate;
 pub mod text;
 pub mod timing;

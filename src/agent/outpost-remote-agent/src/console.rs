@@ -2,8 +2,9 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The real stage and kit on Windows: helpers in one of its sessions, with this process's own rights, so that they see the sign-in
-//! screen and requests for permission as well.
+//! The real stage and kit on Windows: helpers in one of its sessions, with
+//! this process's own rights, so that they see the sign-in screen and requests
+//! for permission as well.
 
 use std::{
     fs, io,
@@ -126,6 +127,15 @@ impl Stage for Console {
 
     fn secure_attention(&self) -> Result<(), String> {
         service::attention::send()
+    }
+
+    fn start_folder(&self) -> Option<PathBuf> {
+        let desktop = service::os::console_session().and_then(service::os::desktop_of);
+        desktop.or_else(|| Some(service::os::system_drive()))
+    }
+
+    fn drives(&self) -> Vec<String> {
+        service::os::drives()
     }
 
     fn begin(&self, state: &Path) {

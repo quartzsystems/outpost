@@ -7,17 +7,24 @@
 #![allow(unsafe_code)]
 
 use std::{
+    ffi::OsString,
     fs::{File, OpenOptions},
     mem::offset_of,
-    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{
+        ffi::OsStringExt,
+        fs::OpenOptionsExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
+    path::PathBuf,
     ptr,
     time::Duration,
 };
 
 use windows_sys::Win32::{
     NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2},
-    Storage::FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE},
+    Storage::FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives},
     System::{
+        Com::CoTaskMemFree,
         IO::DeviceIoControl,
         Ioctl::{
             DEVICE_SEEK_PENALTY_DESCRIPTOR, DISK_GEOMETRY_EX, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
@@ -27,10 +34,12 @@ use windows_sys::Win32::{
         RemoteDesktop::{
             WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSConnectSessionW,
             WTSDisconnectSession, WTSEnumerateSessionsW, WTSFreeMemory,
-            WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSUserName,
+            WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSQueryUserToken,
+            WTSUserName,
         },
         SystemInformation::{GetPhysicallyInstalledSystemMemory, GetTickCount64},
     },
+    UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath},
 };
 
 /// The session that has the console. `None` while it changes hands.
@@ -97,6 +106,53 @@ pub fn sessions() -> Option<Vec<Session>> {
         console: console == Some(id),
     });
     Some(sessions.filter(|s| s.user.is_some() || s.console).collect())
+}
+
+/// The desktop folder of a session's user. Only the system may ask; `None` if
+/// nobody is signed in to it.
+pub fn desktop_of(session: u32) -> Option<PathBuf> {
+    let mut token = ptr::null_mut();
+    // SAFETY: the out-pointer is to a live variable of the type it writes.
+    if unsafe { WTSQueryUserToken(session, &raw mut token) } == 0 {
+        return None;
+    }
+    // SAFETY: on success the token is ours to close, which this does once.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let mut path: *mut u16 = ptr::null_mut();
+    // SAFETY: the id is a constant, the token is open, and the out-pointer is
+    // to a live variable.
+    let result =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, token.as_raw_handle(), &raw mut path) };
+    let mut text = Vec::new();
+    if result == 0 && !path.is_null() {
+        // SAFETY: on success `path` is a text that ends with a 0, which is
+        // where this stops.
+        while let letter @ 1.. = unsafe { *path.add(text.len()) } {
+            text.push(letter);
+        }
+    }
+    // SAFETY: Windows wants this freed whether it worked or not; it is not
+    // used again. Freeing nothing is allowed.
+    unsafe { CoTaskMemFree(path.cast()) };
+    let folder = PathBuf::from(OsString::from_wide(&text));
+    folder.is_dir().then_some(folder)
+}
+
+/// The drives there are, as `C:\`.
+pub fn drives() -> Vec<String> {
+    // SAFETY: takes nothing and returns a number.
+    let there = unsafe { GetLogicalDrives() };
+    (b'A'..=b'Z')
+        .enumerate()
+        .filter(|(i, _)| there & (1 << i) != 0)
+        .map(|(_, letter)| format!("{}:\\", char::from(letter)))
+        .collect()
+}
+
+pub fn system_drive() -> PathBuf {
+    let mut drive = std::env::var_os("SystemDrive").unwrap_or_else(|| "C:".into());
+    drive.push("\\");
+    drive.into()
 }
 
 /// Puts a session on the device's own screen; whoever had that is

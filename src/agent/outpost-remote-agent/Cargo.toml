@@ -23,6 +23,7 @@ workspace = true
 [dependencies]
 agent = { path = "../agent" }
 capture = { version = "0.1.0", path = "../../platform/capture" }
+files = { version = "0.1.0", path = "../../remote/files" }
 input = { version = "0.1.0", path = "../../platform/input" }
 link = { version = "0.1.0", path = "../link" }
 serde_json = "1.0.157"

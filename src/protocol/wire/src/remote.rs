@@ -24,6 +24,8 @@ pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub const MAX_PART_BYTES: usize = 32 * 1024;
 /// The largest text that is passed from one clipboard to the other.
 pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+/// The largest copied picture that is passed on, as PNG.
+pub const MAX_PICTURE_BYTES: usize = 20 * 1024 * 1024;
 /// The longest text that is typed, in characters.
 pub const MAX_TYPED: usize = 10_000;
 /// Either side may be gone this long before the session ends.
@@ -40,6 +42,7 @@ pub const HEAD_BYTES: usize = 5;
 
 /// A frame of a session's connection.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Frame {
     Relay(relay::Body),
     /// What was sealed in this epoch.
@@ -93,6 +96,60 @@ impl Relay {
     }
 }
 
+/// What a message counts for beside what it carries. Part of the protocol:
+/// both sides count, and count the same.
+const NAMED: u64 = 256;
+const ENDED: u64 = 64;
+
+/// How much of a message is counted by [`BulkSeen`].
+trait Counts {
+    fn counts(&self) -> u64;
+}
+
+macro_rules! counts {
+    ($($t:ty: |$m:ident| $counts:expr;)*) => {$(
+        impl Counts for $t {
+            fn counts(&self) -> u64 {
+                let $m = self;
+                $counts
+            }
+        }
+    )*};
+}
+
+counts! {
+    ClipboardPart: |m| m.data.len() as u64;
+    BlobPart: |m| m.data.len() as u64;
+    FilePiece: |m| m.data.len() as u64;
+    FileBegin: |_m| NAMED;
+    FileEnd: |_m| ENDED;
+    AllSent: |_m| ENDED;
+    Folder: |m| {
+        let entry = |e: &FolderEntry| (e.name.len() + e.path.len()) as u64 + ENDED;
+        ENDED + m.entries.iter().map(entry).sum::<u64>()
+    };
+}
+
+macro_rules! bulk_bytes {
+    ($message:ty, $body:ident: $($variant:ident)*) => {
+        impl $message {
+            /// How much of this is counted by [`BulkSeen`]; 0 for what goes at
+            /// once.
+            pub fn bulk_bytes(&self) -> u64 {
+                match &self.body {
+                    $(Some($body::Body::$variant(m)) => m.counts(),)*
+                    _ => 0,
+                }
+            }
+        }
+    };
+}
+
+bulk_bytes!(ViewerMessage, viewer_message:
+    ClipboardPart BlobPart FileBegin FilePiece FileEnd AllSent);
+bulk_bytes!(DeviceMessage, device_message:
+    ClipboardPart BlobPart FileBegin FilePiece FileEnd AllSent Folder);
+
 macro_rules! bodies {
     ($message:ident, $module:ident: $($body:ident),+) => {
         $(impl From<$body> for $message {
@@ -106,10 +163,15 @@ macro_rules! bodies {
 bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined, Apart, Ended,
     Ping, Pong, About, Happened, RestartWanted, Restart, Restarting, RestartRefused);
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
-    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch, ClipboardPart, TypeText);
+    PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch,
+    ClipboardPart, TypeText, BulkSeen, ScreenshotWanted, BlobPart, ListFolder, StartTransfer,
+    FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
+    StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
-    Switches, ClipboardPart);
+    Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
+    AllSent, FileOutcome, GoOnFrom, StopTransfer, FileExists, CredentialsState, SoundPart,
+    ShareEnded);
 
 #[cfg(test)]
 mod tests {

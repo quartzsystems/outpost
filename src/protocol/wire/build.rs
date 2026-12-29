@@ -15,6 +15,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .bytes([
             ".outpost.remote.v1.FramePart.data",
             ".outpost.remote.v1.ClipboardPart.data",
+            ".outpost.remote.v1.BlobPart.data",
+            ".outpost.remote.v1.FilePiece.data",
+            ".outpost.remote.v1.SoundPart.data",
         ])
         .compile_fds(files)?;
     Ok(())

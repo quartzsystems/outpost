@@ -17,6 +17,7 @@ mod home;
 mod pane;
 mod place;
 mod ready;
+mod transfers;
 mod ui;
 
 use std::{
@@ -93,6 +94,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
             all: true,
             ..StartStream::default()
         },
+        state: home::state(),
     };
     let record = options
         .record

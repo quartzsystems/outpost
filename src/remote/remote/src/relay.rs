@@ -196,11 +196,38 @@ fn named(who: Who, what: What) -> Option<&'static str> {
     })
 }
 
+/// A device for whoever looks at it in a viewer.
+struct Shown {
+    host_name: String,
+    friendly_name: String,
+    company: String,
+    site: String,
+    operating_system: String,
+    page: String,
+}
+
+impl From<&Device> for Shown {
+    fn from(device: &Device) -> Self {
+        let facts = &device.facts;
+        Self {
+            host_name: facts.host_name.clone(),
+            friendly_name: device.friendly_name.clone(),
+            company: device.company_name.clone(),
+            site: device.site_name.clone(),
+            operating_system: format!("{} {}", facts.os_name, facts.os_version)
+                .trim()
+                .to_owned(),
+            page: format!("/devices/{}", device.short_id),
+        }
+    }
+}
+
 pub struct Session {
     remote: Remote,
     id: RemoteSessionId,
     device: DeviceId,
-    device_name: String,
+    /// What people see of it.
+    shown: Shown,
     company: CompanyId,
     user: UserId,
     user_name: String,
@@ -244,7 +271,7 @@ impl Session {
             remote: remote.clone(),
             id,
             device: device.id,
-            device_name: device.friendly_name.clone(),
+            shown: device.into(),
             company: device.company_id,
             user: user.id,
             user_name: format!("{} {}", user.first_name, user.last_name)
@@ -435,9 +462,14 @@ impl Session {
             session_id: self.id.to_string(),
             secret: secret.clone().into_bytes(),
             device_id: self.device.to_string(),
-            device_name: self.device_name.clone(),
+            device_name: self.shown.friendly_name.clone(),
             device_key: credentials.public_key,
             may_restart,
+            host_name: self.shown.host_name.clone(),
+            company: self.shown.company.clone(),
+            site: self.shown.site.clone(),
+            operating_system: self.shown.operating_system.clone(),
+            page: self.shown.page.clone(),
         };
         if let Some(open) = self.remote.sessions.open().get_mut(&self.id) {
             open.secret = Some(signing::sha256(secret.as_bytes()));
@@ -469,6 +501,8 @@ impl Session {
         let order = SessionOrder {
             viewer_key: self.viewer_key.clone(),
             restarts: self.restarts,
+            user_id: self.user.to_string(),
+            user_name: self.user_name.clone(),
         }
         .encode_to_vec();
         let signature = self.remote.command_keys.sign(&Command {

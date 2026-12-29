@@ -17,6 +17,8 @@ use egui::{
 pub const ACCENT: Color32 = Color32::from_rgb(0x00, 0xd9, 0x92);
 /// What is written on it.
 pub const ON_ACCENT: Color32 = Color32::BLACK;
+/// Mantine's `red.6`, as the web UI writes what went wrong.
+pub const TROUBLE: Color32 = Color32::from_rgb(0xfa, 0x52, 0x52);
 /// Mantine's `dark.0`: text.
 pub const TEXT: Color32 = Color32::from_rgb(0xc9, 0xc9, 0xc9);
 /// `dark.2`: text that is less important.

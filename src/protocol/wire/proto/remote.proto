@@ -23,6 +23,11 @@ message SessionOrder {
   bytes viewer_key = 1;
   // How often the device was restarted in this session, and is called again.
   uint32 restarts = 2;
+  // Whose session it is: what is kept on the device for a technician is kept
+  // for this one.
+  string user_id = 3;
+  // As people know them.
+  string user_name = 4;
 }
 
 // From the viewer to the server, first on every connection.
@@ -82,6 +87,13 @@ message ViewerWelcome {
   bytes device_key = 5;
   // Whether this user may restart the device.
   bool may_restart = 6;
+  // For people: `device_name` is the one it was given in Outpost, this its own.
+  string host_name = 7;
+  string company = 8;
+  string site = 9;
+  string operating_system = 10;
+  // Of its page in the web UI, from the server's address on.
+  string page = 11;
 }
 
 // The server has a newer viewer. The ticket is still good.
@@ -152,12 +164,54 @@ enum What {
   WHAT_SECURE_ATTENTION = 5;
   WHAT_SHARE_CLIPBOARD = 6;
   WHAT_TYPE_CLIPBOARD = 7;
+  WHAT_PRINTING = 8;
+  WHAT_SOUND = 9;
+  WHAT_SHARE_SCREEN = 10;
+  // One file has arrived whole, on the device or from it (`file`).
+  WHAT_FILE = 11;
+  // A transfer is over (`transfer`).
+  WHAT_TRANSFER = 12;
+  WHAT_CREDENTIALS_STORED = 13;
+  WHAT_CREDENTIALS_SENT = 14;
+  WHAT_CREDENTIALS_FORGOTTEN = 15;
+  // Something was printed (`pages`).
+  WHAT_PRINTED = 16;
+  // From the viewer, once it has the picture.
+  WHAT_SCREENSHOT = 17;
+}
+
+// A file that went from one side to the other, as the device knows it.
+message FileMoved {
+  bool to_device = 1;
+  // Its whole path on the device.
+  string path = 2;
+  uint64 size = 3;
+  bytes sha256 = 4;
+  // Which one it is: it may be told of twice.
+  uint64 transfer = 5;
+  uint64 index = 6;
+}
+
+message TransferMoved {
+  bool to_device = 1;
+  // The folder on the device it went to or came from.
+  string folder = 2;
+  uint64 files = 3;
+  uint64 bytes = 4;
+  // Files that did not arrive.
+  uint64 failed = 5;
+  // How it ended: "done", "cancelled" or why it could not go on.
+  string ended = 6;
+  uint64 transfer = 7;
 }
 
 message Happened {
   What what = 1;
   // On or off, for what can be switched.
   optional bool on = 2;
+  FileMoved file = 3;
+  TransferMoved transfer = 4;
+  uint32 pages = 5;
 }
 
 message About {
@@ -193,6 +247,28 @@ message ViewerMessage {
     // Something was copied at the viewer.
     ClipboardPart clipboard_part = 21;
     TypeText type_text = 22;
+    // How much of what travels behind the pictures has arrived.
+    BulkSeen bulk_seen = 11;
+    ScreenshotWanted screenshot_wanted = 12;
+    BlobPart blob_part = 23;
+    // Files; see below.
+    ListFolder list_folder = 30;
+    StartTransfer start_transfer = 31;
+    FileBegin file_begin = 32;
+    FilePiece file_piece = 33;
+    FileEnd file_end = 34;
+    AllSent all_sent = 35;
+    FileOutcome file_outcome = 36;
+    GoOnFrom go_on_from = 37;
+    StopTransfer stop_transfer = 38;
+    Decide decide = 39;
+    StoreCredentials store_credentials = 40;
+    SendCredentials send_credentials = 41;
+    ForgetCredentials forget_credentials = 42;
+    // The technician's own screen.
+    ShareStarted share_started = 50;
+    FramePart share_part = 51;
+    ShareStopped share_stopped = 52;
   }
 }
 
@@ -228,6 +304,9 @@ message StartStream {
   bool previews = 10;
   // What the viewer can decode; none: H.264.
   repeated Codec codecs = 11;
+  // The viewer says how much has arrived of what travels behind the pictures.
+  // One that does not is an older one, and is sent nothing but copied text.
+  bool counts_bulk = 12;
 }
 
 message KeyFrameWanted {
@@ -311,6 +390,10 @@ enum Switch {
   // What is copied on one side is on the other's clipboard. The only one that
   // is on from the start.
   SWITCH_SHARE_CLIPBOARD = 4;
+  // The device has a printer whose pages come to the viewer.
+  SWITCH_PRINTING = 5;
+  // What the device plays is heard at the viewer.
+  SWITCH_SOUND = 6;
 }
 
 // A part of a text that was copied. Parts come in order, and a text begins
@@ -357,6 +440,25 @@ message DeviceMessage {
     Switches switches = 20;
     // Something was copied at the device.
     ClipboardPart clipboard_part = 21;
+    BulkSeen bulk_seen = 12;
+    Abilities abilities = 13;
+    BlobPart blob_part = 23;
+    // Files; see below.
+    Folder folder = 30;
+    FileBegin file_begin = 32;
+    FilePiece file_piece = 33;
+    FileEnd file_end = 34;
+    AllSent all_sent = 35;
+    FileOutcome file_outcome = 36;
+    GoOnFrom go_on_from = 37;
+    StopTransfer stop_transfer = 38;
+    FileExists file_exists = 39;
+    CredentialsState credentials_state = 40;
+    SoundPart sound_part = 45;
+    // About the technician's own screen, which is shown here.
+    FrameSeen share_seen = 50;
+    KeyFrameWanted share_key_frame_wanted = 51;
+    ShareEnded share_ended = 52;
   }
 }
 
@@ -518,4 +620,261 @@ message Usage {
   // Of one core.
   float cpu_percent = 1;
   uint64 memory_bytes = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Behind the pictures, both ways. Files, copied pictures, screenshots and
+// printed pages are sent while there is nothing else to send, and only so
+// much at a time that they do not make the pictures wait (see
+// session::bulk). For that whoever takes them says how much has come.
+
+// Bytes since the two were joined, as wire's bulk_bytes() counts them.
+message BulkSeen {
+  uint64 bytes = 1;
+}
+
+// What this device can do beyond showing its screen. One that does not say it
+// has an older agent.
+message Abilities {
+  bool files = 1;
+  bool screenshots = 2;
+  bool clipboard_pictures = 3;
+  bool credentials = 4;
+  bool show_screen = 5;
+  // What it can decode.
+  repeated Codec codecs = 6;
+}
+
+// A part of something that arrives whole or not at all: another of its kind
+// takes its place. Parts come in order.
+message BlobPart {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A picture that was copied, as PNG.
+    KIND_CLIPBOARD_PICTURE = 1;
+    // Answers ScreenshotWanted, as PNG.
+    KIND_SCREENSHOT = 2;
+    // Pages somebody printed, as PDF.
+    KIND_PRINTED = 3;
+  }
+  Kind kind = 1;
+  // Of this one, among all of its kind.
+  uint32 number = 2;
+  uint64 size = 3;
+  uint64 offset = 4;
+  bytes data = 5;
+  // What it is called, for printed pages.
+  string name = 6;
+  uint32 pages = 7;
+}
+
+// The next whole picture of this display, exactly as it is.
+message ScreenshotWanted {
+  uint32 display = 1;
+  uint32 number = 2;
+}
+
+// 20 ms of what the device plays: Opus, two channels at 48 kHz.
+message SoundPart {
+  uint64 number = 1;
+  // By the device's clock.
+  int64 captured_us = 2;
+  bytes data = 3;
+  // How loud it is where it comes from: nothing was heard, so nothing was sent
+  // since the last one.
+  bool after_silence = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Files.
+//
+// The viewer starts every transfer. Whoever has the files sends them one after
+// the other without waiting: FileBegin, pieces, FileEnd with what they hash
+// to. Whoever takes them answers each with a FileOutcome. After the connection
+// was lost the viewer starts the same transfer again, and whoever takes the
+// files says from where to go on (GoOnFrom).
+
+message ListFolder {
+  uint32 request = 1;
+  // Empty: the drives. Not looked at if `start`.
+  string path = 2;
+  // Wherever it is best to begin.
+  bool start = 3;
+}
+
+// In as many as it takes; the last has `last`.
+message Folder {
+  uint32 request = 1;
+  string path = 2;
+  // The folder it is in; empty: the drives.
+  string parent = 3;
+  repeated FolderEntry entries = 4;
+  bool last = 5;
+  // Why it cannot be read, for people.
+  string trouble = 6;
+}
+
+message FolderEntry {
+  string name = 1;
+  // Its whole path.
+  string path = 2;
+  bool folder = 3;
+  uint64 size = 4;
+  // In seconds since 1970; 0: unknown.
+  int64 modified = 5;
+}
+
+message StartTransfer {
+  // Random, made by the viewer.
+  uint64 transfer = 1;
+  bool to_device = 2;
+  // On the device: the folder to write into, or what to send.
+  string folder = 3;
+  repeated string sources = 4;
+  // It was begun before. The first file whose outcome the viewer does not
+  // know, if the viewer sends.
+  bool again = 5;
+  uint64 unknown_from = 6;
+  // If the viewer takes the files: from where to go on.
+  GoOnFrom go_on_from = 7;
+}
+
+message GoOnFrom {
+  uint64 transfer = 1;
+  // The file, and how much of it is there. 0 and 0: from the beginning.
+  uint64 index = 2;
+  uint64 offset = 3;
+  // Of that file, so that it is not another one by now.
+  uint64 size = 4;
+  int64 modified_ns = 5;
+  string path = 6;
+}
+
+message FileBegin {
+  uint64 transfer = 1;
+  // Counts every file and folder of a transfer.
+  uint64 index = 2;
+  // From the folder written into, its parts between slashes.
+  string path = 3;
+  bool folder = 4;
+  uint64 size = 5;
+  // In nanoseconds since 1970; 0: unknown.
+  int64 modified_ns = 6;
+  // Pieces go on from here.
+  uint64 offset = 7;
+  // What all files are together, once that is known; 0 before.
+  uint64 all_files = 8;
+  uint64 all_bytes = 9;
+  // Where it is on the side it comes from.
+  string source = 10;
+}
+
+message FilePiece {
+  uint64 transfer = 1;
+  uint64 index = 2;
+  uint64 offset = 3;
+  bytes data = 4;
+}
+
+message FileEnd {
+  uint64 transfer = 1;
+  uint64 index = 2;
+  bytes sha256 = 3;
+  // Why it could not be read to its end, for people.
+  string trouble = 4;
+}
+
+// So many files and folders there were.
+message AllSent {
+  uint64 transfer = 1;
+  uint64 count = 2;
+}
+
+message FileOutcome {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_STORED = 1;
+    OUTCOME_SKIPPED = 2;
+    OUTCOME_FAILED = 3;
+  }
+  uint64 transfer = 1;
+  uint64 index = 2;
+  Outcome outcome = 3;
+  // Where it is now.
+  string path = 4;
+  // Why it is not, for people.
+  string trouble = 5;
+  // As FileBegin and FileEnd had it.
+  string source = 6;
+  uint64 size = 7;
+  bytes sha256 = 8;
+  bool folder = 9;
+}
+
+// From whoever will not go on: what is there in part is removed. From whoever
+// takes the files also once all have their outcome.
+message StopTransfer {
+  uint64 transfer = 1;
+  // For people; empty: somebody has cancelled it, unless it is `done`.
+  string trouble = 2;
+  bool done = 3;
+}
+
+enum Existing {
+  EXISTING_UNSPECIFIED = 0;
+  EXISTING_REPLACE = 1;
+  EXISTING_KEEP_BOTH = 2;
+  EXISTING_SKIP = 3;
+}
+
+// There is a file of this name already.
+message FileExists {
+  uint64 transfer = 1;
+  uint64 index = 2;
+  string path = 3;
+  uint64 size = 4;
+  int64 modified_ns = 5;
+  uint64 new_size = 6;
+  int64 new_modified_ns = 7;
+}
+
+message Decide {
+  uint64 transfer = 1;
+  uint64 index = 2;
+  Existing existing = 3;
+  // The same for all others of this transfer.
+  bool all = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Credentials: kept on the device, for this session's technician only.
+
+message StoreCredentials {
+  string user = 1;
+  string password = 2;
+  string domain = 3;
+}
+message SendCredentials {}
+message ForgetCredentials {}
+
+message CredentialsState {
+  // Never what they are.
+  bool stored = 1;
+  // Why the last wish did not come true, for people.
+  string trouble = 2;
+}
+
+// ---------------------------------------------------------------------------
+// The technician's own screen, shown at the device.
+
+message ShareStarted {
+  Codec codec = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+}
+message ShareStopped {}
+
+message ShareEnded {
+  // For people; empty: whoever is there closed the window.
+  string reason = 1;
 }

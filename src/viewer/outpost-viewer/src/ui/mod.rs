@@ -4,6 +4,7 @@
 
 //! What is drawn over the picture and around it.
 
+pub mod files;
 pub mod icons;
 pub mod overlay;
 pub mod parts;

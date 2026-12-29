@@ -6,7 +6,7 @@
 
 use std::{
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, Weak},
     thread,
 };
@@ -39,6 +39,11 @@ pub trait Stage: Send + Sync {
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper>;
     /// Ctrl+Alt+Del. An error is for the person at the viewer.
     fn secure_attention(&self) -> Result<(), String>;
+    /// Where somebody who looks for a file begins: at the desktop of whoever is
+    /// signed in at the console.
+    fn start_folder(&self) -> Option<PathBuf>;
+    /// The drives there are, as paths.
+    fn drives(&self) -> Vec<String>;
     /// The agent has started: takes back what must not outlive a restart, or
     /// an agent that ended without doing so. What there is to know about that
     /// is in the directory `state`.
@@ -62,6 +67,8 @@ pub struct InProcess(
     Arc<Mutex<Vec<PretendSession>>>,
     Arc<Mutex<Restarts>>,
     Arc<Mutex<Weak<Pipe>>>,
+    /// The folder that is its only drive.
+    Arc<Mutex<Option<PathBuf>>>,
 );
 
 /// What a helper is told through, until it is killed.
@@ -106,7 +113,13 @@ impl InProcess {
             Arc::new(Mutex::new(vec![PretendSession { about, kit }])),
             Arc::default(),
             Arc::default(),
+            Arc::default(),
         )
+    }
+
+    /// Its files are those in this folder.
+    pub fn has_files_in(&self, folder: &Path) {
+        *self.3.lock().unwrap_or_else(|p| p.into_inner()) = Some(folder.to_owned());
     }
 
     /// The running helper is gone, and nobody had asked it to go. A thread
@@ -172,6 +185,15 @@ impl Stage for InProcess {
         Err("there is nobody to call here".into())
     }
 
+    fn start_folder(&self) -> Option<PathBuf> {
+        self.3.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn drives(&self) -> Vec<String> {
+        let folder = self.start_folder();
+        folder.iter().map(|f| files::shown(f)).collect()
+    }
+
     fn begin(&self, _state: &Path) {}
 
     fn restart(&self, safe_mode: bool, _state: &Path) -> Result<(), String> {
@@ -211,6 +233,14 @@ impl Stage for NoScreen {
 
     fn secure_attention(&self) -> Result<(), String> {
         Err("this system has none".into())
+    }
+
+    fn start_folder(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn drives(&self) -> Vec<String> {
+        vec!["/".into()]
     }
 
     fn begin(&self, _state: &Path) {}

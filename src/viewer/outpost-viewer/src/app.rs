@@ -12,6 +12,7 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::File,
     io::BufWriter,
+    path::PathBuf,
     rc::Rc,
     sync::{Arc, mpsc::Sender},
     thread::JoinHandle,
@@ -35,7 +36,7 @@ use winit::{
     window::{Window, WindowId},
 };
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions,
+    Abilities, Codec, CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions,
     PointerButton, PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch,
     StartStream, StreamStarted, SwitchState, TypeText, Usage, ViewerMessage, What,
     pointer_button::Button,
@@ -47,6 +48,7 @@ use crate::{
     draw::Gpu,
     home,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
+    transfers::{self, Next, Purpose},
     ui::{
         overlay::Numbers,
         toolbar::{self, View, Wish},
@@ -73,6 +75,10 @@ pub enum Happened {
     /// Something was copied on this computer.
     #[cfg(windows)]
     Copied(input::clipboard::Copied),
+    /// These were picked on this computer, to be sent.
+    Picked(Vec<PathBuf>),
+    /// Into this folder here goes what is received.
+    Placed(Vec<String>, PathBuf),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),
 }
@@ -151,6 +157,11 @@ pub struct App {
     shape: Option<CursorShape>,
     /// What is asked in the first window.
     asking: Option<Asking>,
+    files: transfers::State,
+    /// What the device can do; `None` until it has said.
+    abilities: Option<Abilities>,
+    /// These were just dropped onto the picture.
+    dropped: Vec<PathBuf>,
     state: State,
     /// A newer viewer is being fetched.
     updating: bool,
@@ -206,6 +217,9 @@ impl App {
             cursors: HashMap::new(),
             shape: None,
             asking: None,
+            files: transfers::State::default(),
+            abilities: None,
+            dropped: Vec::new(),
             state: State::Connecting,
             updating: false,
             device: String::new(),
@@ -375,6 +389,18 @@ impl App {
             message,
             notice: self.notice.as_ref().map(|(text, _)| text.as_str()),
             numbers: &self.numbers,
+            files: &self.files,
+            no_files: self.no_files(),
+            device: &self.device,
+        }
+    }
+
+    /// Why there is no File Transfer, for people.
+    fn no_files(&self) -> Option<&'static str> {
+        match &self.abilities {
+            _ if self.state != State::Joined => Some("The device is not there."),
+            Some(a) if a.files => None,
+            _ => Some("The device's agent is too old for this. It updates itself soon."),
         }
     }
 
@@ -538,6 +564,7 @@ impl App {
                     State::Ended(reason) => {
                         self.report.ended.clone_from(reason);
                         self.asking = None;
+                        self.files.over();
                     }
                     _ => {}
                 }
@@ -554,6 +581,7 @@ impl App {
             Event::Device(id, name) => {
                 self.device = name;
                 self.memory = Memory::of(&id);
+                self.files.last = self.memory.as_ref().and_then(Memory::folder);
                 self.titles();
             }
             Event::MayRestart(may) => self.may_restart = may,
@@ -608,6 +636,18 @@ impl App {
                 drop(text);
                 return;
             }
+            Event::Abilities(abilities) => self.abilities = Some(abilities),
+            Event::Transfer(transfer) => self.files.transfer(transfer),
+            Event::FileFailed(outcome) => self.files.failed(&outcome),
+            Event::Exists(exists) => {
+                self.files.exists(exists);
+                self.keys();
+            }
+            Event::Folder(folder) => {
+                if let Some(next) = self.files.folder(folder) {
+                    self.next(next);
+                }
+            }
             Event::Notice(text) => {
                 self.report.notices.push(text.clone());
                 self.say_notice(text);
@@ -623,6 +663,78 @@ impl App {
                 return;
             }
         }
+        self.redraw();
+    }
+
+    fn next(&mut self, next: Next) {
+        match next {
+            Next::Ask(asked) => self.tell(asked),
+            Next::Do(files) => {
+                let _ = self.say.send(Command::Files(files));
+            }
+            Next::Remember(folder) => {
+                if let Some(memory) = &self.memory {
+                    memory.keep_folder(&folder);
+                }
+            }
+            #[cfg(windows)]
+            Next::PickFiles => self.pick("Send Files", |d| d.pick_files().map(Happened::Picked)),
+            #[cfg(windows)]
+            Next::PickFolder => self.pick("Send Folder", |d| {
+                d.pick_folder().map(|f| Happened::Picked(vec![f]))
+            }),
+            #[cfg(windows)]
+            Next::PickPlace(sources) => self.pick("Receive into", |d| {
+                d.pick_folder().map(|f| Happened::Placed(sources, f))
+            }),
+            #[cfg(windows)]
+            Next::Reveal(path) => {
+                use std::os::windows::process::CommandExt;
+                // A path has no quotation marks in it.
+                let shown = std::process::Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{path}\""))
+                    .spawn();
+                if let Err(e) = shown {
+                    self.say_notice(format!("The folder cannot be shown: {e}."));
+                }
+            }
+            #[cfg(not(windows))]
+            _ => self.say_notice("This system's files cannot be chosen yet."),
+        }
+    }
+
+    /// Asks for something on this computer, in Windows' own dialog, while the
+    /// session goes on.
+    #[cfg(windows)]
+    fn pick(
+        &self,
+        title: &str,
+        ask: impl FnOnce(rfd::FileDialog) -> Option<Happened> + Send + 'static,
+    ) {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(pane) = self.panes.first() {
+            dialog = dialog.set_parent(&*pane.window);
+        }
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Some(picked) = ask(dialog) {
+                let _ = proxy.send_event(picked);
+            }
+        });
+    }
+
+    /// Asks for the folder on the device to put these into.
+    fn send(&mut self, sources: Vec<PathBuf>) {
+        if let Some(why) = self.no_files() {
+            return self.say_notice(why);
+        }
+        let next = self.files.browse(Purpose::Send(sources));
+        if let Some(main) = self.panes.first_mut() {
+            main.strip.open = None;
+            main.window.focus_window();
+        }
+        self.next(next);
+        self.keys();
         self.redraw();
     }
 
@@ -802,6 +914,7 @@ impl App {
         let _ = self.say.send(Command::Note(wire::remote::Happened {
             what: What::SuspendInput.into(),
             on: Some(on),
+            ..wire::remote::Happened::default()
         }));
         self.redraw();
     }
@@ -811,7 +924,8 @@ impl App {
         #[cfg(windows)]
         for pane in &self.panes {
             if let Some(keyboard) = &pane.keyboard {
-                keyboard.take(self.acts() && !self.keys_freed && self.asking.is_none());
+                let asks = self.asking.is_some() || self.files.is_modal();
+                keyboard.take(self.acts() && !self.keys_freed && !asks);
             }
         }
     }
@@ -953,6 +1067,7 @@ impl App {
             return;
         }
         self.counted = Some(now);
+        self.files.count();
         if let Some(used) = service::usage::now()
             && let Some((at, cpu)) = self.used.replace((now, used.cpu))
         {
@@ -1205,6 +1320,13 @@ impl App {
 
     fn wish(&mut self, wish: Wish, from: WindowId, event_loop: &ActiveEventLoop) {
         match wish {
+            Wish::Files(wish) => {
+                for next in self.files.wish(wish) {
+                    self.next(next);
+                }
+                self.keys();
+                self.redraw();
+            }
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));
@@ -1339,6 +1461,10 @@ impl ApplicationHandler<Happened> for App {
             Happened::Key(pressed) => self.key(pressed),
             #[cfg(windows)]
             Happened::Copied(copied) => self.copied(copied),
+            Happened::Picked(sources) => self.send(sources),
+            Happened::Placed(sources, folder) => {
+                self.next(Next::Do(client::Files::Receive(sources, folder)));
+            }
             Happened::Updated(Ok(())) => {
                 self.start_again = true;
                 event_loop.exit();
@@ -1384,6 +1510,7 @@ impl ApplicationHandler<Happened> for App {
                 self.moves();
                 self.wheel(i, delta);
             }
+            WindowEvent::DroppedFile(path) => self.dropped.push(path),
             WindowEvent::Focused(true) => self.focused = Some(id),
             WindowEvent::Focused(false) => {
                 pane.pressed.clear();
@@ -1395,6 +1522,11 @@ impl ApplicationHandler<Happened> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.moves();
+        // Windows tells of them one after the other.
+        if !self.dropped.is_empty() {
+            let dropped = std::mem::take(&mut self.dropped);
+            self.send(dropped);
+        }
         if self.plan.until.is_some_and(|at| at <= Instant::now()) {
             return event_loop.exit();
         }

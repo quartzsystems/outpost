@@ -22,7 +22,9 @@ use link::{
     remote::{Receiver, Sender, connect_device},
 };
 use session::{
+    bulk::Item,
     channel::{Agreed, Half, Opener, Sealer, Side},
+    line::Line,
     timing::now_us,
 };
 use signing::{Command, Purpose, SessionKey};
@@ -34,17 +36,19 @@ use tokio::{
 use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
-        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, Happened, LogonSession,
-        LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused, Restarting,
-        SessionOrder, SetSwitch, StartStream, Switch, SwitchState, Time, ViewerMessage, What,
-        device_message, relay, viewer_message,
+        AWAY_LIMIT, Abilities, About, Codec, DeviceKey, DeviceMessage, Ended, Frame, Happened,
+        LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused,
+        Restarting, SessionOrder, SetSwitch, StartStream, Switch, SwitchState, Time, ViewerMessage,
+        What, device_message, relay, viewer_message,
     },
 };
 
 use crate::{
     orders::{Seen, allowed},
     pipe,
+    records::Records,
     stage::{Helper, Stage},
+    transfers::{Files, notes_in},
 };
 
 pub const TURNED_OFF: &str = "this device's policy has Remote Access off";
@@ -74,15 +78,13 @@ pub struct Session {
 }
 
 /// What the connection's writing half is told.
-enum Say {
+pub enum Say {
     /// The two are joined: seal with this from now on.
     Joined(Sealer),
     /// The other side is gone for now.
     Apart,
     /// Sealed, before any picture.
     Now(DeviceMessage),
-    /// For the server's record.
-    Used(What),
     /// Whether the device restarts now; if not, why.
     Restarts(Result<(), String>),
 }
@@ -140,7 +142,22 @@ impl Session {
 
         let (output, mut shown) = mpsc::channel(8);
         let helpers = Helpers::new(this.stage.clone(), output);
-        let helpers = &helpers;
+        let (line, records) = (Arc::new(Line::default()), Arc::new(Records::default()));
+        let files = Files::new(
+            line.clone(),
+            records.clone(),
+            this.stage.clone(),
+            this.seen.clone(),
+            notes_in(&this.state),
+            this.ticket.session_id.clone(),
+        );
+        let parts = Parts {
+            helpers,
+            line,
+            records,
+            files,
+        };
+        let helpers = &parts.helpers;
         let connected = async {
             let mut until = Instant::now() + AWAY_LIMIT;
             loop {
@@ -150,7 +167,7 @@ impl Session {
                         if to.send(Relay::from(key.clone()).to_frame()).await.is_ok() {
                             let ended = talk(
                                 &this,
-                                helpers,
+                                &parts,
                                 &mut agreed,
                                 &mut shown,
                                 to,
@@ -162,6 +179,7 @@ impl Session {
                             }
                             until = Instant::now() + AWAY_LIMIT;
                         }
+                        parts.line.behind.apart();
                         helpers.pause();
                     }
                     Err(e) => tracing::warn!(error = %e, "cannot connect for a session"),
@@ -180,6 +198,8 @@ impl Session {
             _ = stopped.wait_for(|s| *s) => {}
         }
         helpers.leave().await;
+        let files = parts.files;
+        let _ = spawn_blocking(move || drop(files)).await;
         Ok(())
     }
 }
@@ -216,14 +236,24 @@ impl Session {
 /// Carries both directions until the connection is lost or the session over.
 async fn talk(
     session: &Arc<Session>,
-    helpers: &Helpers,
+    parts: &Parts,
     agreed: &mut Agreed,
     shown: &mut mpsc::Receiver<DeviceMessage>,
     mut to: Sender,
     mut from: Receiver,
     policy: &mut watch::Receiver<Option<Policy>>,
 ) -> End {
+    let Parts {
+        helpers,
+        line,
+        records,
+        ..
+    } = parts;
     let (say, mut said) = mpsc::unbounded_channel();
+    line.begin(move |message| {
+        let _ = say.send(message);
+    });
+    records.again();
     let write = async {
         let mut sealer: Option<Sealer> = None;
         let mut ping = Instant::now() + HEARTBEAT_EVERY;
@@ -246,10 +276,6 @@ async fn talk(
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
                         None => continue,
                     },
-                    Some(Say::Used(what)) => {
-                        let what = what.into();
-                        Relay::from(Happened { what, on: None }).to_frame()
-                    }
                     // The connection is closed at once: Windows ends it soon.
                     Some(Say::Restarts(Ok(()))) => {
                         let _ = to.send(Relay::from(Restarting {}).to_frame()).await;
@@ -260,14 +286,36 @@ async fn talk(
                     }
                     None => return End::Lost,
                 },
+                seen = line.next_seen(), if sealer.is_some() => {
+                    match sealer.as_mut().map(|s| s.seal(&DeviceMessage::from(seen))) {
+                        Some(Ok(frame)) => frame,
+                        Some(Err(e)) => return End::Over(Some(e.to_string())),
+                        None => continue,
+                    }
+                }
                 Some(mut message) = shown.recv() => {
-                    for relay in helpers.for_the_record(&message) {
+                    // What was copied has its turn behind the pictures.
+                    let message = match message.body.take() {
+                        Some(device_message::Body::ClipboardPart(part)) => {
+                            line.behind.send([Item::Clipboard(part)]);
+                            continue;
+                        }
+                        Some(device_message::Body::BlobPart(part)) => {
+                            line.behind.send([Item::Blob(part)]);
+                            continue;
+                        }
+                        body => {
+                            message.body = body;
+                            &mut message
+                        }
+                    };
+                    for relay in helpers.for_the_record(message) {
                         if to.send(relay.to_frame()).await.is_err() {
                             return End::Lost;
                         }
                     }
-                    helpers.passed(&mut message);
-                    match sealer.as_mut().map(|s| s.seal(&message)) {
+                    helpers.passed(message);
+                    match sealer.as_mut().map(|s| s.seal(message)) {
                         Some(Ok(frame)) => frame,
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
                         None => continue,
@@ -277,6 +325,14 @@ async fn talk(
                     ping = Instant::now() + HEARTBEAT_EVERY;
                     Relay::from(Ping {}).to_frame()
                 }
+                happened = records.next() => Relay::from(happened).to_frame(),
+                item = line.next_item(), if sealer.is_some() => {
+                    match sealer.as_mut().map(|s| s.seal(&item.from_device())) {
+                        Some(Ok(frame)) => frame,
+                        Some(Err(e)) => return End::Over(Some(e.to_string())),
+                        None => continue,
+                    }
+                }
             };
             if to.send(frame).await.is_err() {
                 return End::Lost;
@@ -285,6 +341,8 @@ async fn talk(
     };
     let read = async {
         let mut opener: Option<Opener> = None;
+        // The viewer knows what this device can do.
+        let mut greeted = false;
         loop {
             let Ok(frame) = from.next().await else {
                 return End::Lost;
@@ -294,23 +352,26 @@ async fn talk(
                     relay::Body::Joined(j) => match agreed.enter(j.epoch) {
                         Ok((sealer, o)) => {
                             opener = Some(o);
-                            let _ = say.send(Say::Joined(sealer));
+                            greeted = false;
+                            line.joined();
+                            line.say(Say::Joined(sealer));
                         }
                         Err(e) => return End::Over(Some(e.to_string())),
                     },
                     relay::Body::Apart(_) => {
                         opener = None;
-                        let _ = say.send(Say::Apart);
+                        line.behind.apart();
+                        line.say(Say::Apart);
                         helpers.pause();
                     }
                     relay::Body::Restart(restart) => {
-                        let (session, say) = (session.clone(), say.clone());
+                        let (session, line) = (session.clone(), line.clone());
                         spawn_blocking(move || {
                             let done = session.restart(&restart);
                             if let Err(reason) = &done {
                                 tracing::warn!(reason, "the device is not restarted");
                             }
-                            let _ = say.send(Say::Restarts(done));
+                            line.say(Say::Restarts(done));
                         });
                     }
                     relay::Body::Ended(e) => {
@@ -327,7 +388,7 @@ async fn talk(
                     let message =
                         opened.and_then(|m| ViewerMessage::decode(m).map_err(|e| e.to_string()));
                     match message {
-                        Ok(message) => heard(helpers, message, &say),
+                        Ok(message) => heard(parts, message, &mut greeted),
                         Err(e) => return End::Over(Some(e)),
                     }
                 }
@@ -355,31 +416,80 @@ async fn talk(
     end
 }
 
-fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<Say>) {
+/// What a session works with, whatever becomes of its connection.
+struct Parts {
+    helpers: Helpers,
+    line: Arc<Line<Say>>,
+    records: Arc<Records>,
+    files: Files,
+}
+
+impl Parts {
+    /// For the server's record.
+    fn used(&self, what: What) {
+        self.records.add(Happened {
+            what: what.into(),
+            ..Happened::default()
+        });
+    }
+}
+
+fn abilities() -> Abilities {
+    Abilities {
+        files: true,
+        codecs: vec![Codec::H264.into(), Codec::Tiles.into()],
+        ..Abilities::default()
+    }
+}
+
+fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
     use viewer_message::Body;
+    let Parts {
+        helpers,
+        line,
+        files,
+        ..
+    } = parts;
+    let receipt = line.taken.receipt(message.bulk_bytes());
     match message.body {
         Some(Body::TimeAsked(t)) => {
             let time = Time {
                 asked_us: t.asked_us,
                 answered_us: now_us(),
             };
-            let _ = say.send(Say::Now(time.into()));
+            line.say(Say::Now(time.into()));
         }
         Some(Body::SecureAttention(_)) => {
-            let _ = say.send(Say::Used(What::SecureAttention));
-            let (stage, say) = (helpers.stage.clone(), say.clone());
+            parts.used(What::SecureAttention);
+            let (stage, line) = (helpers.stage.clone(), line.clone());
             spawn_blocking(move || {
                 if let Err(reason) = stage.secure_attention() {
                     tracing::warn!(reason, "Ctrl+Alt+Del was not sent");
                     let text = format!("Ctrl+Alt+Del was not sent: {reason}.");
-                    let _ = say.send(Say::Now(Notice { text }.into()));
+                    line.say(Say::Now(Notice { text }.into()));
                 }
             });
         }
+        Some(Body::BulkSeen(seen)) => line.behind.seen(seen.bytes, now_us()),
+        Some(
+            body @ (Body::ListFolder(_)
+            | Body::StartTransfer(_)
+            | Body::FileBegin(_)
+            | Body::FilePiece(_)
+            | Body::FileEnd(_)
+            | Body::AllSent(_)
+            | Body::FileOutcome(_)
+            | Body::StopTransfer(_)
+            | Body::Decide(_)),
+        ) => files.heard(body, receipt),
         // An empty message has a meaning of its own between us and the helper.
         None => {}
         Some(body) => {
             if let Body::StartStream(start) = &body {
+                if start.counts_bulk && !std::mem::replace(greeted, true) {
+                    line.say(Say::Now(abilities().into()));
+                    line.behind.counted();
+                }
                 *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());
                 let session = start.windows_session;
                 helpers.wanted.store(session, Ordering::Relaxed);
@@ -389,7 +499,7 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
                 helpers.switches().wanted.insert(set.switch(), set.on);
             }
             if let Body::TypeText(_) = &body {
-                let _ = say.send(Say::Used(What::TypeClipboard));
+                parts.used(What::TypeClipboard);
             }
             helpers.tell(ViewerMessage { body: Some(body) });
         }
@@ -433,12 +543,15 @@ impl Switched {
                 Switch::BlankScreens => What::BlankScreens,
                 Switch::StayAwake => What::StayAwake,
                 Switch::ShareClipboard => What::ShareClipboard,
+                Switch::Printing => What::Printing,
+                Switch::Sound => What::Sound,
                 Switch::Unspecified => continue,
             };
             if changed {
                 self.happened.push(Happened {
                     what: what.into(),
                     on: Some(state.on),
+                    ..Happened::default()
                 });
             }
         }
