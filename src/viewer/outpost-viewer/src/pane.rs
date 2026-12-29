@@ -17,7 +17,9 @@ use egui::{Color32, Rect, TextureHandle, ViewportId, pos2};
 use session::timing::now_us;
 use wgpu::Surface;
 use winit::window::{Fullscreen, Window};
-use wire::remote::{CursorMoved, CursorShape, Display, pointer_button::Button};
+use wire::remote::{
+    CursorMoved, CursorShape, Display, LogonSessions, Quality, pointer_button::Button,
+};
 
 use crate::{
     draw::{Canvas, Gpu},
@@ -26,7 +28,7 @@ use crate::{
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
         theme,
-        toolbar::{self, Monitor, View, Wish},
+        toolbar::{self, About, Monitor, View, Wish},
     },
 };
 
@@ -69,6 +71,10 @@ pub struct Scene<'a> {
     /// Those with a window of their own.
     pub popped: &'a [u32],
     pub latest: &'a HashMap<u32, Latest>,
+    /// Small ones of those that are not shown.
+    pub previews: &'a HashMap<u32, Latest>,
+    pub quality: Quality,
+    pub sessions: &'a LogonSessions,
     pub cursors: &'a HashMap<u32, CursorMoved>,
     pub joined: bool,
     pub message: Option<&'a Message>,
@@ -216,17 +222,25 @@ impl Pane {
     /// Has the newest pictures ready to be drawn, and no others.
     fn collect(&mut self, scene: &Scene<'_>) {
         // The panel that chooses among them shows them all.
-        let all = self.main && self.strip.open.is_some();
+        let all = self.is_choosing();
         let desk = &self.desk;
-        self.canvas.keep(|id| {
-            scene.latest.contains_key(&id) && (all || desk.displays.iter().any(|d| d.id == id))
-        });
-        for (id, latest) in scene.latest {
+        let is_there = |id| scene.latest.contains_key(&id) || scene.previews.contains_key(&id);
+        self.canvas
+            .keep(|id| is_there(id) && (all || desk.displays.iter().any(|d| d.id == id)));
+        // The small one will do until there is another.
+        let small = scene.previews.iter();
+        let small = small.filter(|(id, _)| !scene.latest.contains_key(id));
+        for (id, latest) in scene.latest.iter().chain(small) {
             if all || desk.displays.iter().any(|d| d.id == *id) {
                 self.canvas
                     .picture(*id, latest.count, &latest.texture, &latest.pixels);
             }
         }
+    }
+
+    /// The panel that chooses among the monitors is open.
+    pub fn is_choosing(&self) -> bool {
+        self.main && self.strip.open == Some(toolbar::VIEW)
     }
 
     fn monitors(&self, scene: &Scene<'_>) -> Vec<Monitor> {
@@ -284,7 +298,14 @@ impl Pane {
             if wanted {
                 let (view, now) = (&mut self.view, self.placed.scale);
                 done.wish = if self.main {
-                    toolbar::show(&context, &mut self.strip, view, now, &monitors, self.shows)
+                    let about = About {
+                        scale: now,
+                        monitors: &monitors,
+                        shows: self.shows,
+                        quality: scene.quality,
+                        sessions: scene.sessions,
+                    };
+                    toolbar::show(&context, &mut self.strip, view, &about)
                 } else {
                     let number = monitors
                         .iter()

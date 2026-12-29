@@ -25,7 +25,8 @@ use windows_sys::Win32::{
             StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
         },
         RemoteDesktop::{
-            WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSEnumerateSessionsW, WTSFreeMemory,
+            WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSConnectSessionW,
+            WTSDisconnectSession, WTSEnumerateSessionsW, WTSFreeMemory,
             WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSUserName,
         },
         SystemInformation::{GetPhysicallyInstalledSystemMemory, GetTickCount64},
@@ -44,8 +45,26 @@ pub fn console_user() -> Option<String> {
     user_of(console_session()?)
 }
 
+/// A session of Windows: somebody's, or the one at the console.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: u32,
+    pub user: Option<String>,
+    /// Somebody sees it now, at the console or from afar.
+    pub active: bool,
+    pub console: bool,
+}
+
 /// Whether anybody is signed in, in whatever session, seen or not.
 pub fn signed_in() -> bool {
+    // Unknown: rather not take anybody's work.
+    sessions().is_none_or(|all| all.iter().any(|s| s.user.is_some()))
+}
+
+/// Those somebody is signed in to, and the console's. `None` if Windows does
+/// not say.
+pub fn sessions() -> Option<Vec<Session>> {
+    let console = console_session();
     let mut first: *mut WTS_SESSION_INFOW = ptr::null_mut();
     let mut count = 0u32;
     // SAFETY: both out-pointers are to live variables of the types the call
@@ -60,19 +79,47 @@ pub fn signed_in() -> bool {
         )
     };
     if ok == 0 || first.is_null() {
-        // Unknown: rather not take anybody's work.
-        return true;
+        return None;
     }
     // SAFETY: on success `first` points to `count` of them, which stay until
     // they are freed below.
-    let sessions: Vec<u32> = unsafe { std::slice::from_raw_parts(first, count as usize) }
+    let sessions: Vec<(u32, bool)> = unsafe { std::slice::from_raw_parts(first, count as usize) }
         .iter()
-        .map(|s| s.SessionId)
+        .map(|s| (s.SessionId, s.State == WTSActive))
         .collect();
     // SAFETY: `first` came from WTSEnumerateSessionsW, is freed once and not
     // used again.
     unsafe { WTSFreeMemory(first.cast()) };
-    sessions.into_iter().any(|s| user_of(s).is_some())
+    let sessions = sessions.into_iter().map(|(id, active)| Session {
+        id,
+        user: user_of(id),
+        active,
+        console: console == Some(id),
+    });
+    Some(sessions.filter(|s| s.user.is_some() || s.console).collect())
+}
+
+/// Puts a session on the device's own screen; whoever had that is
+/// disconnected and stays signed in. Only the system may do this.
+pub fn to_console(session: u32) -> std::io::Result<()> {
+    let console =
+        console_session().ok_or_else(|| std::io::Error::other("nobody has the console"))?;
+    let no_password = [0u16];
+    // SAFETY: two numbers and an empty text that is alive; it waits until it
+    // is done.
+    if unsafe { WTSConnectSessionW(session, console, no_password.as_ptr(), 1) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Leaves a session running with nobody seeing it.
+pub fn disconnect(session: u32) -> std::io::Result<()> {
+    // SAFETY: takes numbers and waits until it is done.
+    if unsafe { WTSDisconnectSession(WTS_CURRENT_SERVER_HANDLE, session, 1) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// The account name of a session's user, if it has one.

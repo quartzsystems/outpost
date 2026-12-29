@@ -18,7 +18,7 @@ use axum::http::{Method, StatusCode};
 use client::{Command, Event, Options, State, headless};
 use common::{TestApp, bed::Bed};
 use input::{Act, Button, Recorder};
-use outpost_remote_agent::{Desk, InProcess, Kit, Pretend, sessions_on};
+use outpost_remote_agent::{Desk, InProcess, Kit, Pretend, PretendSession, sessions_on};
 use sim::{Device, Machine};
 use sqlx::PgPool;
 use tokio::{
@@ -28,9 +28,13 @@ use tokio::{
     sync::{mpsc, watch},
     time::{Instant, sleep_until},
 };
+use video::{Decoder, tiles::TileDecoder};
 use wire::{
     Message as _,
-    remote::{InputTag, KeyChanged, PointerButton, PointerMoved, StartStream, pointer_button},
+    remote::{
+        InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality, StartStream,
+        pointer_button,
+    },
 };
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -40,6 +44,7 @@ struct Real {
     bed: Bed,
     device: String,
     input: Recorder,
+    stage: InProcess,
     policy: watch::Sender<Option<wire::Policy>>,
     busy: watch::Sender<bool>,
     _dir: tempfile::TempDir,
@@ -195,7 +200,7 @@ impl Real {
         }));
         let (say, messages) = mpsc::unbounded_channel();
         let busy = watch::Sender::new(false);
-        let stage = InProcess(Arc::new(kit));
+        let stage = InProcess::new(Arc::new(kit));
         tokio::spawn(sessions_on(
             agent::Sessions {
                 outbox: link::Outbox::default(),
@@ -207,7 +212,7 @@ impl Real {
                 messages,
                 busy: busy.clone(),
             },
-            Arc::new(stage),
+            Arc::new(stage.clone()),
         ));
         // The standing connection is a simulated one that passes orders on.
         let mut standing = device.connect(signing::Role::Remote).await.unwrap();
@@ -230,6 +235,7 @@ impl Real {
             device: device.id,
             bed,
             input,
+            stage,
             policy,
             busy,
             _dir: dir,
@@ -510,6 +516,10 @@ async fn all_displays_are_shown_at_once(pool: PgPool) {
 enum Heard {
     Displays(Vec<u32>),
     Stream(u32, u32, u32),
+    /// A small picture of this display.
+    Preview(u32),
+    /// The logon sessions, and which one is shown.
+    Sessions(Vec<u32>, u32),
 }
 
 /// Waits until so many pictures of this display have come since it was asked.
@@ -532,6 +542,16 @@ impl Pictures {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
+}
+
+/// Waits until the viewer has heard this, and forgets what it heard before.
+async fn hears(heard: &Mutex<Vec<Heard>>, what: Heard, within: Duration) {
+    let began = Instant::now();
+    while !heard.lock().unwrap().contains(&what) {
+        assert!(began.elapsed() < within, "{what:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    heard.lock().unwrap().clear();
 }
 
 type Watched = (
@@ -565,6 +585,15 @@ fn watch(options: Options) -> Watched {
                 Event::Stream(s) => {
                     let stream = Heard::Stream(s.display, s.width, s.height);
                     hears.lock().unwrap().push(stream);
+                }
+                Event::Preview(p) => {
+                    let mut decoder = TileDecoder::new(p.width, p.height).unwrap();
+                    assert!(decoder.decode(&p.data).unwrap().is_some());
+                    hears.lock().unwrap().push(Heard::Preview(p.display));
+                }
+                Event::LogonSessions(s) => {
+                    let ids = s.sessions.iter().map(|s| s.id).collect();
+                    hears.lock().unwrap().push(Heard::Sessions(ids, s.shown));
                 }
                 _ => {}
             },
@@ -610,14 +639,7 @@ async fn the_viewer_follows_a_desktop_that_changes(pool: PgPool) {
     for display in [1, 2, 3] {
         pictures.more(display).await;
     }
-    let hears = async |what: Heard| {
-        let began = Instant::now();
-        while !heard.lock().unwrap().contains(&what) {
-            assert!(began.elapsed() < Duration::from_secs(1), "{what:?}");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        heard.lock().unwrap().clear();
-    };
+    let hears = async |what| hears(&heard, what, Duration::from_secs(1)).await;
     heard.lock().unwrap().clear();
     // One is unplugged.
     let unplugged = desk.displays().remove(1);
@@ -642,6 +664,136 @@ async fn the_viewer_follows_a_desktop_that_changes(pool: PgPool) {
     assert!(report.notices.is_empty(), "{:?}", report.notices);
     let streams: Vec<u32> = report.displays.values().map(|s| s.streams).collect();
     assert_eq!(streams, [1, 2, 2]);
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn low_quality_is_half_as_large_and_no_more_than_allowed(pool: PgPool) {
+    let (real, _) = Real::with_displays(pool, &[(1600, 200)]).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start.quality = Quality::Low.into();
+    let (say, pictures, heard, viewer) = watch(options.clone());
+    hears(&heard, Heard::Stream(1, 800, 100), LIMIT).await;
+    pictures.more(1).await;
+    let (began, before) = (Instant::now(), pictures.count(1));
+    pictures.more(1).await;
+    let seconds = began.elapsed().as_secs_f64();
+    let rate = f64::from(pictures.count(1) - before) / seconds;
+    assert!(rate < 18.0, "{rate} a second");
+    let quality = |quality: Quality| StartStream {
+        quality: quality.into(),
+        ..options.start.clone()
+    };
+    say.send(Command::Show(quality(Quality::High))).unwrap();
+    hears(&heard, Heard::Stream(1, 1600, 200), LIMIT).await;
+    pictures.more(1).await;
+    // These differ in what they allow, not in how the picture is made.
+    say.send(Command::Show(quality(Quality::Medium))).unwrap();
+    pictures.more(1).await;
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!((report.wrong, report.displays[&1].streams), (0, 2));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn small_pictures_of_the_others_come_while_somebody_chooses(pool: PgPool) {
+    let (real, _) = Real::with_displays(pool, &[(320, 180), (400, 240)]).await;
+    let mut options = real.start(&real.bed.server).await;
+    options.start = showing(&[1]);
+    let (say, pictures, heard, viewer) = watch(options);
+    pictures.more(1).await;
+    let choosing = StartStream {
+        previews: true,
+        ..showing(&[1])
+    };
+    say.send(Command::Show(choosing)).unwrap();
+    // The first at once, and then each second.
+    for _ in 0..2 {
+        hears(&heard, Heard::Preview(2), LIMIT).await;
+    }
+    say.send(Command::Show(showing(&[1]))).unwrap();
+    pictures.more(1).await;
+    heard.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert!(heard.lock().unwrap().is_empty(), "nobody asked for more");
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!((report.wrong, report.displays.len()), (0, 1));
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let add = |id, width, active, unavailable: &str| {
+        real.stage.all().push(PretendSession {
+            about: LogonSession {
+                id,
+                user: format!("user {id}"),
+                console: false,
+                active,
+                unavailable: unavailable.into(),
+            },
+            kit: Arc::new(Pretend {
+                desk: Desk::of(&[(width, 200)]),
+                input: Recorder::default(),
+            }),
+        });
+    };
+    let options = real.start(&real.bed.server).await;
+    let choose = |session| {
+        Command::Show(StartStream {
+            windows_session: session,
+            ..StartStream::default()
+        })
+    };
+    let is_active = |id| {
+        let all = real.stage.all();
+        all.iter().any(|s| s.about.id == id && s.about.active)
+    };
+    let (say, pictures, heard, viewer) = watch(options);
+    hears(&heard, Heard::Sessions(vec![1], 1), LIMIT).await;
+    pictures.more(1).await;
+    // Others sign in: one from afar, and one who left without signing out.
+    add(2, 400, true, "");
+    add(3, 480, false, "");
+    add(4, 560, false, "Somebody would lose the screen.");
+    let soon = Duration::from_secs(2);
+    hears(&heard, Heard::Sessions(vec![1, 2, 3, 4], 1), soon).await;
+    say.send(choose(2)).unwrap();
+    hears(&heard, Heard::Stream(1, 400, 200), soon).await;
+    pictures.more(1).await;
+    say.send(choose(3)).unwrap();
+    hears(&heard, Heard::Stream(1, 480, 200), soon).await;
+    pictures.more(1).await;
+    assert!(is_active(3));
+    // What was made visible is left again; the other was visible before.
+    say.send(choose(2)).unwrap();
+    hears(&heard, Heard::Stream(1, 400, 200), soon).await;
+    assert!(!is_active(3) && is_active(2));
+    // It ends: the console is shown again.
+    real.stage.all().retain(|s| s.about.id != 2);
+    hears(&heard, Heard::Stream(1, 320, 180), soon).await;
+    // One that cannot be shown changes nothing.
+    say.send(choose(4)).unwrap();
+    pictures.more(1).await;
+    assert!(!is_active(4));
+    say.send(choose(3)).unwrap();
+    hears(&heard, Heard::Stream(1, 480, 200), soon).await;
+    assert!(is_active(3));
+    say.send(Command::End("done".into())).unwrap();
+    let report = viewer.await.unwrap();
+    assert_eq!(report.wrong, 0);
+    assert_eq!(
+        report.notices,
+        [
+            "That logon session has ended.",
+            "Somebody would lose the screen."
+        ]
+    );
+    let began = Instant::now();
+    while is_active(3) {
+        assert!(began.elapsed() < soon, "it is left with the session");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]

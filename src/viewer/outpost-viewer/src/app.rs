@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use capture::pattern;
+use capture::{Pixels, pattern};
 use client::{
     Arrived, Command, Event, Options, State,
     headless::Report,
@@ -26,6 +26,7 @@ use client::{
 };
 use session::timing::now_us;
 use tokio::sync::mpsc::UnboundedSender;
+use video::{Decoder, tiles::TileDecoder};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -34,9 +35,9 @@ use winit::{
     window::{Window, WindowId},
 };
 use wire::remote::{
-    CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, PointerButton, PointerMoved,
-    PointerWheel, ReleaseAll, SecureAttention, StartStream, StreamStarted, Usage, ViewerMessage,
-    pointer_button::Button,
+    CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions, PointerButton,
+    PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, StartStream, StreamStarted,
+    Usage, ViewerMessage, pointer_button::Button,
 };
 
 use crate::{
@@ -110,6 +111,10 @@ pub struct App {
     restored: bool,
     screens: HashMap<u32, Screen>,
     latest: HashMap<u32, Latest>,
+    /// Small ones of the displays that are not shown.
+    previews: HashMap<u32, Latest>,
+    /// The device's logon sessions.
+    sessions: LogonSessions,
     pictures: u64,
     cursors: HashMap<u32, CursorMoved>,
     shape: Option<CursorShape>,
@@ -158,6 +163,8 @@ impl App {
             restored: false,
             screens: HashMap::new(),
             latest: HashMap::new(),
+            previews: HashMap::new(),
+            sessions: LogonSessions::default(),
             pictures: 0,
             cursors: HashMap::new(),
             shape: None,
@@ -309,6 +316,9 @@ impl App {
             displays: &self.displays,
             popped: &self.choice.popped,
             latest: &self.latest,
+            previews: &self.previews,
+            quality: self.wanted.quality(),
+            sessions: &self.sessions,
             cursors: &self.cursors,
             joined: self.state == State::Joined,
             message,
@@ -317,18 +327,22 @@ impl App {
         }
     }
 
-    /// Asks the device for just what the windows show, if that has changed.
-    fn want(&mut self) {
-        let (all, displays) = self.choice.wanted(&self.displays);
-        let wanted = StartStream {
-            all,
-            displays,
-            ..self.wanted.clone()
-        };
+    /// Asks the device for all of this from now on, if it is anything new.
+    fn ask(&mut self, wanted: StartStream) {
         if wanted != self.wanted {
             self.wanted = wanted.clone();
             let _ = self.say.send(Command::Show(wanted));
         }
+    }
+
+    /// Asks the device for just what the windows show, if that has changed.
+    fn want(&mut self) {
+        let (all, displays) = self.choice.wanted(&self.displays);
+        self.ask(StartStream {
+            all,
+            displays,
+            ..self.wanted.clone()
+        });
         // What is not shown any more is not kept either.
         let shown = |id: &u32| self.wanted.all || self.wanted.displays.contains(id);
         let there = |id: &u32| self.displays.iter().any(|d| d.id == *id);
@@ -336,6 +350,7 @@ impl App {
         let screens = &self.screens;
         self.latest.retain(|id, _| screens.contains_key(id));
         self.cursors.retain(|id, _| screens.contains_key(id));
+        self.previews.retain(|id, _| there(id));
         // Where the pointer is on which display.
         let displays = (self.displays.clone(), self.choice.popped.clone());
         for pane in &mut self.panes {
@@ -499,6 +514,19 @@ impl App {
                 }
                 return;
             }
+            Event::Preview(preview) => self.preview(&preview),
+            Event::LogonSessions(sessions) => {
+                // One that has ended is not waited for, whoever has its number
+                // next.
+                let wanted = self.wanted.windows_session;
+                if wanted != 0 && !sessions.sessions.iter().any(|s| s.id == wanted) {
+                    self.ask(StartStream {
+                        windows_session: 0,
+                        ..self.wanted.clone()
+                    });
+                }
+                self.sessions = sessions;
+            }
             Event::Notice(text) => {
                 self.report.notices.push(text.clone());
                 self.say_notice(text);
@@ -544,6 +572,30 @@ impl App {
             );
         }
         let _ = self.screens[&display].works.send(Work::Stream(stream));
+    }
+
+    /// Takes a small picture, to choose by.
+    fn preview(&mut self, preview: &Preview) {
+        let Some(gpu) = &self.gpu else { return };
+        let picture = TileDecoder::new(preview.width, preview.height)
+            .and_then(|mut d| d.decode(&preview.data))
+            .map(|p| p.and_then(|p| p.to_memory().ok()));
+        let bitmap = match picture {
+            Ok(Some(bitmap)) => bitmap,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::debug!(%error, "a small picture that cannot be read");
+                return;
+            }
+        };
+        self.pictures += 1;
+        // A new one each time: the one before may be on its way to the screen.
+        let latest = Latest {
+            count: self.pictures,
+            texture: gpu.write_to(None, &bitmap),
+            pixels: Pixels::Memory(bitmap),
+        };
+        self.previews.insert(preview.display, latest);
     }
 
     fn arrived(&mut self, arrived: Arrived) {
@@ -919,8 +971,14 @@ impl App {
         let mut pane = self.panes.remove(i);
         let message = self.message(&pane);
         let drawn = pane.draw(&self.scene(message.as_ref()));
-        let id = pane.window.id();
+        let (id, main, choosing) = (pane.window.id(), pane.main, pane.is_choosing());
         self.panes.insert(i, pane);
+        if main && choosing != self.wanted.previews {
+            self.ask(StartStream {
+                previews: choosing,
+                ..self.wanted.clone()
+            });
+        }
         for shown in &drawn.shown {
             self.shown(shown);
         }
@@ -949,6 +1007,14 @@ impl App {
                 self.choice.shows = shows;
                 self.show_in_main();
             }
+            Wish::Quality(quality) => self.ask(StartStream {
+                quality: quality.into(),
+                ..self.wanted.clone()
+            }),
+            Wish::LogonSession(session) => self.ask(StartStream {
+                windows_session: session,
+                ..self.wanted.clone()
+            }),
             Wish::PopOut(id) => self.pop_out(id, None, event_loop),
             Wish::PutBack => self.close(from, event_loop),
         }

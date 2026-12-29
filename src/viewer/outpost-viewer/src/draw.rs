@@ -179,15 +179,21 @@ impl Gpu {
     }
 
     fn write(&self, display: u32, bitmap: &Bitmap) -> wgpu::Texture {
+        let mut copies = self.copies.borrow_mut();
+        let texture = self.write_to(copies.remove(&display), bitmap);
+        copies.insert(display, texture.clone());
+        texture
+    }
+
+    /// Puts a picture on the adapter: into this texture if it has its size.
+    pub fn write_to(&self, texture: Option<wgpu::Texture>, bitmap: &Bitmap) -> wgpu::Texture {
         let size = Extent3d {
             width: bitmap.width,
             height: bitmap.height,
             depth_or_array_layers: 1,
         };
-        let mut copies = self.copies.borrow_mut();
-        let texture = match copies.remove(&display) {
-            Some(texture) if texture.size() == size => texture,
-            _ => self.device.create_texture(&TextureDescriptor {
+        let texture = texture.filter(|t| t.size() == size).unwrap_or_else(|| {
+            self.device.create_texture(&TextureDescriptor {
                 label: Some("picture"),
                 size,
                 mip_level_count: 1,
@@ -196,8 +202,8 @@ impl Gpu {
                 format: FORMAT,
                 usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                 view_formats: &[],
-            }),
-        };
+            })
+        });
         self.queue.write_texture(
             texture.as_image_copy(),
             &bitmap.data,
@@ -208,7 +214,6 @@ impl Gpu {
             },
             size,
         );
-        copies.insert(display, texture.clone());
         texture
     }
 }

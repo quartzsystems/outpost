@@ -6,9 +6,11 @@
 
 use std::{
     io::{self, Read, Write},
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard},
     thread,
 };
+
+use wire::remote::LogonSession;
 
 use crate::{helper, kit::Kit};
 
@@ -21,28 +23,84 @@ pub struct Helper {
 }
 
 pub trait Stage: Send + Sync {
-    /// Who has the console. A helper started for somebody else is replaced.
-    /// `None` while nobody has it, between two users.
+    /// The session at the console. `None` while nobody has it, between two
+    /// users.
     fn console(&self) -> Option<u32>;
-    /// Starts a helper there. Its frames are numbered on from `sent`, of which
-    /// `dropped` were given up.
-    fn start(&self, sent: u64, dropped: u64) -> io::Result<Helper>;
+    /// That one, and all that people are signed in to.
+    fn sessions(&self) -> Vec<LogonSession>;
+    /// Makes one that nobody sees such that it can be shown. An error is for
+    /// the person at the viewer.
+    fn enter(&self, session: u32) -> Result<(), String>;
+    /// Leaves it again as it was found.
+    fn leave(&self, session: u32);
+    /// Starts a helper in a session. Its frames are numbered on from `sent`,
+    /// of which `dropped` were given up.
+    fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper>;
     /// Ctrl+Alt+Del. An error is for the person at the viewer.
     fn secure_attention(&self) -> Result<(), String>;
 }
 
-/// Helpers as threads of this process, for tests.
-pub struct InProcess(pub Arc<dyn Kit>);
+/// A session of a device that has none, and its screen.
+#[derive(Clone)]
+pub struct PretendSession {
+    pub about: LogonSession,
+    pub kit: Arc<dyn Kit>,
+}
+
+/// Helpers as threads of this process, for tests. The sessions are changed at
+/// will.
+#[derive(Clone)]
+pub struct InProcess(Arc<Mutex<Vec<PretendSession>>>);
+
+impl InProcess {
+    /// With one session, the console's.
+    pub fn new(kit: Arc<dyn Kit>) -> Self {
+        let about = LogonSession {
+            id: 1,
+            user: "anna".into(),
+            console: true,
+            active: true,
+            unavailable: String::new(),
+        };
+        Self(Arc::new(Mutex::new(vec![PretendSession { about, kit }])))
+    }
+
+    pub fn all(&self) -> MutexGuard<'_, Vec<PretendSession>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn see(&self, session: u32, active: bool) {
+        for s in self.all().iter_mut().filter(|s| s.about.id == session) {
+            s.about.active = active;
+        }
+    }
+}
 
 impl Stage for InProcess {
     fn console(&self) -> Option<u32> {
-        Some(1)
+        let all = self.all();
+        all.iter().find(|s| s.about.console).map(|s| s.about.id)
     }
 
-    fn start(&self, sent: u64, dropped: u64) -> io::Result<Helper> {
+    fn sessions(&self) -> Vec<LogonSession> {
+        self.all().iter().map(|s| s.about.clone()).collect()
+    }
+
+    fn enter(&self, session: u32) -> Result<(), String> {
+        self.see(session, true);
+        Ok(())
+    }
+
+    fn leave(&self, session: u32) {
+        self.see(session, false);
+    }
+
+    fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper> {
         let (theirs, to) = io::pipe()?;
         let (from, output) = io::pipe()?;
-        let kit = self.0.clone();
+        let all = self.all();
+        let found = all.iter().find(|s| s.about.id == session);
+        let kit = found.ok_or(io::ErrorKind::NotFound)?.kit.clone();
         thread::spawn(move || helper::run(kit, theirs, output, sent, dropped));
         Ok(Helper {
             to: Box::new(to),
@@ -67,7 +125,17 @@ impl Stage for NoScreen {
         None
     }
 
-    fn start(&self, _sent: u64, _dropped: u64) -> io::Result<Helper> {
+    fn sessions(&self) -> Vec<LogonSession> {
+        Vec::new()
+    }
+
+    fn enter(&self, _session: u32) -> Result<(), String> {
+        Err("this system has none".into())
+    }
+
+    fn leave(&self, _session: u32) {}
+
+    fn start(&self, _session: u32, _sent: u64, _dropped: u64) -> io::Result<Helper> {
         Err(io::ErrorKind::Unsupported.into())
     }
 

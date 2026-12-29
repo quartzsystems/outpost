@@ -16,11 +16,11 @@ use capture::{Change, Display, Picture, Source, pattern::Pattern};
 use session::{frames::Frame, rate::most, timing::now_us};
 use video::{Encoder, Settings};
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, StartStream, StreamStarted,
-    Usage,
+    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, StartStream,
+    StreamStarted, Usage,
 };
 
-use crate::{kit::Kit, outgoing::Outgoing};
+use crate::{glance, kit::Kit, outgoing::Outgoing};
 
 /// How often the desktop is looked at for displays that come, go or change.
 const DESKTOP_EVERY: Duration = Duration::from_millis(250);
@@ -35,6 +35,8 @@ const OPEN_AGAIN: Duration = Duration::from_millis(100);
 const REFINE: u32 = 4;
 const REFINE_EVERY_US: i64 = 120_000;
 const USAGE_EVERY: Duration = Duration::from_secs(1);
+/// Of low quality, wider pictures than this are half as large.
+const WIDEST_LOW: u32 = 1280;
 
 pub enum Order {
     /// All that the viewer wants to see. What is shown already goes on.
@@ -88,7 +90,8 @@ impl Trouble {
     }
 }
 
-/// One display that is shown. Its thread ends when `tell` is dropped.
+/// One display that is shown, or glanced at. Its thread ends when `tell` is
+/// dropped.
 struct Running {
     display: Display,
     /// It is to begin with a key frame.
@@ -104,6 +107,8 @@ pub struct Director {
     again: mpsc::Sender<Order>,
     displays: Vec<Display>,
     running: HashMap<u32, Running>,
+    /// Those that are not, while the viewer wants small pictures of them.
+    glances: HashMap<u32, Running>,
     trouble: Trouble,
 }
 
@@ -121,6 +126,7 @@ impl Director {
             again,
             displays: Vec::new(),
             running: HashMap::new(),
+            glances: HashMap::new(),
             trouble: Trouble::default(),
         }
     }
@@ -183,11 +189,9 @@ impl Director {
 
     /// Ends those, and waits until they have.
     fn stop(&mut self, which: impl Fn(&Display) -> bool) {
-        let ending: Vec<Running> = self
-            .running
-            .extract_if(|_, r| which(&r.display))
-            .map(|(_, r)| r)
-            .collect();
+        let ending = self.running.extract_if(|_, r| which(&r.display));
+        let ending: Vec<Running> = ending.map(|(_, r)| r).collect();
+        end_glances(&mut self.glances, |r| which(&r.display));
         // All are told before any is waited for.
         let ending: Vec<_> = ending.into_iter().map(|r| (r.display, r.thread)).collect();
         for (display, thread) in ending {
@@ -230,6 +234,9 @@ impl Director {
             .map(|d| d.id)
             .collect();
         self.stop(|d| !shown.contains(&d.id));
+        // A display is captured by one at a time: these make way first.
+        let glanced = |id: &u32| start.previews && !shown.contains(id);
+        end_glances(&mut self.glances, |r| !glanced(&r.display.id));
         for display in &self.displays {
             if !shown.contains(&display.id) || self.running.contains_key(&display.id) {
                 continue;
@@ -250,13 +257,36 @@ impl Director {
             };
             self.running.insert(display.id, running);
         }
+        for display in self.displays.iter().filter(|d| glanced(&d.id)) {
+            self.glances.entry(display.id).or_insert_with(|| {
+                let (tell, told) = mpsc::channel();
+                let (kit, out, id) = (self.kit.clone(), self.out.clone(), display.id);
+                Running {
+                    display: display.clone(),
+                    tell,
+                    thread: thread::spawn(move || glance::run(&*kit, &out, id, &told)),
+                }
+            });
+        }
+    }
+}
+
+fn end_glances(glances: &mut HashMap<u32, Running>, which: impl Fn(&Running) -> bool) {
+    let ending: Vec<Running> = glances
+        .extract_if(|_, r| which(r))
+        .map(|(_, r)| r)
+        .collect();
+    let ending: Vec<_> = ending.into_iter().map(|r| r.thread).collect();
+    for thread in ending {
+        let _ = thread.join();
     }
 }
 
 /// What all displays that are shown have in common.
-fn manner(s: &StartStream) -> (i32, bool, u32, u32, bool) {
+fn manner(s: &StartStream) -> (bool, bool, u32, u32, bool) {
     (
-        s.quality,
+        // The others differ in their limits only.
+        s.quality() == Quality::Low,
         s.pattern,
         s.pattern_width,
         s.pattern_height,
@@ -346,6 +376,9 @@ impl Show {
             Err(capture::Error::Failed(reason)) => return Over::Again(Some(reason)),
         };
         let (width, height) = source.size();
+        let low = self.start.quality() == Quality::Low;
+        let smaller = if low && width > WIDEST_LOW { 2 } else { 1 };
+        let (width, height) = (width / smaller, height / smaller);
         let mut target = self.out.target(id, now_us());
         let settings = Settings {
             width,
@@ -354,7 +387,8 @@ impl Show {
             frames_per_second: target.frames_per_second,
         };
         let software = self.start.software;
-        let device = source.device();
+        // Smaller pictures are made in memory.
+        let device = source.device().filter(|_| smaller == 1);
         let mut encoder = match self
             .kit
             .encoder(settings, device.as_ref(), software, failed)
@@ -366,7 +400,7 @@ impl Show {
                 return Over::Again(Some(e.to_string()));
             }
         };
-        self.started(&*source, &*encoder);
+        self.started(&*source, &*encoder, settings);
 
         let mut key = true;
         // The newest picture, and whether it has yet to be sent.
@@ -400,7 +434,8 @@ impl Show {
             }
             let Some(picture) = &latest else { continue };
             let now = now_us();
-            let refine = refined < REFINE && now - last_sent > REFINE_EVERY_US;
+            let unfinished = encoder.unfinished().unwrap_or(refined < REFINE);
+            let refine = unfinished && now - last_sent > REFINE_EVERY_US;
             if !(fresh || key || refine) {
                 continue;
             }
@@ -417,6 +452,12 @@ impl Show {
                 target = share;
                 encoder.set_rate(target.bits_per_second, target.frames_per_second);
             }
+            let small = (smaller > 1).then(|| picture.smaller(smaller));
+            let picture = match &small {
+                Some(Ok(small)) => small,
+                None => picture,
+                Some(Err(e)) => return Over::Again(Some(e.to_string())),
+            };
             if let Err(e) = self.send(picture, &mut *encoder, key, fresh, dropped) {
                 failed.push(encoder.name());
                 tracing::warn!(error = %e, encoder = encoder.name(), "an encoder failed");
@@ -431,13 +472,14 @@ impl Show {
     }
 
     /// Says what the next pictures are.
-    fn started(&self, source: &dyn Source, encoder: &dyn Encoder) {
-        let (width, height) = source.size();
+    fn started(&self, source: &dyn Source, encoder: &dyn Encoder, settings: Settings) {
+        let (width, height) = (settings.width, settings.height);
         self.out.after(StreamStarted {
             display: self.display.id,
             codec: match encoder.codec() {
                 video::Codec::H264 => Codec::H264.into(),
                 video::Codec::Plain => Codec::Plain.into(),
+                video::Codec::Tiles => Codec::Tiles.into(),
             },
             width,
             height,

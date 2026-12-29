@@ -267,6 +267,49 @@ pub fn tile(ui: &mut Ui, icon: Icon, label: &str, does: Does) -> bool {
     response.clicked()
 }
 
+/// One of several choices, in a list of them; why it cannot be chosen is told
+/// when it is pointed at.
+pub fn entry(ui: &mut Ui, label: &str, more: &str, chosen: bool, unavailable: &str) -> bool {
+    let can = unavailable.is_empty();
+    let size = vec2(ui.available_width().clamp(280.0, 460.0), 28.0);
+    let sense = if can { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let fill = if can && response.hovered() {
+        theme::BORDER
+    } else {
+        theme::RAISED
+    };
+    let edge = if chosen {
+        Stroke::new(2.0, theme::ACCENT)
+    } else {
+        Stroke::new(1.0, theme::BORDER)
+    };
+    let painter = ui.painter();
+    painter.rect(rect, theme::RADIUS, fill, edge, StrokeKind::Inside);
+    let painter = painter.with_clip_rect(rect.shrink(4.0));
+    let color = if can { Color32::WHITE } else { theme::DIMMED };
+    painter.text(
+        rect.left_center() + vec2(10.0, 0.0),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(theme::SMALL),
+        color,
+    );
+    painter.text(
+        rect.right_center() - vec2(10.0, 0.0),
+        Align2::RIGHT_CENTER,
+        more,
+        FontId::proportional(theme::SMALL),
+        theme::DIMMED,
+    );
+    if can {
+        response.clicked()
+    } else {
+        response.on_hover_text(unavailable);
+        false
+    }
+}
+
 /// One of several choices, in a row of them.
 pub fn choice(ui: &mut Ui, label: &str, chosen: bool) -> bool {
     let font = FontId::proportional(theme::SMALL);

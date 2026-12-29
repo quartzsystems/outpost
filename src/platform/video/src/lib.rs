@@ -6,11 +6,13 @@
 //!
 //! H.264 through the system's own codecs: on Windows Media Foundation, with
 //! the graphics adapter's encoders and decoders first and Microsoft's own
-//! after them. Outpost brings no codec. [`Plain`] leaves pictures as they are,
+//! after them. Where there is none, Outpost's own takes its place ([`tiles`]),
+//! which needs nothing of the system. [`Plain`] leaves pictures as they are,
 //! for tests on every system.
 
 #[cfg(any(windows, test))]
 mod color;
+pub mod tiles;
 #[cfg(windows)]
 mod windows;
 
@@ -21,6 +23,8 @@ use capture::{Bitmap, Device, Picture, Pixels};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Codec {
     H264,
+    /// Outpost's own.
+    Tiles,
     Plain,
 }
 
@@ -54,6 +58,11 @@ pub trait Encoder {
     /// From the next picture on.
     fn set_rate(&mut self, bits_per_second: u32, frames_per_second: u32);
     fn encode(&mut self, picture: &Picture, key: bool) -> Result<Packet, Error>;
+    /// Whether the same picture once more would be sharper; `None` if it does
+    /// not know.
+    fn unfinished(&self) -> Option<bool> {
+        None
+    }
 }
 
 pub trait Decoder {
@@ -159,6 +168,7 @@ pub fn decoder(
 ) -> Result<Box<dyn Decoder>, Error> {
     match codec {
         Codec::Plain => Ok(Box::new(Plain::new(width, height))),
+        Codec::Tiles => Ok(Box::new(tiles::TileDecoder::new(width, height)?)),
         #[cfg(windows)]
         Codec::H264 => windows::decoder(width, height, device),
         #[cfg(not(windows))]

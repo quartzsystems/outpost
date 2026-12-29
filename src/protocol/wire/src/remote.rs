@@ -102,7 +102,7 @@ bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
     PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention);
 bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
-    CursorMoved, Time, InputDone, Notice, Usage);
+    CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions);
 
 #[cfg(test)]
 mod tests {

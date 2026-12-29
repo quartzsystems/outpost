@@ -109,6 +109,7 @@ fn decode(works: &Receiver<Work>, mut bench: Box<dyn Bench>, tell: &impl Fn(Made
                 let codec = match stream.codec() {
                     Codec::H264 => video::Codec::H264,
                     Codec::Plain => video::Codec::Plain,
+                    Codec::Tiles => video::Codec::Tiles,
                     Codec::Unspecified => {
                         tell(Made::Failed(
                             "This viewer cannot show what the device sends.".into(),

@@ -48,8 +48,13 @@ pub fn stamp(bitmap: &mut Bitmap, number: u32) {
 
 /// The number in a picture, if it can be read and its check is right.
 pub fn read(bitmap: &Bitmap) -> Option<u32> {
-    let size = block(bitmap.width);
-    if bitmap.height < size * 2 || bitmap.width < NARROWEST {
+    read_smaller(bitmap, 1)
+}
+
+/// The same for one that was made so many times smaller.
+pub fn read_smaller(bitmap: &Bitmap, by: u32) -> Option<u32> {
+    let size = block(bitmap.width * by) / by.max(1);
+    if size == 0 || bitmap.height < size * 2 || bitmap.width < NARROWEST / by {
         return None;
     }
     let mut bits = 0u64;

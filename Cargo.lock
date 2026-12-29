@@ -5273,6 +5273,7 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "capture",
+ "miniz_oxide",
  "thiserror 2.0.27",
  "windows",
  "windows-core",

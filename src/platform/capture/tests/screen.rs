@@ -47,3 +47,27 @@ fn the_primary_display_is_captured_both_ways() {
         println!("{}: {} x {}", source.name(), bitmap.width, bitmap.height);
     }
 }
+
+/// As many as this machine has, each on a thread of its own like in a session.
+#[test]
+fn all_displays_are_captured_at_once() {
+    capture::prepare();
+    let displays = capture::displays().unwrap();
+    std::thread::scope(|threads| {
+        for display in &displays {
+            threads.spawn(move || {
+                let mut source = capture::open(display.id).unwrap();
+                assert_eq!(source.size(), (display.width, display.height));
+                let bitmap = first(&mut *source).pixels.to_memory().unwrap();
+                assert_eq!((bitmap.width, bitmap.height), source.size());
+                println!(
+                    "{} at {}, {}: {}",
+                    display.name,
+                    display.x,
+                    display.y,
+                    source.name()
+                );
+            });
+        }
+    });
+}

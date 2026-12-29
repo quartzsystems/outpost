@@ -56,6 +56,40 @@ impl Bitmap {
     pub fn row(&self) -> usize {
         self.width as usize * 4
     }
+
+    /// The same picture, `by` times smaller each way: each pixel is what those
+    /// it stands for are together.
+    #[must_use]
+    pub fn smaller(&self, by: u32) -> Self {
+        let by = by.max(1);
+        let mut small = Self::new((self.width / by).max(1), (self.height / by).max(1));
+        let (row, small_row) = (self.row(), small.row());
+        let by = by as usize;
+        // Those that are left over at the right and below are left out.
+        let mut sums = vec![0u32; small_row];
+        for (y, to) in small.data.chunks_exact_mut(small_row).enumerate() {
+            sums.fill(0);
+            let rows = self.data.chunks_exact(row).skip(y * by).take(by);
+            let mut count = 0;
+            for from in rows {
+                count += 1;
+                let pixels = from.chunks(by * 4).zip(sums.as_chunks_mut::<4>().0);
+                for (pixels, sum) in pixels {
+                    for pixel in pixels.as_chunks::<4>().0 {
+                        for (sum, v) in sum.iter_mut().zip(pixel) {
+                            *sum += u32::from(*v);
+                        }
+                    }
+                }
+            }
+            let across = by.min(self.width as usize);
+            let count = u32::try_from(count * across).unwrap_or(1).max(1);
+            for (to, sum) in to.iter_mut().zip(&sums) {
+                *to = u8::try_from(sum / count).unwrap_or(u8::MAX);
+            }
+        }
+        small
+    }
 }
 
 /// Where a picture is.
@@ -85,6 +119,19 @@ pub struct Picture {
     pub changed_us: i64,
     pub captured_us: i64,
     pub pixels: Pixels,
+}
+
+impl Picture {
+    /// The same picture in memory, so many times smaller each way.
+    pub fn smaller(&self, by: u32) -> Result<Self, Error> {
+        let bitmap = self.pixels.to_memory()?.smaller(by);
+        Ok(Self {
+            width: bitmap.width,
+            height: bitmap.height,
+            pixels: Pixels::Memory(Arc::new(bitmap)),
+            ..*self
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,4 +206,22 @@ pub fn displays() -> Result<Vec<Display>, Error> {
 #[cfg(not(windows))]
 pub fn open(_display: u32) -> Result<Box<dyn Source>, Error> {
     Err(Error::Failed("not on this system yet".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bitmap;
+
+    #[test]
+    fn smaller_ones_are_what_the_others_were_together() {
+        let mut bitmap = Bitmap::new(5, 2);
+        for (i, v) in (0..).zip(&mut bitmap.data) {
+            *v = i;
+        }
+        let small = bitmap.smaller(2);
+        assert_eq!((small.width, small.height), (2, 1));
+        assert_eq!(small.data, [12, 13, 14, 15, 20, 21, 22, 23]);
+        assert_eq!(bitmap.smaller(1), bitmap);
+        assert_eq!(bitmap.smaller(9).data.len(), 4);
+    }
 }

@@ -151,10 +151,17 @@ impl Gdi {
         if unsafe { GetCursorInfo(&raw mut info) }.is_err() {
             return;
         }
+        let (x, y) = (
+            info.ptScreenPos.x - self.display.x,
+            info.ptScreenPos.y - self.display.y,
+        );
+        // Each display says so for itself: the cursor is on one of them.
+        let within = |at: i32, size: u32| u32::try_from(at).is_ok_and(|at| at < size);
+        let here = within(x, self.display.width) && within(y, self.display.height);
         let cursor = Cursor {
-            x: info.ptScreenPos.x - self.display.x,
-            y: info.ptScreenPos.y - self.display.y,
-            visible: info.flags == CURSOR_SHOWING,
+            x,
+            y,
+            visible: here && info.flags == CURSOR_SHOWING,
         };
         if self.cursor != Some(cursor) {
             self.cursor = Some(cursor);

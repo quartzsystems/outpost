@@ -190,13 +190,18 @@ fn look(
     };
     // Each display's decoder, and the number of its last picture.
     let mut decoders = BTreeMap::new();
+    let mut widths = BTreeMap::new();
     let mut last_frame = 0;
     let mut first_shown = 0;
     while let Ok(event) = events.recv() {
         match event {
+            Event::Displays(displays) => {
+                widths = displays.iter().map(|d| (d.id, d.width)).collect();
+            }
             Event::Stream(stream) => {
                 let codec = match stream.codec() {
                     Codec::H264 => video::Codec::H264,
+                    Codec::Tiles => video::Codec::Tiles,
                     _ => video::Codec::Plain,
                 };
                 match video::decoder(codec, stream.width, stream.height, None) {
@@ -244,7 +249,7 @@ fn look(
                 seen.pictures += 1;
                 report.bytes += shown.bytes as u64;
                 report.dropped = shown.dropped;
-                match number(&pixels) {
+                match number(&pixels, widths.get(&display).copied()) {
                     // The last one again, to be sharper.
                     Some(n) if n == *last_number => {}
                     Some(n) if n > *last_number => {
@@ -278,6 +283,10 @@ fn look(
     report
 }
 
-fn number(pixels: &Pixels) -> Option<u32> {
-    pattern::read(&*pixels.to_memory().ok()?)
+/// The number of the pattern on a display this wide, whose picture may be
+/// smaller.
+fn number(pixels: &Pixels, width: Option<u32>) -> Option<u32> {
+    let bitmap = pixels.to_memory().ok()?;
+    let smaller = width.map_or(1, |w| w / bitmap.width.max(1));
+    pattern::read_smaller(&bitmap, smaller.max(1))
 }

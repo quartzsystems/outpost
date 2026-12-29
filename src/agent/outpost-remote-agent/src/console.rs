@@ -2,8 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The real stage and kit on Windows: helpers in the session that has the
-//! console, with this process's own rights, so that they see the sign-in
+//! The real stage and kit on Windows: helpers in one of its sessions, with this process's own rights, so that they see the sign-in
 //! screen and requests for permission as well.
 
 use std::io;
@@ -12,6 +11,7 @@ use capture::{Device, Display, Error, Source};
 use input::Input;
 use service::contained::{Program, start_in_session};
 use video::{Encoder, Settings};
+use wire::remote::LogonSession;
 
 use crate::{
     kit::Kit,
@@ -25,10 +25,39 @@ impl Stage for Console {
         service::os::console_session()
     }
 
-    fn start(&self, sent: u64, dropped: u64) -> io::Result<Helper> {
-        let console = self
-            .console()
-            .ok_or_else(|| io::Error::other("nobody has the console"))?;
+    fn sessions(&self) -> Vec<LogonSession> {
+        let all = service::os::sessions().unwrap_or_default();
+        // Whoever is at the device's screen would lose it to another.
+        let taken = all.iter().find(|s| s.console && s.active);
+        let taken = taken.and_then(|s| s.user.clone());
+        let described = |s: &service::os::Session| LogonSession {
+            id: s.id,
+            user: s.user.clone().unwrap_or_default(),
+            console: s.console,
+            active: s.active,
+            unavailable: match &taken {
+                Some(user) if !s.active && !s.console => {
+                    format!("It would take the device's screen from {user}, who is using it.")
+                }
+                _ => String::new(),
+            },
+        };
+        all.iter().map(described).collect()
+    }
+
+    /// Windows draws nothing for a session that nobody sees: it is given the
+    /// device's own screen for as long as it is shown.
+    fn enter(&self, session: u32) -> Result<(), String> {
+        service::os::to_console(session).map_err(|e| e.to_string())
+    }
+
+    fn leave(&self, session: u32) {
+        if let Err(error) = service::os::disconnect(session) {
+            tracing::warn!(%error, session, "a logon session stays connected");
+        }
+    }
+
+    fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper> {
         let program = std::env::current_exe()?;
         let (theirs, to) = io::pipe()?;
         let (from, output) = io::pipe()?;
@@ -39,7 +68,7 @@ impl Stage for Console {
                 arguments: vec!["helper".into(), sent.to_string(), dropped.to_string()],
                 ..Program::default()
             },
-            console,
+            session,
             theirs,
             output,
         )?;

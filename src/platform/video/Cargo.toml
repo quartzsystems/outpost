@@ -21,6 +21,7 @@ undocumented_unsafe_blocks = "deny"
 
 [dependencies]
 capture = { version = "0.1.0", path = "../capture" }
+miniz_oxide = { version = "0.9.1", features = ["with-alloc"] }
 thiserror = "2.0.27"
 
 [target."cfg(windows)".dependencies]

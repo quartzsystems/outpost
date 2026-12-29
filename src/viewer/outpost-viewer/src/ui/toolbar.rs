@@ -6,17 +6,19 @@
 //! small bar of a window that has one monitor.
 
 use egui::{Context, TextureId, Ui};
-use wire::remote::Display;
+use wire::remote::{Display, LogonSession, LogonSessions, Quality};
 
 use super::{
     icons::Icon,
-    parts::{Button, Card, Does, Strip, card, choice, heading, percent, small, strip, tile},
+    parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
 };
 use crate::{
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
 };
 
+/// The place of the View panel's button.
+pub const VIEW: usize = 0;
 const BUTTONS: [Button; 2] = [
     Button {
         icon: Icon::DeviceDesktop,
@@ -41,6 +43,9 @@ pub struct View {
 pub enum Wish {
     SecureAttention,
     Show(Shows),
+    Quality(Quality),
+    /// Show this logon session of the device.
+    LogonSession(u32),
     /// Give this monitor a window of its own.
     PopOut(u32),
     /// Close this window, and have its monitor with the others again.
@@ -56,23 +61,34 @@ pub struct Monitor {
     pub popped: bool,
 }
 
-/// Draws the toolbar; what was asked for. `scale` is how large the picture is
-/// now.
+/// How things are, for the panels to show.
+pub struct About<'a> {
+    /// How large the picture is now.
+    pub scale: f32,
+    pub monitors: &'a [Monitor],
+    pub shows: Shows,
+    pub quality: Quality,
+    pub sessions: &'a LogonSessions,
+}
+
+/// Draws the toolbar; what was asked for.
 pub fn show(
     context: &Context,
     strip: &mut Strip,
     view: &mut View,
-    scale: f32,
-    monitors: &[Monitor],
-    shows: Shows,
+    about: &About<'_>,
 ) -> Option<Wish> {
     let mut wish = None;
     strip.show(context, &BUTTONS, |open, ui| match open {
-        0 => {
+        VIEW => {
             heading(ui, "Select Monitors");
-            wish = select(ui, monitors, shows);
+            wish = select(ui, about.monitors, about.shows);
+            heading(ui, "Select Quality");
+            wish = wish.or(quality(ui, about.quality));
             heading(ui, "Zoom");
-            zoom(ui, view, scale);
+            zoom(ui, view, about.scale);
+            heading(ui, "Select Logon Session");
+            wish = wish.or(logon_session(ui, about.sessions));
             ui.horizontal(|ui| {
                 let full = Does::Switch(view.full_screen);
                 if tile(ui, Icon::Maximize, "Full Screen", full) {
@@ -92,6 +108,53 @@ pub fn show(
     });
     if wish == Some(Wish::SecureAttention) {
         strip.open = None;
+    }
+    wish
+}
+
+fn quality(ui: &mut Ui, now: Quality) -> Option<Wish> {
+    let all = [
+        (Quality::Low, "Low"),
+        (Quality::Medium, "Medium"),
+        (Quality::High, "High"),
+        (Quality::Automatic, "Auto"),
+    ];
+    let mut wish = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (quality, label) in all {
+            if choice(ui, label, quality == now) && quality != now {
+                wish = Some(Wish::Quality(quality));
+            }
+        }
+    });
+    wish
+}
+
+/// Whose session it is, and how it stands.
+fn described(session: &LogonSession) -> (&str, &'static str) {
+    let user = if session.user.is_empty() {
+        "Nobody signed in"
+    } else {
+        &session.user
+    };
+    let how = match (session.console, session.active) {
+        (true, true) => "Console, active",
+        (true, false) => "Console",
+        (false, true) => "Remote Desktop Services, active",
+        (false, false) => "Disconnected",
+    };
+    (user, how)
+}
+
+fn logon_session(ui: &mut Ui, sessions: &LogonSessions) -> Option<Wish> {
+    let mut wish = None;
+    for session in &sessions.sessions {
+        let (user, how) = described(session);
+        let shown = session.id == sessions.shown;
+        if entry(ui, user, how, shown, &session.unavailable) && !shown {
+            wish = Some(Wish::LogonSession(session.id));
+        }
     }
     wish
 }

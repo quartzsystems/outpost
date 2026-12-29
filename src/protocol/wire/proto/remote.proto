@@ -145,7 +145,8 @@ message StartStream {
   // primary one.
   uint32 display = 1;
   Quality quality = 2;
-  // The Windows session to show; 0: the one at the console.
+  // The Windows session to show, as LogonSessions has them; 0, or one that is
+  // not there: the one at the console.
   uint32 windows_session = 3;
   // A moving pattern that carries its frame number instead of the screen.
   bool pattern = 4;
@@ -158,6 +159,8 @@ message StartStream {
   bool all = 8;
   // Just these. A display that is in no such message costs the device nothing.
   repeated uint32 displays = 9;
+  // A small picture now and then of those displays that are not shown.
+  bool previews = 10;
 }
 
 message KeyFrameWanted {
@@ -249,6 +252,8 @@ message DeviceMessage {
     Notice notice = 8;
     // How much the helper uses of the device, for the statistics.
     Usage usage = 9;
+    Preview preview = 10;
+    LogonSessions logon_sessions = 11;
   }
 }
 
@@ -275,6 +280,8 @@ enum Codec {
   CODEC_H264 = 1;
   // Pixels as they are, for tests.
   CODEC_PLAIN = 2;
+  // Outpost's own: only the tiles that changed. See platform/video.
+  CODEC_TILES = 3;
 }
 
 // What follows is another stream: after the start, and whenever the display
@@ -314,6 +321,35 @@ message FrameTimes {
   int64 sent_us = 4;
   // Frames given up before this one, since the session began.
   uint64 dropped = 5;
+}
+
+// A small picture of a display that is not shown, while the viewer asks for
+// them: a single picture as CODEC_TILES has it.
+message Preview {
+  uint32 display = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  bytes data = 4;
+}
+
+// The Windows sessions people are signed in to, and the console's: whenever
+// they change, and when a viewer joins.
+message LogonSessions {
+  repeated LogonSession sessions = 1;
+  // The one that is shown now.
+  uint32 shown = 2;
+}
+
+message LogonSession {
+  uint32 id = 1;
+  // Empty while nobody is signed in to it.
+  string user = 2;
+  // It is the one at the device's own screen.
+  bool console = 3;
+  // Somebody sees it now, there or from afar.
+  bool active = 4;
+  // Why it cannot be shown, in words for people; empty if it can.
+  string unavailable = 5;
 }
 
 message CursorShape {

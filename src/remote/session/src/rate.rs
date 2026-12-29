@@ -128,6 +128,10 @@ impl Rate {
 
     /// Sets what is not to be gone beyond.
     pub fn limit(&mut self, most: Target) {
+        if self.bits == self.most.bits_per_second {
+            // Nothing is known of what the path carries beyond.
+            self.bits = self.bits.max(FIRST_BITS);
+        }
         self.most = most;
         self.bits = self.bits.min(most.bits_per_second);
     }

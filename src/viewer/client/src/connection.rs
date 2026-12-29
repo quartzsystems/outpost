@@ -24,9 +24,9 @@ use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
         AWAY_LIMIT, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
-        Frame as WireFrame, FrameSeen, FrameTimes, Ping, Relay, Resume, StartStream, StreamStarted,
-        TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome,
-        device_message, relay, viewer_hello::Who,
+        Frame as WireFrame, FrameSeen, FrameTimes, LogonSessions, Ping, Preview, Relay, Resume,
+        StartStream, StreamStarted, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage,
+        ViewerWelcome, device_message, relay, viewer_hello::Who,
     },
 };
 
@@ -84,6 +84,9 @@ pub enum Event {
     InputDone(u64, Option<i64>),
     Notice(String),
     Usage(Usage),
+    /// A small picture of a display that is not shown.
+    Preview(Preview),
+    LogonSessions(LogonSessions),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
 }
@@ -500,6 +503,8 @@ impl Coming {
             }
             Some(Body::Notice(n)) => tell(Event::Notice(n.text)),
             Some(Body::Usage(u)) => tell(Event::Usage(u)),
+            Some(Body::Preview(p)) => tell(Event::Preview(p)),
+            Some(Body::LogonSessions(s)) => tell(Event::LogonSessions(s)),
             // Something newer than this viewer.
             None => {}
         }

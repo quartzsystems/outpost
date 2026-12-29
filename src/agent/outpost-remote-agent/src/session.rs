@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
         mpsc as blocking,
     },
     thread,
@@ -27,14 +27,16 @@ use session::{
 };
 use signing::SessionKey;
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
+    task::spawn_blocking,
     time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout},
 };
 use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
-        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, Notice, Ping, Relay,
-        SessionOrder, StartStream, Time, ViewerMessage, device_message, relay, viewer_message,
+        AWAY_LIMIT, About, DeviceKey, DeviceMessage, Ended, Frame, LogonSession, LogonSessions,
+        Notice, Ping, Relay, SessionOrder, StartStream, Time, ViewerMessage, device_message, relay,
+        viewer_message,
     },
 };
 
@@ -47,6 +49,8 @@ use crate::{
 pub const TURNED_OFF: &str = "this device's policy has Remote Access off";
 /// How often the console is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// How often all of the device's logon sessions are.
+const LIST_EVERY: Duration = Duration::from_secs(1);
 /// Before a helper that ended is started again.
 const HELP_AGAIN: Duration = Duration::from_millis(300);
 /// Between tries to connect again.
@@ -158,6 +162,7 @@ impl Session {
             Ok(_) = revoked.wait_for(|r| *r) => {}
             Ok(_) = stopped.wait_for(|s| *s) => {}
         }
+        helpers.leave().await;
         Ok(())
     }
 }
@@ -297,7 +302,7 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
         }
         Some(Body::SecureAttention(_)) => {
             let (stage, say) = (helpers.stage.clone(), say.clone());
-            tokio::task::spawn_blocking(move || {
+            spawn_blocking(move || {
                 if let Err(reason) = stage.secure_attention() {
                     tracing::warn!(reason, "Ctrl+Alt+Del was not sent");
                     let text = format!("Ctrl+Alt+Del was not sent: {reason}.");
@@ -310,6 +315,9 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
         Some(body) => {
             if let Body::StartStream(start) = &body {
                 *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());
+                let session = start.windows_session;
+                helpers.wanted.store(session, Ordering::Relaxed);
+                helpers.look.notify_one();
             }
             helpers.tell(ViewerMessage { body: Some(body) });
         }
@@ -317,18 +325,25 @@ fn heard(helpers: &Helpers, message: ViewerMessage, say: &mpsc::UnboundedSender<
 }
 
 struct Current {
-    console: u32,
+    session: u32,
     tell: blocking::Sender<ViewerMessage>,
     _guard: Box<dyn Send>,
 }
 
-/// The session's helper: always one, wherever the console is.
+/// The session's helper: always one, in the logon session the viewer chose, or
+/// wherever the console is.
 struct Helpers {
     stage: Arc<dyn Stage>,
     output: mpsc::Sender<DeviceMessage>,
     current: Mutex<Option<Current>>,
     /// What the viewer wants to see, for the next helper.
     start: Mutex<Option<StartStream>>,
+    /// The logon session the viewer chose; 0: the console's.
+    wanted: AtomicU32,
+    /// The viewer said something: look at once.
+    look: Notify,
+    /// The logon session that was made visible for this, to be left again.
+    entered: Mutex<Option<u32>>,
     /// The number of the last frame of which anything was sent, and how many
     /// were given up.
     sent: AtomicU64,
@@ -342,6 +357,9 @@ impl Helpers {
             output,
             current: Mutex::new(None),
             start: Mutex::new(None),
+            wanted: AtomicU32::new(0),
+            look: Notify::new(),
+            entered: Mutex::new(None),
             sent: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
         }
@@ -372,7 +390,68 @@ impl Helpers {
         }
     }
 
-    /// Keeps one running, and moves it when the console changes hands.
+    /// Tells the viewer, if there is room: whatever comes next says more.
+    fn say(&self, message: impl Into<DeviceMessage>) -> bool {
+        self.output.try_send(message.into()).is_ok()
+    }
+
+    async fn list(&self) -> Vec<LogonSession> {
+        let stage = self.stage.clone();
+        let listed = spawn_blocking(move || stage.sessions()).await;
+        listed.unwrap_or_default()
+    }
+
+    /// Leaves the logon session that was made visible, if there is one.
+    async fn leave(&self) {
+        let entered = self
+            .entered
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(session) = entered {
+            let stage = self.stage.clone();
+            let _ = spawn_blocking(move || stage.leave(session)).await;
+        }
+    }
+
+    /// The logon session to show now: the chosen one, which can be shown after
+    /// this, or else the console's.
+    async fn place(&self, all: &[LogonSession]) -> Option<u32> {
+        let wanted = self.wanted.load(Ordering::Relaxed);
+        let entered = *self.entered.lock().unwrap_or_else(|p| p.into_inner());
+        if entered.is_some_and(|e| e != wanted) && wanted != 0 {
+            self.leave().await;
+        }
+        if wanted == 0 || all.is_empty() {
+            return self.stage.console();
+        }
+        let trouble = match all.iter().find(|s| s.id == wanted) {
+            None => "That logon session has ended.".to_owned(),
+            Some(s) if !s.unavailable.is_empty() => s.unavailable.clone(),
+            Some(s) if s.active || s.console => return Some(wanted),
+            Some(_) => {
+                let stage = self.stage.clone();
+                let entering = spawn_blocking(move || stage.enter(wanted)).await;
+                match entering.unwrap_or_else(|e| Err(e.to_string())) {
+                    Ok(()) => {
+                        let mut entered = self.entered.lock().unwrap_or_else(|p| p.into_inner());
+                        *entered = Some(wanted);
+                        return Some(wanted);
+                    }
+                    Err(e) => format!("That logon session cannot be shown: {e}."),
+                }
+            }
+        };
+        // Unless something else was chosen meanwhile.
+        let _ = self
+            .wanted
+            .compare_exchange(wanted, 0, Ordering::Relaxed, Ordering::Relaxed);
+        self.say(Notice { text: trouble });
+        self.stage.console()
+    }
+
+    /// Keeps one running, and moves it when another logon session is chosen or
+    /// the console changes hands.
     async fn keep_one(&self) {
         let (ended, mut end) = mpsc::unbounded_channel::<u64>();
         let mut look = interval(LOOK_EVERY);
@@ -380,9 +459,18 @@ impl Helpers {
         let mut generation = 0;
         let mut again = Instant::now();
         let mut failures = VecDeque::new();
+        // The logon sessions there are, when that was, and what the viewer
+        // knows of them.
+        let mut all = Vec::new();
+        let mut listed: Option<Instant> = None;
+        let mut told: Option<LogonSessions> = None;
         loop {
             tokio::select! {
                 _ = look.tick() => {}
+                () = self.look.notified() => {
+                    // It may be another viewer's connection.
+                    (listed, told) = (None, None);
+                }
                 Some(which) = end.recv() => {
                     if which != generation {
                         continue;
@@ -398,26 +486,44 @@ impl Helpers {
                     }
                 }
             }
-            let Some(console) = self.stage.console() else {
+            if listed.is_none_or(|at| at.elapsed() >= LIST_EVERY) {
+                all = self.list().await;
+                listed = Some(Instant::now());
+            }
+            let Some(session) = self.place(&all).await else {
                 continue;
             };
             let running = {
                 let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-                current.as_ref().map(|c| c.console)
+                current.as_ref().map(|c| c.session)
             };
-            if running == Some(console) || Instant::now() < again {
+            if self
+                .start
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_some()
+            {
+                let now = LogonSessions {
+                    sessions: all.clone(),
+                    shown: session,
+                };
+                if told.as_ref() != Some(&now) && self.say(now.clone()) {
+                    told = Some(now);
+                }
+            }
+            if running == Some(session) || Instant::now() < again {
                 continue;
             }
             if running.is_some() {
-                tracing::info!(console, "the console has changed hands");
+                tracing::info!(session, "another logon session is shown");
             }
             generation += 1;
             let (sent, dropped) = (
                 self.sent.load(Ordering::Relaxed),
                 self.dropped.load(Ordering::Relaxed),
             );
-            match self.stage.start(sent, dropped) {
-                Ok(helper) => self.take(helper, console, generation, ended.clone()),
+            match self.stage.start(session, sent, dropped) {
+                Ok(helper) => self.take(helper, session, generation, ended.clone()),
                 Err(error) => {
                     tracing::warn!(%error, "cannot start a helper");
                     again = Instant::now() + HELP_AGAIN;
@@ -429,7 +535,7 @@ impl Helpers {
     fn take(
         &self,
         mut helper: Helper,
-        console: u32,
+        session: u32,
         generation: u64,
         ended: mpsc::UnboundedSender<u64>,
     ) {
@@ -455,7 +561,7 @@ impl Helpers {
             let _ = tell.send(start.into());
         }
         *self.current.lock().unwrap_or_else(|p| p.into_inner()) = Some(Current {
-            console,
+            session,
             tell,
             _guard: helper.guard,
         });

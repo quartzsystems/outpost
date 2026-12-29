@@ -17,6 +17,7 @@
 
 #[cfg(windows)]
 mod console;
+mod glance;
 pub mod helper;
 mod kit;
 mod orders;
@@ -28,4 +29,4 @@ mod stage;
 
 pub use kit::{Desk, Kit, Pretend};
 pub use orders::{sessions, sessions_on};
-pub use stage::{Helper, InProcess, Stage};
+pub use stage::{Helper, InProcess, PretendSession, Stage};
