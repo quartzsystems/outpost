@@ -7,6 +7,7 @@
 
 use std::{
     env, io,
+    net::SocketAddr,
     pin::Pin,
     sync::{Arc, OnceLock},
     task::{Context, Poll},
@@ -17,7 +18,8 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
     net::{TcpStream, lookup_host},
-    time::timeout,
+    task::JoinSet,
+    time::{sleep, timeout},
 };
 use tokio_rustls::{
     TlsConnector,
@@ -29,6 +31,9 @@ use crate::Error;
 
 /// For one address of a server; it may have several.
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+/// Before the next address is tried beside one that has not answered. Without
+/// it, a network whose IPv6 leads nowhere makes every connection wait.
+const NEXT_AFTER: Duration = Duration::from_millis(250);
 /// For the proxy's answer, and for the TLS handshake.
 const STEP_LIMIT: Duration = Duration::from_secs(20);
 
@@ -134,22 +139,39 @@ fn tls() -> Result<Arc<ClientConfig>, rustls::Error> {
 }
 
 async fn tcp(host: &str, port: u16) -> io::Result<TcpStream> {
-    let mut last = io::Error::new(io::ErrorKind::NotFound, "the name has no address");
     let addresses = timeout(CONNECT_LIMIT, lookup_host((host, port)))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "looking up the name took too long"))?
         .map_err(|e| io::Error::new(e.kind(), format!("looking up the name failed: {e}")))?;
-    for address in addresses {
-        match timeout(CONNECT_LIMIT, TcpStream::connect(address)).await {
-            Ok(Ok(stream)) => {
-                stream.set_nodelay(true)?;
-                return Ok(stream);
-            }
-            Ok(Err(e)) => last = e,
-            Err(_) => last = io::Error::new(io::ErrorKind::TimedOut, "no answer"),
+    let stream = first_of(addresses).await?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
+}
+
+/// The first of them that answers. They are tried in their order, each one
+/// when the one before has failed or taken a moment.
+async fn first_of(addresses: impl Iterator<Item = SocketAddr>) -> io::Result<TcpStream> {
+    let mut last = io::Error::new(io::ErrorKind::NotFound, "the name has no address");
+    let mut addresses = addresses.peekable();
+    // Those left when one has answered are given up with this.
+    let mut trying = JoinSet::new();
+    loop {
+        if let Some(address) = addresses.next() {
+            trying.spawn(timeout(CONNECT_LIMIT, TcpStream::connect(address)));
+        }
+        let more = addresses.peek().is_some();
+        let answer = tokio::select! {
+            answer = trying.join_next() => answer,
+            () = sleep(NEXT_AFTER), if more => continue,
+        };
+        match answer {
+            Some(Ok(Ok(Ok(stream)))) => return Ok(stream),
+            Some(Ok(Ok(Err(e)))) => last = e,
+            Some(Ok(Err(_))) => last = io::Error::new(io::ErrorKind::TimedOut, "no answer"),
+            Some(Err(e)) => last = io::Error::other(e),
+            None => return Err(last),
         }
     }
-    Err(last)
 }
 
 /// Connects to the server.
@@ -300,6 +322,26 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[tokio::test]
+    async fn an_address_that_leads_nowhere_costs_a_moment_only() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let good = listener.local_addr().unwrap();
+        // Set aside for documentation: nobody answers, or it cannot be reached.
+        let nowhere: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        // Windows takes two seconds to find out that nobody listens there.
+        let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refused = gone.local_addr().unwrap();
+        drop(gone);
+        let began = std::time::Instant::now();
+        let stream = first_of([nowhere, refused, good].into_iter())
+            .await
+            .unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), good);
+        assert!(began.elapsed() < Duration::from_millis(1500));
+        assert!(first_of([refused].into_iter()).await.is_err());
+        assert!(first_of(std::iter::empty()).await.is_err());
+    }
 
     #[test]
     fn addresses_are_read() {

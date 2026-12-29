@@ -900,6 +900,7 @@ watch_session() {
   "$work/outpost-viewer.exe" "$link" --headless --pattern 1280x720 --pictures 300 --seconds 60 "$@" |
     tee "$work/session" || fail "the session did not go well"
   grep -q "Checked  *0 wrong, 0 lost" "$work/session" || fail "not every picture was right"
+  awk '$1 == "First" { exit !($2 < 3000) }' "$work/session" || fail "the first picture took 3 s or more"
 }
 
 remote_sessions() {
