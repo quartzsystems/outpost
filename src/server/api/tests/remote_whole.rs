@@ -617,6 +617,60 @@ impl Kit for ThisScreen {
     }
 }
 
+/// Not a test but how `just measure-remote` measures: how long the mouse and
+/// the keyboard take to a device that shows a moving picture meanwhile, and
+/// that writes down what it would do.
+#[sqlx::test(migrator = "db::MIGRATOR")]
+#[ignore = "measures"]
+async fn measure_input(pool: PgPool) {
+    const MOVES: u64 = 500;
+    let real = Real::new(pool).await;
+    let options = real.start(&real.bed.server).await;
+    let (say, commands) = mpsc::unbounded_channel();
+    let tell = say.clone();
+    let made = Arc::new(Mutex::new(vec![0; 1]));
+    let making = made.clone();
+    tokio::spawn(async move {
+        // The clocks are compared first.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        for number in 1..=MOVES {
+            let now = session::timing::now_us();
+            making.lock().unwrap().push(now);
+            let tag = Some(InputTag { number, at_us: now });
+            let moved = PointerMoved {
+                display: 1,
+                x: 5,
+                y: 5,
+                tag,
+            };
+            tell.send(Command::Say(moved.into())).unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let took = Mutex::new(Vec::new());
+    let end = say.clone();
+    headless::view_with(options, u64::MAX, LIMIT, say, commands, |event| {
+        if let Event::InputDone(number, Some(at)) = event {
+            let made = made.lock().unwrap()[usize::try_from(*number).unwrap()];
+            took.lock().unwrap().push(at - made);
+            if *number == MOVES {
+                end.send(Command::End("done".into())).unwrap();
+            }
+        }
+    })
+    .await;
+    let mut took = took.into_inner().unwrap();
+    took.sort_unstable();
+    let at = |of: usize| took[took.len() * of / 100];
+    println!(
+        "Input      {} us median, {} us for 95 of 100, {} us for 99, of {}",
+        at(50),
+        at(95),
+        at(99),
+        took.len()
+    );
+}
+
 /// Not a test but how `just measure-remote` measures: the viewer's own
 /// program, in its window, shows this computer's screen or, with
 /// `OUTPOST_VIEWER_OPTIONS`, whatever they say; with `OUTPOST_LINE_MBITS` over

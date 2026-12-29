@@ -131,7 +131,7 @@ measure-remote *options: db-up
     mkdir -p .dev
     OUTPOST_VIEWER="$(cygpath -w "$PWD/${CARGO_TARGET_DIR:-target}/measure/outpost-viewer.exe")" \
       OUTPOST_VIEWER_OPTIONS="--record $(cygpath -w "$PWD/.dev/measured.csv") {{options}}" \
-      cargo nextest run --cargo-profile measure --locked -p api --test remote_whole --run-ignored only --no-capture measure
+      cargo nextest run --cargo-profile measure --locked -p api --test remote_whole --run-ignored only --test-threads 1 --no-capture measure
 
 # Development: PostgreSQL, the server on :8090 and Vite on :5174 (hot reload).
 # Open http://localhost:5174; /api is proxied to the server.
