@@ -217,21 +217,27 @@ mod tests {
         let mut s = Screen::open("say");
         s.type_line(SAY).await;
         s.until("made it").await;
+        let mut output = std::mem::replace(&mut s.terminal.output, mpsc::channel(1).1);
+        // On macOS a shell ends only once all it has shown is read.
+        let shown = async {
+            while let Some(piece) = output.recv().await {
+                s.text.push_str(&String::from_utf8_lossy(&piece));
+            }
+        };
         // A shell that is just about to ask for the next line may lose what is
         // typed. One that has ended needs no second word.
-        let mut has_ended = false;
-        for _ in 0..4 {
-            let _ = s.terminal.input.send(b"exit\r".to_vec()).await;
-            has_ended = timeout(SOON / 4, s.terminal.ended()).await.is_ok();
-            if has_ended {
-                break;
+        let ends = async {
+            for _ in 0..4 {
+                let _ = s.terminal.input.send(b"exit\r".to_vec()).await;
+                if timeout(SOON / 4, s.terminal.ended()).await.is_ok() {
+                    return true;
+                }
             }
-        }
-        while let Ok(Some(piece)) = timeout(SOON / 4, s.terminal.output.recv()).await {
-            s.text.push_str(&String::from_utf8_lossy(&piece));
-        }
+            false
+        };
+        let (has_ended, all_shown) = tokio::join!(ends, timeout(SOON * 2, shown));
         assert!(has_ended, "its shell goes on: {:?}", s.text);
-        assert!(s.terminal.output.is_closed(), "its output goes on");
+        assert!(all_shown.is_ok(), "its output goes on: {:?}", s.text);
     }
 
     #[tokio::test]
