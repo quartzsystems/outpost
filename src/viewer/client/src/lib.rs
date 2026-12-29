@@ -12,6 +12,6 @@ pub mod link;
 pub mod stats;
 mod transfers;
 
-pub use connection::{Arrived, Command, Event, Options, State, run};
+pub use connection::{Arrived, Command, Device, Event, Options, State, run};
 pub use files::Progress;
 pub use transfers::{Files, Going, Transfer};

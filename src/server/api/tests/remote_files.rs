@@ -14,7 +14,10 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -99,6 +102,7 @@ fn noise(size: usize) -> Vec<u8> {
 struct Viewer {
     say: mpsc::UnboundedSender<Command>,
     joined: Arc<Mutex<u32>>,
+    restarting: Arc<AtomicBool>,
     transfers: Arc<Mutex<BTreeMap<u64, client::Transfer>>>,
     heard: Arc<Mutex<Vec<Event>>>,
     runs: tokio::task::JoinHandle<Report>,
@@ -108,8 +112,10 @@ impl Viewer {
     async fn new(options: Options) -> Self {
         let (say, commands) = mpsc::unbounded_channel();
         let (joined, transfers, heard) = (Arc::default(), Arc::default(), Arc::default());
+        let restarting = Arc::<AtomicBool>::default();
         let this = Self {
             say: say.clone(),
+            restarting: Arc::clone(&restarting),
             joined: Arc::clone(&joined),
             transfers: Arc::clone(&transfers),
             heard: Arc::clone(&heard),
@@ -124,6 +130,7 @@ impl Viewer {
                         heard.lock().unwrap().push(e.clone());
                     }
                     Event::Abilities(a) => assert!(a.files),
+                    Event::State(State::Restarting) => restarting.store(true, Ordering::Relaxed),
                     Event::State(State::Ended(why)) => println!("ended: {why}"),
                     _ => {}
                 })
@@ -261,9 +268,11 @@ async fn a_transfer_goes_on_after_a_restart(pool: PgPool) {
         .await;
     let joined = *viewer.joined.lock().unwrap();
     viewer.say.send(Command::Restart(false)).unwrap();
+    // Not before the device has said so: Windows gives it that long.
     viewer
-        .until("restarted", |_| real.stage.restarts().asked == [false])
+        .until("restarting", |v| v.restarting.load(Ordering::Relaxed))
         .await;
+    assert_eq!(real.stage.restarts().asked, [false]);
     real.goes_down().await;
     assert!(!viewer.is(&Going::Done), "it was done before");
     let parts = places.tree("device");

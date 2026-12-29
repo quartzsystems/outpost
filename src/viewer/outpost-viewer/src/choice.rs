@@ -100,6 +100,12 @@ impl Spot {
     }
 }
 
+/// What holds for every device.
+#[cfg(windows)]
+const SETTINGS: &str = "Software\\Outpost\\Viewer";
+#[cfg(windows)]
+const SCREENSHOTS: &str = "Screenshots";
+
 /// Its name among them; displays have numbers.
 #[cfg(windows)]
 const FOLDER: &str = "Folder";
@@ -161,6 +167,32 @@ impl Memory {
         // There may be nothing to forget.
         let _ = self.key().and_then(|k| k.remove_value(display.to_string()));
     }
+}
+
+/// The folder on this computer that screenshots go into.
+#[cfg(windows)]
+pub fn shots_folder() -> Option<std::path::PathBuf> {
+    let key = windows_registry::CURRENT_USER.open(SETTINGS).ok()?;
+    key.get_string(SCREENSHOTS).ok().map(Into::into)
+}
+
+#[cfg(windows)]
+pub fn keep_shots_folder(folder: &std::path::Path) {
+    let key = windows_registry::CURRENT_USER.create(SETTINGS);
+    let kept = key.and_then(|k| k.set_string(SCREENSHOTS, folder.to_string_lossy()));
+    if let Err(e) = kept {
+        tracing::warn!(error = %e, "cannot remember a folder");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn shots_folder() -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn keep_shots_folder(folder: &std::path::Path) {
+    tracing::debug!(?folder, "not kept");
 }
 
 /// Nowhere to keep it yet.

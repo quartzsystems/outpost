@@ -26,6 +26,7 @@ mod outgoing;
 mod pipe;
 mod records;
 mod session;
+mod shots;
 mod show;
 mod stage;
 mod switches;

@@ -6,16 +6,26 @@
 //! dropped, and by Windows itself when the helper is gone.
 
 use std::{
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
 use input::{
     Act, Hands,
-    clipboard::{Clipboard, Copied},
+    clipboard::{Clipboard, Copied, Put},
 };
-use session::text::Texts;
-use wire::remote::{ClipboardPart, Notice, SetSwitch, Switch, SwitchState, Switches as Said};
+use session::{
+    blob::{Blob, Blobs},
+    text::Texts,
+};
+use wire::remote::{
+    BlobPart, ClipboardPart, Notice, SetSwitch, Switch, SwitchState, Switches as Said,
+    blob_part::Kind,
+};
 
 use crate::{helper::Do, kit::Kit, outgoing::Outgoing};
 
@@ -38,6 +48,9 @@ pub struct Switches {
     /// Whether anybody said that it is to be shared or not.
     clipboard_set: bool,
     coming: Texts,
+    pictures: Blobs,
+    /// The viewer takes pictures as well: it is not an older one.
+    takes_pictures: Arc<AtomicBool>,
     cannot_cover: String,
     /// The viewer is there to be told.
     viewing: bool,
@@ -57,6 +70,8 @@ impl Switches {
             clipboard: None,
             clipboard_set: false,
             coming: Texts::default(),
+            pictures: Blobs::default(),
+            takes_pictures: Arc::default(),
             cannot_cover,
             viewing: false,
         }
@@ -92,9 +107,11 @@ impl Switches {
     }
 
     /// A viewer is there, for the first time or again.
-    pub fn viewed(&mut self, hands: &Hands) {
+    pub fn viewed(&mut self, hands: &Hands, takes_pictures: bool) {
         self.viewing = true;
         self.coming = Texts::default();
+        self.pictures = Blobs::default();
+        self.takes_pictures.store(takes_pictures, Ordering::Relaxed);
         let mut ended = None;
         if !self.clipboard_set {
             // The only one that is on by itself.
@@ -153,10 +170,21 @@ impl Switches {
         if !on {
             self.clipboard = None;
         } else if self.clipboard.is_none() {
-            let out = self.out.clone();
+            let (out, takes_pictures) = (self.out.clone(), self.takes_pictures.clone());
             let hear = Box::new(move |copied| {
                 let text = match copied {
                     Copied::Text(text) => return out.text(text),
+                    Copied::Picture(_) | Copied::PictureTooLarge
+                        if !takes_pictures.load(Ordering::Relaxed) =>
+                    {
+                        return;
+                    }
+                    Copied::Picture(png) => return out.picture(png),
+                    Copied::PictureTooLarge => {
+                        "The picture copied at the device is larger than 20 MB, so it is not \
+                         shared."
+                            .to_owned()
+                    }
                     Copied::TooLarge => {
                         "What was copied at the device is larger than 1 MB, so it is not shared."
                             .to_owned()
@@ -178,7 +206,20 @@ impl Switches {
             return;
         };
         if let Some(text) = self.coming.add(part) {
-            clipboard.put(text);
+            clipboard.put(Put::Text(text));
+        }
+    }
+
+    /// Or a picture was.
+    pub fn copied_picture(&mut self, part: BlobPart) {
+        if part.kind() != Kind::ClipboardPicture {
+            return;
+        }
+        let Some(clipboard) = &self.clipboard else {
+            return;
+        };
+        if let Some(Blob { data, .. }) = self.pictures.add(part) {
+            clipboard.put(Put::Picture(data.into()));
         }
     }
 

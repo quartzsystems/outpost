@@ -2,8 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The toolbar of a session's first window, with View and Essentials, and the
-//! small bar of a window that has one monitor.
+//! The toolbar of a session's first window with its panels, and the small bar of a window that has one monitor.
 
 use egui::{Context, TextureId, Ui};
 use wire::remote::{
@@ -11,14 +10,17 @@ use wire::remote::{
 };
 
 use super::{
+    capture,
     credentials::{self, CredentialsWish},
     files,
     icons::Icon,
+    information::{self, Facts},
     parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
 };
 use crate::{
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
+    shots::{self, ShotWish},
     transfers::{self, FileWish},
 };
 
@@ -26,7 +28,10 @@ use crate::{
 pub const VIEW: usize = 0;
 const ESSENTIALS: usize = 1;
 const FILES: usize = 2;
-const BUTTONS: [Button; 3] = [
+const CAPTURE: usize = 3;
+/// And the Information panel's.
+pub const INFORMATION: usize = 4;
+const BUTTONS: [Button; 5] = [
     Button {
         icon: Icon::DeviceDesktop,
         name: "View",
@@ -38,6 +43,14 @@ const BUTTONS: [Button; 3] = [
     Button {
         icon: Icon::Transfer,
         name: "File Transfer",
+    },
+    Button {
+        icon: Icon::Camera,
+        name: "Capture",
+    },
+    Button {
+        icon: Icon::InfoCircle,
+        name: "Information",
     },
 ];
 
@@ -54,6 +67,9 @@ pub struct View {
 pub enum Wish {
     Files(FileWish),
     Credentials(CredentialsWish),
+    Shot(ShotWish),
+    /// Open the device's page in the web UI.
+    OpenPage,
     SecureAttention,
     /// Type what is on this computer's clipboard.
     TypeClipboard,
@@ -99,6 +115,11 @@ pub struct About<'a> {
     pub no_files: Option<&'a str>,
     pub credentials: Option<&'a CredentialsState>,
     pub no_credentials: Option<&'a str>,
+    pub shots: &'a shots::State,
+    pub no_shots: Option<&'a str>,
+    /// The monitor a screenshot is taken of.
+    pub shot_of: u32,
+    pub facts: &'a Facts,
 }
 
 /// Draws the toolbar; what was asked for.
@@ -110,7 +131,11 @@ pub fn show(
 ) -> Option<Wish> {
     let mut wish = None;
     let mut unfolded = strip.unfolded;
-    let busy = |i| i == FILES && about.files.is_running();
+    let busy = |i| match i {
+        FILES => about.files.is_running(),
+        CAPTURE => about.shots.is_waiting(),
+        _ => false,
+    };
     let buttons: Vec<_> = (0..).zip(BUTTONS).map(|(i, b)| (b, busy(i))).collect();
     strip.show(context, &buttons, |open, ui| match open {
         VIEW => {
@@ -134,7 +159,13 @@ pub fn show(
             });
         }
         ESSENTIALS => wish = essentials(ui, about, &mut unfolded),
-        _ => wish = files::panel(ui, about.files, about.no_files).map(Wish::Files),
+        FILES => wish = files::panel(ui, about.files, about.no_files).map(Wish::Files),
+        CAPTURE => {
+            let (monitors, of) = (about.monitors, about.shot_of);
+            let shot = capture::panel(ui, about.shots, monitors, of, about.no_shots);
+            wish = shot.map(Wish::Shot);
+        }
+        _ => wish = information::panel(ui, about.facts).then_some(Wish::OpenPage),
     });
     strip.unfolded = unfolded && strip.open.is_some();
     if matches!(

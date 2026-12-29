@@ -4,9 +4,11 @@
 
 //! What is drawn over the picture and around it.
 
+pub mod capture;
 pub mod credentials;
 pub mod files;
 pub mod icons;
+pub mod information;
 pub mod overlay;
 pub mod parts;
 pub mod theme;

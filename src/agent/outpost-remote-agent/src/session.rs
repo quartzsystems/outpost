@@ -470,6 +470,8 @@ impl Parts {
 fn abilities() -> Abilities {
     Abilities {
         files: true,
+        screenshots: true,
+        clipboard_pictures: true,
         credentials: true,
         codecs: vec![Codec::H264.into(), Codec::Tiles.into()],
         ..Abilities::default()

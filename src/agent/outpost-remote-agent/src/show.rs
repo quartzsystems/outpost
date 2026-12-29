@@ -20,11 +20,16 @@ use session::{
 };
 use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, Side, StartStream,
-    StreamStarted, Usage,
+    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, ScreenshotWanted, Side,
+    StartStream, StreamStarted, Usage,
 };
 
-use crate::{glance, kit::Kit, outgoing::Outgoing};
+use crate::{
+    glance,
+    kit::Kit,
+    outgoing::Outgoing,
+    shots::{self, Shots, Tell},
+};
 
 /// How often the desktop is looked at for displays that come, go or change.
 const DESKTOP_EVERY: Duration = Duration::from_millis(250);
@@ -47,6 +52,9 @@ pub enum Order {
     Start(StartStream),
     /// Of this display; 0: of all.
     KeyFrame(u32),
+    Screenshot(ScreenshotWanted),
+    /// The screenshot of this number was, or cannot be.
+    Taken(u32),
     /// Nobody is watching for now.
     Pause,
     /// A display was lost: the desktop has probably changed.
@@ -98,8 +106,7 @@ impl Trouble {
 /// dropped.
 struct Running {
     display: Display,
-    /// It is to begin with a key frame.
-    tell: mpsc::Sender<()>,
+    tell: mpsc::Sender<Tell>,
     thread: JoinHandle<()>,
 }
 
@@ -111,8 +118,12 @@ pub struct Director {
     again: mpsc::Sender<Order>,
     displays: Vec<Display>,
     running: HashMap<u32, Running>,
-    /// Those that are not, while the viewer wants small pictures of them.
+    /// Those that are not, while the viewer wants small pictures of them, or a
+    /// screenshot.
     glances: HashMap<u32, Running>,
+    shots: Shots,
+    /// Whether small pictures were wanted the last time.
+    previews: bool,
     trouble: Trouble,
 }
 
@@ -131,6 +142,8 @@ impl Director {
             displays: Vec::new(),
             running: HashMap::new(),
             glances: HashMap::new(),
+            shots: Shots::default(),
+            previews: false,
             trouble: Trouble::default(),
         }
     }
@@ -160,6 +173,7 @@ impl Director {
                     wanted = Some(start);
                 }
                 Order::Look => {
+                    self.shots.look(&self.out);
                     if let Some(start) = &wanted {
                         self.arrange(start);
                     }
@@ -167,12 +181,28 @@ impl Director {
                 Order::KeyFrame(display) => {
                     for (id, running) in &self.running {
                         if display == 0 || display == *id {
-                            let _ = running.tell.send(());
+                            let _ = running.tell.send(Tell::KeyFrame);
                         }
                     }
                 }
+                Order::Screenshot(shot) => {
+                    if let Some(start) = &wanted {
+                        let (display, number) = (shot.display, shot.number);
+                        self.shots.add(shot);
+                        let shown = self.running.get(&display);
+                        match shown.or_else(|| self.glances.get(&display)) {
+                            Some(running) => {
+                                let _ = running.tell.send(Tell::Shot(number));
+                            }
+                            // For just that.
+                            None => self.arrange(start),
+                        }
+                    }
+                }
+                Order::Taken(number) => self.shots.taken(number),
                 Order::Pause => {
                     self.stop(|_| true);
+                    self.shots.clear();
                     self.out.clear();
                     // Whoever comes back has to be told again.
                     self.displays.clear();
@@ -239,13 +269,18 @@ impl Director {
             .collect();
         self.stop(|d| !shown.contains(&d.id));
         // A display is captured by one at a time: these make way first.
-        let glanced = |id: &u32| start.previews && !shown.contains(id);
-        end_glances(&mut self.glances, |r| !glanced(&r.display.id));
+        let wanted = |id: &u32| start.previews || self.shots.of(*id).next().is_some();
+        let glanced = |id: &u32| wanted(id) && !shown.contains(id);
+        let previews = self.previews;
+        self.previews = start.previews;
+        end_glances(&mut self.glances, |r| {
+            previews != start.previews || !glanced(&r.display.id)
+        });
         for display in &self.displays {
             if !shown.contains(&display.id) || self.running.contains_key(&display.id) {
                 continue;
             }
-            let (tell, told) = mpsc::channel();
+            let (tell, told) = self.told(display.id);
             let show = Show {
                 kit: self.kit.clone(),
                 out: self.out.clone(),
@@ -262,16 +297,34 @@ impl Director {
             self.running.insert(display.id, running);
         }
         for display in self.displays.iter().filter(|d| glanced(&d.id)) {
-            self.glances.entry(display.id).or_insert_with(|| {
-                let (tell, told) = mpsc::channel();
-                let (kit, out, id) = (self.kit.clone(), self.out.clone(), display.id);
-                Running {
-                    display: display.clone(),
-                    tell,
-                    thread: thread::spawn(move || glance::run(&*kit, &out, id, &told)),
-                }
-            });
+            if self.glances.contains_key(&display.id) {
+                continue;
+            }
+            let (tell, told) = self.told(display.id);
+            let glance = glance::Glance {
+                kit: self.kit.clone(),
+                out: self.out.clone(),
+                again: self.again.clone(),
+                told,
+                id: display.id,
+                previews: start.previews,
+            };
+            let running = Running {
+                display: display.clone(),
+                tell,
+                thread: thread::spawn(move || glance.run()),
+            };
+            self.glances.insert(display.id, running);
         }
+    }
+
+    /// For a display's new thread, which has these screenshots to take.
+    fn told(&self, display: u32) -> (mpsc::Sender<Tell>, mpsc::Receiver<Tell>) {
+        let (tell, told) = mpsc::channel();
+        for number in self.shots.of(display) {
+            let _ = tell.send(Tell::Shot(number));
+        }
+        (tell, told)
     }
 }
 
@@ -380,7 +433,7 @@ struct Show {
     kit: Arc<dyn Kit>,
     out: Arc<Outgoing>,
     again: mpsc::Sender<Order>,
-    told: mpsc::Receiver<()>,
+    told: mpsc::Receiver<Tell>,
     display: Display,
     start: StartStream,
 }
@@ -398,8 +451,9 @@ impl Show {
         // Encoders that did not work, and what was last complained of.
         let mut failed = Failed::default();
         let mut trouble = Trouble::default();
+        let mut shots = Vec::new();
         loop {
-            match self.stream(&mut failed, &mut trouble) {
+            match self.stream(&mut failed, &mut trouble, &mut shots) {
                 Over::End => return,
                 Over::Again(None) => {}
                 Over::Again(Some(reason)) => trouble.say(&self.out, reason),
@@ -407,17 +461,21 @@ impl Show {
             // It may be gone, or another one now.
             let _ = self.again.send(Order::Look);
             thread::sleep(OPEN_AGAIN);
-            if self.is_over() {
+            if self.listen(&mut shots).is_none() {
                 return;
             }
         }
     }
 
-    fn is_over(&self) -> bool {
+    /// Whether a key frame is wanted; `None` once it is over.
+    fn listen(&self, shots: &mut Vec<u32>) -> Option<bool> {
+        let mut key = false;
         loop {
             match self.told.try_recv() {
-                Ok(()) => {}
-                Err(e) => return e == mpsc::TryRecvError::Disconnected,
+                Ok(Tell::KeyFrame) => key = true,
+                Ok(Tell::Shot(number)) => shots.push(number),
+                Err(mpsc::TryRecvError::Empty) => return Some(key),
+                Err(mpsc::TryRecvError::Disconnected) => return None,
             }
         }
     }
@@ -431,7 +489,7 @@ impl Show {
     }
 
     /// Shows the display for as long as it stays as it is.
-    fn stream(&self, failed: &mut Failed, trouble: &mut Trouble) -> Over {
+    fn stream(&self, failed: &mut Failed, trouble: &mut Trouble, shots: &mut Vec<u32>) -> Over {
         let id = self.display.id;
         let mut source = match self.open() {
             Ok(source) => source,
@@ -476,12 +534,9 @@ impl Show {
         // fewer of them.
         let is_own = encoder.codec() == video::Codec::Tiles;
         loop {
-            loop {
-                match self.told.try_recv() {
-                    Ok(()) => key = true,
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => return Over::End,
-                }
+            match self.listen(shots) {
+                Some(wanted) => key |= wanted,
+                None => return Over::End,
             }
             let waiting = latest.is_some() && (fresh || key);
             let change = match source.next(if waiting { LOOK_SOON } else { LOOK_EVERY }) {
@@ -499,6 +554,9 @@ impl Show {
                 refined = 0;
             }
             let Some(picture) = &latest else { continue };
+            for number in shots.drain(..) {
+                shots::take(&self.out, &self.again, picture, number);
+            }
             let now = now_us();
             let unfinished = encoder.unfinished().unwrap_or(refined < REFINE);
             let refine = unfinished && now - last_sent > REFINE_EVERY_US;

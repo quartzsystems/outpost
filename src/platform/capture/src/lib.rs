@@ -12,6 +12,7 @@
 //! to test with, on every system.
 
 pub mod pattern;
+mod still;
 #[cfg(windows)]
 mod windows;
 

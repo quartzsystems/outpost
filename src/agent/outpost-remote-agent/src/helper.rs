@@ -203,10 +203,11 @@ impl Actor {
                 Order::Pause
             }
             Some(Body::StartStream(s)) => {
-                self.switches.viewed(&self.hands);
+                self.switches.viewed(&self.hands, s.counts_bulk);
                 Order::Start(s)
             }
             Some(Body::KeyFrameWanted(k)) => Order::KeyFrame(k.display),
+            Some(Body::ScreenshotWanted(s)) => Order::Screenshot(s),
             Some(Body::FrameSeen(f)) => {
                 self.out.seen(f.number, received_us);
                 return true;
@@ -225,6 +226,10 @@ impl Actor {
             }
             Some(Body::ClipboardPart(part)) => {
                 self.switches.copied(&part);
+                return true;
+            }
+            Some(Body::BlobPart(part)) => {
+                self.switches.copied_picture(part);
                 return true;
             }
             Some(Body::TypeText(t)) => {

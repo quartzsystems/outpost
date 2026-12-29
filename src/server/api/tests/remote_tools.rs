@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 
+use capture::{Bitmap, Change, Source, pattern::Pattern};
 use client::{Command, Event, Options, State, headless, headless::Report};
 use input::{
     Act,
@@ -25,7 +26,10 @@ use input::{
 use remote_bed::{LIMIT, Line, Real};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
-use wire::remote::{ForgetCredentials, SendCredentials, StoreCredentials, ViewerMessage};
+use wire::remote::{
+    ForgetCredentials, ScreenshotWanted, SendCredentials, StartStream, StoreCredentials,
+    ViewerMessage, blob_part::Kind,
+};
 
 /// A viewer that keeps what it hears, but for pictures.
 struct Viewer {
@@ -92,6 +96,15 @@ impl Viewer {
             _ => None,
         });
         state.await
+    }
+
+    /// The next thing of this kind that arrives whole.
+    async fn whole(&self, kind: Kind) -> session::blob::Blob {
+        self.hears("something whole", |e| match e {
+            Event::Blob(blob) if blob.kind == kind => Some(blob.clone()),
+            _ => None,
+        })
+        .await
     }
 
     async fn ends(self) -> Report {
@@ -214,4 +227,88 @@ async fn credentials_stay_on_the_device_for_whoever_stored_them(pool: PgPool) {
         assert!(since.elapsed() < LIMIT, "they are still there");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+/// The pattern's picture of this number.
+fn pattern(width: u32, height: u32, number: u32) -> Arc<Bitmap> {
+    let mut pattern = Pattern::new(width, height);
+    loop {
+        let Change { picture, .. } = pattern.next(Duration::from_secs(1)).unwrap();
+        let bitmap = picture.unwrap().pixels.to_memory().unwrap();
+        if capture::pattern::read(&bitmap) == Some(number) {
+            return bitmap;
+        }
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_screenshot_is_the_picture_it_came_from(pool: PgPool) {
+    let sizes = [(1280, 720), (400, 240)];
+    let (real, _) = Real::with_displays(pool, &sizes).await;
+    let mut options = real.start(&real.bed.server).await;
+    // The second one is not looked at.
+    options.start = StartStream {
+        displays: vec![1],
+        ..options.start
+    };
+    let viewer = Viewer::new(options).await;
+    for (number, display) in [(1, 1), (2, 2), (3, 2), (4, 1)] {
+        viewer.says(ScreenshotWanted { display, number });
+        let shot = viewer.whole(Kind::Screenshot).await;
+        assert_eq!(shot.number, number);
+        let bitmap = Bitmap::from_png(&shot.data).unwrap();
+        let (width, height) = sizes[display as usize - 1];
+        let which = capture::pattern::read(&bitmap).unwrap();
+        // The byte that means nothing is not sent.
+        let mut whole = (*pattern(width, height, which)).clone();
+        for pixel in whole.data.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        assert!(bitmap == whole, "it is not picture {which}");
+    }
+    // One that is not there.
+    viewer.says(ScreenshotWanted {
+        display: 9,
+        number: 5,
+    });
+    let said = viewer.hears("that it was not taken", |e| match e {
+        Event::Notice(text) => Some(text.clone()),
+        _ => None,
+    });
+    assert!(said.await.contains("was not taken"));
+    viewer.ends().await;
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_copied_picture_is_on_both_sides(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let options = real.start(&line.address).await;
+    let viewer = Viewer::new(options).await;
+    let theirs = real.clipboard.clone();
+    let since = Instant::now();
+    while !theirs.is_heard() {
+        assert!(since.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let png = pattern(640, 480, 1).to_png().unwrap();
+    theirs.copy_picture(&png);
+    let heard = viewer.whole(Kind::ClipboardPicture).await;
+    assert!(heard.data == png);
+    let another = pattern(800, 600, 2).to_png().unwrap();
+    let copy = Command::CopyPicture(another.clone());
+    viewer.say.send(copy).unwrap();
+    while theirs.picture() != another {
+        assert!(since.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // A larger one is told, not sent.
+    theirs.copy_picture(&vec![0; input::clipboard::MOST_PICTURE + 1]);
+    let said = viewer.hears("that it is too large", |e| match e {
+        Event::Notice(text) => Some(text.clone()),
+        _ => None,
+    });
+    assert!(said.await.contains("larger than 20 MB"));
+    assert!(!line.heard(&png[..64]));
+    viewer.ends().await;
 }

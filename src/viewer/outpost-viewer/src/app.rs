@@ -21,11 +21,11 @@ use std::{
 
 use capture::{Pixels, pattern};
 use client::{
-    Arrived, Command, Event, Options, State,
+    Arrived, Command, Device, Event, Options, State,
     headless::Report,
     stats::{Record, Shown, Stats},
 };
-use session::timing::now_us;
+use session::{blob::Blob, timing::now_us};
 use tokio::sync::mpsc::UnboundedSender;
 use video::{Decoder, tiles::TileDecoder};
 use winit::{
@@ -39,18 +39,20 @@ use wire::remote::{
     Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, ForgetCredentials,
     InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved, PointerWheel, Preview,
     ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream, StreamStarted,
-    SwitchState, TypeText, Usage, ViewerMessage, What, pointer_button::Button,
+    SwitchState, TypeText, Usage, ViewerMessage, What, blob_part, pointer_button::Button,
 };
 
 use crate::{
-    choice::{Choice, Memory, Spot},
+    choice::{self, Choice, Memory, Spot},
     decode::{self, Decoded, Made, Work},
     draw::Gpu,
     home,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
+    shots::{self, ShotWish, To},
     transfers::{self, Next, Purpose},
     ui::{
         credentials::{CredentialsWish, Form},
+        information::Facts,
         overlay::Numbers,
         toolbar::{self, View, Wish},
     },
@@ -82,6 +84,11 @@ pub enum Happened {
     /// Into this folder here goes what is received.
     #[cfg_attr(not(windows), allow(dead_code))]
     Placed(Vec<String>, PathBuf),
+    /// Into this folder here go screenshots, and one is wanted at once.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    ShotsInto(PathBuf, bool),
+    /// A screenshot was saved there, or not.
+    Saved(Result<PathBuf, String>),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),
 }
@@ -169,7 +176,13 @@ pub struct App {
     state: State,
     /// A newer viewer is being fetched.
     updating: bool,
+    /// Its name.
     device: String,
+    about: Device,
+    shots: shots::State,
+    facts: Facts,
+    /// Since when there is a session.
+    joined: Option<Instant>,
     notice: Option<(String, Instant)>,
     stats: Stats,
     numbers: Numbers,
@@ -228,6 +241,10 @@ impl App {
             state: State::Connecting,
             updating: false,
             device: String::new(),
+            about: Device::default(),
+            shots: shots::State::into(choice::shots_folder()),
+            facts: Facts::default(),
+            joined: None,
             notice: None,
             stats: Stats::default(),
             numbers: Numbers::default(),
@@ -399,6 +416,10 @@ impl App {
             credentials: self.credentials.as_ref(),
             no_credentials: self.lacks(|a| a.credentials),
             device: &self.device,
+            shots: &self.shots,
+            no_shots: self.lacks(|a| a.screenshots),
+            shot_of: self.shot_of(),
+            facts: &self.facts,
         }
     }
 
@@ -572,6 +593,7 @@ impl App {
                         self.report.ended.clone_from(reason);
                         self.asking = None;
                         self.files.over();
+                        self.shots.over();
                         for pane in &mut self.panes {
                             pane.form = None;
                         }
@@ -580,6 +602,10 @@ impl App {
                 }
                 if state == State::Joined {
                     self.restarting = None;
+                    self.joined.get_or_insert_with(Instant::now);
+                    for wanted in self.shots.again() {
+                        self.tell(wanted);
+                    }
                 }
                 self.state = state;
                 // Whatever is held there was let go of by the device.
@@ -588,9 +614,10 @@ impl App {
                 }
                 self.keys();
             }
-            Event::Device(id, name) => {
-                self.device = name;
-                self.memory = Memory::of(&id);
+            Event::Device(device) => {
+                self.device.clone_from(&device.name);
+                self.memory = Memory::of(&device.id);
+                self.about = device;
                 self.files.last = self.memory.as_ref().and_then(Memory::folder);
                 self.titles();
             }
@@ -640,12 +667,13 @@ impl App {
             Event::Copied(text) => {
                 #[cfg(windows)]
                 if let Some(clipboard) = &self.clipboard {
-                    clipboard.put(text);
+                    clipboard.put(input::clipboard::Put::Text(text));
                 }
                 #[cfg(not(windows))]
                 drop(text);
                 return;
             }
+            Event::Blob(blob) => self.came(blob),
             Event::Abilities(abilities) => self.abilities = Some(abilities),
             Event::Credentials(state) => {
                 if !state.trouble.is_empty() {
@@ -738,6 +766,107 @@ impl App {
                 let _ = proxy.send_event(picked);
             }
         });
+    }
+
+    /// The monitor a screenshot is taken of: the chosen one, or what is looked
+    /// at.
+    fn shot_of(&self) -> u32 {
+        let there = |id: &u32| self.displays.iter().any(|d| d.id == *id);
+        let shown = match self.choice.shows {
+            Shows::One(id) => Some(id),
+            Shows::All => None,
+        };
+        let primary = self.displays.iter().find(|d| d.primary);
+        let first = primary.or(self.displays.first()).map(|d| d.id);
+        let chosen = self.shots.display.filter(there);
+        chosen.or(shown).or(first).unwrap_or(0)
+    }
+
+    fn shot(&mut self, wish: ShotWish) {
+        match (wish, self.shots.folder.clone()) {
+            (ShotWish::Of(display), _) => self.shots.display = Some(display),
+            (ShotWish::ToClipboard, _) => self.take_shot(To::Clipboard),
+            (ShotWish::ToFile, Some(folder)) if folder.is_dir() => {
+                self.take_shot(To::Folder(folder));
+            }
+            #[cfg(windows)]
+            (ShotWish::ToFile | ShotWish::ChooseFolder, _) => {
+                let at_once = wish == ShotWish::ToFile;
+                self.pick("Save screenshots in", move |d| {
+                    d.pick_folder().map(|f| Happened::ShotsInto(f, at_once))
+                });
+            }
+            #[cfg(not(windows))]
+            _ => self.say_notice("This system's folders cannot be chosen yet."),
+        }
+        self.redraw();
+    }
+
+    fn take_shot(&mut self, to: To) {
+        let wanted = self.shots.wants(self.shot_of(), to);
+        self.tell(wanted);
+    }
+
+    /// Something has arrived whole.
+    fn came(&mut self, blob: Blob) {
+        match blob.kind {
+            blob_part::Kind::ClipboardPicture =>
+            {
+                #[cfg(windows)]
+                if let Some(clipboard) = &self.clipboard {
+                    clipboard.put(input::clipboard::Put::Picture(blob.data.into()));
+                }
+            }
+            blob_part::Kind::Screenshot => {
+                let Some((display, to)) = self.shots.came(blob.number) else {
+                    return;
+                };
+                let _ = self.say.send(Command::Note(wire::remote::Happened {
+                    what: What::Screenshot.into(),
+                    ..wire::remote::Happened::default()
+                }));
+                match to {
+                    #[cfg(windows)]
+                    To::Clipboard => {
+                        if let Some(clipboard) = &self.clipboard {
+                            clipboard.put(input::clipboard::Put::Picture(blob.data.into()));
+                            self.say_notice("The screenshot is on the clipboard.");
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    To::Clipboard => {
+                        self.say_notice("This system's clipboard cannot be used yet.");
+                    }
+                    To::Folder(folder) => {
+                        let monitor = self.displays.iter().position(|d| d.id == display);
+                        let (device, proxy) = (self.device.clone(), self.proxy.clone());
+                        std::thread::spawn(move || {
+                            let now = time::OffsetDateTime::now_local()
+                                .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+                            let number = monitor.unwrap_or(0) + 1;
+                            let saved = shots::save(&folder, &device, number, now, &blob.data);
+                            let saved = saved.map_err(|e| e.to_string());
+                            let _ = proxy.send_event(Happened::Saved(saved));
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens the device's page in the web browser.
+    fn open_page(&mut self) {
+        let Some(page) = &self.about.page else { return };
+        #[cfg(windows)]
+        let opened = std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", page])
+            .spawn();
+        #[cfg(not(windows))]
+        let opened = std::process::Command::new("xdg-open").arg(page).spawn();
+        if let Err(e) = opened {
+            self.say_notice(format!("The page cannot be opened: {e}."));
+        }
     }
 
     /// Asks for the folder on the device to put these into.
@@ -931,6 +1060,14 @@ impl App {
             }
             Copied::TooLarge if shared => {
                 self.say_notice("What was copied is larger than 1 MB, so it is not shared.");
+            }
+            Copied::Picture(png) if shared && self.lacks(|a| a.clipboard_pictures).is_none() => {
+                let _ = self.say.send(Command::CopyPicture(png));
+            }
+            Copied::PictureTooLarge if shared => {
+                self.say_notice(
+                    "The picture you copied is larger than 20 MB, so it is not shared.",
+                );
             }
             Copied::Failed(why) => {
                 self.say_notice(format!("What was copied at the device is not here: {why}."));
@@ -1198,6 +1335,49 @@ impl App {
         lines.push(("Device", used(self.usage)));
         lines.push(("Viewer", used(self.ours)));
         self.numbers.lines = lines;
+        self.facts = self.facts();
+    }
+
+    /// What the Information panel shows.
+    fn facts(&self) -> Facts {
+        let about = &self.about;
+        let console = self.sessions.sessions.iter().find(|s| s.console);
+        let at_console = match console {
+            Some(s) if !s.user.is_empty() => s.user.clone(),
+            Some(_) => "Nobody".into(),
+            None => String::new(),
+        };
+        let lasted = self.joined.map_or(0, |at| at.elapsed().as_secs());
+        let line = |name: &str| {
+            let found = self.numbers.lines.iter().find(|(n, _)| *n == name);
+            found.map(|(_, value)| value.clone()).unwrap_or_default()
+        };
+        Facts {
+            device: vec![
+                ("Friendly name", about.name.clone()),
+                ("Name", about.host_name.clone()),
+                ("Company", about.company.clone()),
+                ("Site", about.site.clone()),
+                ("Operating system", about.operating_system.clone()),
+                ("At the console", at_console),
+            ],
+            session: vec![
+                (
+                    "Duration",
+                    format!(
+                        "{}:{:02}:{:02}",
+                        lasted / 3600,
+                        lasted / 60 % 60,
+                        lasted % 60
+                    ),
+                ),
+                ("Path", line("Path")),
+                ("Codec", line("Codec")),
+                ("Encoder", line("Encoder")),
+                ("Line", line("Pictures")),
+            ],
+            has_page: about.page.is_some(),
+        }
     }
 
     /// What is said in the middle of a window.
@@ -1372,6 +1552,8 @@ impl App {
                 self.redraw();
             }
             Wish::Credentials(wish) => self.credentials(wish),
+            Wish::Shot(wish) => self.shot(wish),
+            Wish::OpenPage => self.open_page(),
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));
@@ -1509,6 +1691,21 @@ impl ApplicationHandler<Happened> for App {
             Happened::Picked(sources) => self.send(sources),
             Happened::Placed(sources, folder) => {
                 self.next(Next::Do(client::Files::Receive(sources, folder)));
+            }
+            Happened::ShotsInto(folder, at_once) => {
+                choice::keep_shots_folder(&folder);
+                self.shots.folder = Some(folder.clone());
+                if at_once {
+                    self.take_shot(To::Folder(folder));
+                }
+                self.redraw();
+            }
+            Happened::Saved(Ok(path)) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.say_notice(format!("Saved as {name}."));
+            }
+            Happened::Saved(Err(e)) => {
+                self.say_notice(format!("The screenshot was not saved: {}", sentence(&e)));
             }
             Happened::Updated(Ok(())) => {
                 self.start_again = true;

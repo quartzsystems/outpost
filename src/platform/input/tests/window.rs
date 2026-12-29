@@ -207,7 +207,7 @@ fn a_window_gets_what_is_sent() {
 /// Takes the clipboard, so it is for CI's runners as well.
 #[test]
 fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
-    use input::clipboard::{Copied, open, text};
+    use input::clipboard::{Copied, Put, open, text};
     if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
         eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
         return;
@@ -215,7 +215,7 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
     let within = Duration::from_secs(5);
     let (say, theirs) = std::sync::mpsc::channel();
     let one = open(Box::new(move |c| say.send(c).unwrap())).unwrap();
-    one.put("from before".into());
+    one.put(Put::Text("from before".into()));
     let until = Instant::now() + within;
     while text().unwrap() != Some(Copied::Text("from before".into())) {
         assert!(Instant::now() < until);
@@ -225,15 +225,36 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
     let other = open(Box::new(move |c| say.send(c).unwrap())).unwrap();
     assert!(ours.recv_timeout(Duration::from_millis(300)).is_err());
     // Each hears the other, and not itself.
-    one.put("one\r\n€😀".into());
+    one.put(Put::Text("one\r\n€😀".into()));
     let heard = ours.recv_timeout(within).unwrap();
     assert_eq!(heard, Copied::Text("one\r\n€😀".into()));
-    other.put("two".into());
+    other.put(Put::Text("two".into()));
     let heard = theirs.recv_timeout(within).unwrap();
     assert_eq!(heard, Copied::Text("two".into()));
     // The same again changes nothing: it would go around forever.
-    one.put("two".into());
+    one.put(Put::Text("two".into()));
     assert!(ours.recv_timeout(Duration::from_millis(300)).is_err());
+    // A picture, as it is, and as programs have it that know no PNG.
+    let mut bitmap = capture::Bitmap::new(33, 7);
+    for (i, v) in bitmap.data.iter_mut().enumerate() {
+        *v = if i % 4 == 3 { 255 } else { (i % 251) as u8 };
+    }
+    let png = bitmap.to_png().unwrap();
+    one.put(Put::Picture(png.clone()));
+    assert_eq!(ours.recv_timeout(within).unwrap(), Copied::Picture(png));
+    let again = "Add-Type -AssemblyName System.Windows.Forms;\
+        $i = [System.Windows.Forms.Clipboard]::GetImage();\
+        $b = New-Object System.Drawing.Bitmap $i;\
+        [System.Windows.Forms.Clipboard]::SetImage($b)";
+    let done = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Sta", "-Command", again])
+        .status();
+    assert!(done.unwrap().success());
+    let Copied::Picture(png) = ours.recv_timeout(within).unwrap() else {
+        panic!("it is no picture");
+    };
+    assert_eq!(capture::Bitmap::from_png(&png).unwrap(), bitmap);
+    while theirs.recv_timeout(Duration::from_millis(300)).is_ok() {}
     // As password managers do it.
     let marked = "Add-Type -AssemblyName System.Windows.Forms;\
         $d = New-Object System.Windows.Forms.DataObject;\

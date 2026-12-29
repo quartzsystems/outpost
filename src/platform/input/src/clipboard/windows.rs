@@ -17,6 +17,9 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{GlobalFree, HWND},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, ReleaseDC,
+        },
         System::{
             DataExchange::{
                 AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
@@ -34,11 +37,16 @@ use windows_sys::{
     w,
 };
 
-use super::{Clipboard, Copied, Hear, MOST};
+use capture::Bitmap;
+
+use super::{Clipboard, Copied, Hear, MOST, MOST_PICTURE, Put};
 use crate::Error;
 
 /// `CF_UNICODETEXT`.
 const TEXT: u32 = 13;
+/// `CF_BITMAP` and `CF_DIB`: Windows makes each of the other.
+const BITMAP: u32 = 2;
+const DIB: u32 = 8;
 /// There is something to put, or, if there is not, this is the end.
 const WAKE: u32 = WM_APP;
 
@@ -93,6 +101,96 @@ impl Open {
         })
     }
 
+    /// What is there in this format, no more than `most` bytes of it; empty if
+    /// there is more.
+    fn bytes(&self, format: u32, most: usize) -> Option<Vec<u8>> {
+        // SAFETY: as in `text`.
+        unsafe {
+            let handle = GetClipboardData(format);
+            if handle.is_null() {
+                return None;
+            }
+            let data = GlobalLock(handle).cast::<u8>();
+            if data.is_null() {
+                return None;
+            }
+            let size = GlobalSize(handle);
+            let bytes = if size > most {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(data, size).to_vec()
+            };
+            GlobalUnlock(handle);
+            Some(bytes)
+        }
+    }
+
+    /// The picture on it; `None` if there is none that can be read.
+    fn picture(&self) -> Option<Copied> {
+        // As programs that know better have put it there.
+        if let Some(png) = self.bytes(png_format(), MOST_PICTURE) {
+            if png.is_empty() {
+                return Some(Copied::PictureTooLarge);
+            }
+            if let Some(png) = trimmed(png) {
+                return Some(Copied::Picture(png));
+            }
+        }
+        let png = self.bitmap()?.to_png().ok()?;
+        Some(if png.len() > MOST_PICTURE {
+            Copied::PictureTooLarge
+        } else {
+            Copied::Picture(png)
+        })
+    }
+
+    fn bitmap(&self) -> Option<Bitmap> {
+        // SAFETY: the clipboard's own bitmap is only read, while it is open;
+        // the buffer is as large as the picture it is told to write there.
+        unsafe {
+            let handle = GetClipboardData(BITMAP);
+            let mut about = BITMAPINFO::default();
+            about.bmiHeader.biSize = u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?;
+            if handle.is_null() {
+                return None;
+            }
+            let screen = GetDC(null_mut());
+            // First how large it is, then what it shows.
+            let asked = GetDIBits(
+                screen,
+                handle,
+                0,
+                0,
+                null_mut(),
+                &raw mut about,
+                DIB_RGB_COLORS,
+            );
+            let (width, height) = (about.bmiHeader.biWidth, about.bmiHeader.biHeight.abs());
+            let fits = i64::from(width) * i64::from(height) <= 100_000_000;
+            let mut read = None;
+            if asked != 0 && width > 0 && height > 0 && fits {
+                let size = (width.cast_unsigned(), height.cast_unsigned());
+                let mut bitmap = Bitmap::new(size.0, size.1);
+                about = BITMAPINFO {
+                    bmiHeader: described(width, -height),
+                    ..BITMAPINFO::default()
+                };
+                let lines = GetDIBits(
+                    screen,
+                    handle,
+                    0,
+                    size.1,
+                    bitmap.data.as_mut_ptr().cast(),
+                    &raw mut about,
+                    DIB_RGB_COLORS,
+                );
+                read = (lines == height).then_some(bitmap);
+            }
+            ReleaseDC(null_mut(), screen);
+            read
+        }
+    }
+
     /// Whether whoever copied it does not want it kept: password managers mark
     /// what they put there.
     fn is_secret(&self) -> bool {
@@ -126,29 +224,91 @@ impl Open {
             || is_no(w!("CanUploadToCloudClipboard"))
     }
 
-    fn put(&self, text: &str) -> Result<(), Error> {
-        let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    fn put_text(&self, text: &str) -> Result<(), Error> {
+        let units = text.encode_utf16().chain([0]);
+        let bytes: Vec<u8> = units.flat_map(u16::to_le_bytes).collect();
+        self.empty()?;
+        self.add(TEXT, &bytes)
+    }
+
+    /// As it is, and as programs know it that do not read PNG.
+    fn put_picture(&self, png: &[u8], bitmap: &Bitmap) -> Result<(), Error> {
+        let (Ok(width), Ok(height)) = (i32::try_from(bitmap.width), i32::try_from(bitmap.height))
+        else {
+            return Err(Error("the picture is too large".into()));
+        };
+        let head = described(width, height);
+        let size = size_of::<BITMAPINFOHEADER>();
+        let mut dib = Vec::with_capacity(size + bitmap.data.len());
+        // SAFETY: a live structure of numbers without gaps, read as bytes.
+        dib.extend(unsafe { std::slice::from_raw_parts((&raw const head).cast::<u8>(), size) });
+        // From the bottom up.
+        for row in bitmap.data.chunks_exact(bitmap.row()).rev() {
+            dib.extend_from_slice(row);
+        }
+        self.empty()?;
+        self.add(png_format(), png)?;
+        self.add(DIB, &dib)
+    }
+
+    fn empty(&self) -> Result<(), Error> {
+        // SAFETY: the clipboard is open.
+        if unsafe { EmptyClipboard() } == 0 {
+            return Err(failed("the clipboard does not take it"));
+        }
+        Ok(())
+    }
+
+    fn add(&self, format: u32, bytes: &[u8]) -> Result<(), Error> {
         // SAFETY: the memory is as large as what is copied into it while it is
         // locked. Windows has it once it was taken; otherwise it is freed.
         unsafe {
-            let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
+            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
             if memory.is_null() {
                 return Err(failed("no memory for the clipboard"));
             }
-            let data = GlobalLock(memory).cast::<u16>();
+            let data = GlobalLock(memory).cast::<u8>();
             if data.is_null() {
                 GlobalFree(memory);
                 return Err(failed("no memory for the clipboard"));
             }
-            data.copy_from_nonoverlapping(units.as_ptr(), units.len());
+            data.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
             GlobalUnlock(memory);
-            if EmptyClipboard() == 0 || SetClipboardData(TEXT, memory).is_null() {
+            if SetClipboardData(format, memory).is_null() {
                 let e = failed("the clipboard does not take it");
                 GlobalFree(memory);
                 return Err(e);
             }
         }
         Ok(())
+    }
+}
+
+/// What programs call it that put a PNG on the clipboard.
+fn png_format() -> u32 {
+    // SAFETY: a static text that ends with a zero.
+    unsafe { RegisterClipboardFormatW(w!("PNG")) }
+}
+
+/// Memory is given out in larger pieces: only what belongs to the picture, if
+/// it is one.
+fn trimmed(mut png: Vec<u8>) -> Option<Vec<u8>> {
+    const END: &[u8] = b"IEND\xae\x42\x60\x82";
+    let end = png.windows(END.len()).rposition(|w| w == END)?;
+    png.truncate(end + END.len());
+    png.starts_with(b"\x89PNG").then_some(png)
+}
+
+/// 32 bits for each pixel, from the bottom up unless the height is below 0.
+fn described(width: i32, height: i32) -> BITMAPINFOHEADER {
+    BITMAPINFOHEADER {
+        biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(0),
+        biWidth: width,
+        biHeight: height,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        ..BITMAPINFOHEADER::default()
     }
 }
 
@@ -167,7 +327,7 @@ pub fn text() -> Result<Option<Copied>, Error> {
 
 struct Listener {
     window: usize,
-    puts: Option<mpsc::Sender<String>>,
+    puts: Option<mpsc::Sender<Put>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -179,9 +339,9 @@ impl Listener {
 }
 
 impl Clipboard for Listener {
-    fn put(&self, text: String) {
+    fn put(&self, what: Put) {
         if let Some(puts) = &self.puts {
-            let _ = puts.send(text);
+            let _ = puts.send(what);
         }
         self.wake();
     }
@@ -246,22 +406,38 @@ fn copied(window: HWND) -> Option<Copied> {
     if open.is_secret() {
         return None;
     }
-    open.text().filter(|c| *c != Copied::Text(String::new()))
+    let text = open.text().filter(|c| *c != Copied::Text(String::new()));
+    text.or_else(|| open.picture())
 }
 
-fn put(window: HWND, text: String) -> Result<(), Error> {
-    let open = Open::by(window)?;
-    let text = Copied::Text(text);
-    // Where both sides are one computer they would go on forever.
-    match &text {
-        Copied::Text(new) if open.text().as_ref() != Some(&text) => open.put(new),
-        _ => Ok(()),
+/// Where both sides are one computer they would go on forever, so what is there
+/// already is not put there again.
+fn put(window: HWND, what: Put) -> Result<(), Error> {
+    match what {
+        Put::Text(new) => {
+            let open = Open::by(window)?;
+            let text = Copied::Text(new.clone());
+            if open.text().as_ref() == Some(&text) {
+                return Ok(());
+            }
+            open.put_text(&new)
+        }
+        Put::Picture(png) => {
+            // While others may still have the clipboard.
+            let bitmap = Bitmap::from_png(&png).map_err(|e| Error(e.to_string()))?;
+            let open = Open::by(window)?;
+            let there = open.bytes(png_format(), MOST_PICTURE).and_then(trimmed);
+            if there.as_ref() == Some(&png) {
+                return Ok(());
+            }
+            open.put_picture(&png, &bitmap)
+        }
     }
 }
 
 /// Listens to the clipboard from now on.
 pub fn open(hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
-    let (puts, to_put) = mpsc::channel::<String>();
+    let (puts, to_put) = mpsc::channel::<Put>();
     let (say, said) = mpsc::channel();
     let thread = thread::spawn(move || {
         let window = match window() {
@@ -283,8 +459,8 @@ pub fn open(hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
                 }
                 WAKE => loop {
                     match to_put.try_recv() {
-                        Ok(text) => {
-                            if let Err(e) = put(window, text) {
+                        Ok(what) => {
+                            if let Err(e) = put(window, what) {
                                 hear(Copied::Failed(e.0));
                             }
                         }

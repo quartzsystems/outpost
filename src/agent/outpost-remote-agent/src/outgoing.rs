@@ -3,8 +3,8 @@
 // root directory of this project.
 
 //! What a helper sends: small things first, then the pictures of all displays
-//! in the order they were made, and copied text when there is nothing else. They share one line, and so one count and one
-//! rate.
+//! in the order they were made, and what was copied and screenshots when there
+//! is nothing else. They share one line, and so one count and one rate.
 
 use std::{
     collections::VecDeque,
@@ -13,10 +13,11 @@ use std::{
 };
 
 use session::{
+    blob::Blob,
     frames::Frame,
     rate::{Rate, Target},
 };
-use wire::remote::{DeviceMessage, device_message::Body};
+use wire::remote::{DeviceMessage, blob_part::Kind, device_message::Body};
 
 use crate::pipe;
 
@@ -28,7 +29,7 @@ pub struct Outgoing {
 struct Waiting {
     now: VecDeque<DeviceMessage>,
     parts: VecDeque<DeviceMessage>,
-    text: VecDeque<DeviceMessage>,
+    behind: VecDeque<DeviceMessage>,
     rate: Rate,
     /// The last frame's number, and how many pictures were given up.
     number: u64,
@@ -44,7 +45,7 @@ impl Outgoing {
             waiting: Mutex::new(Waiting {
                 now: VecDeque::new(),
                 parts: VecDeque::new(),
-                text: VecDeque::new(),
+                behind: VecDeque::new(),
                 rate: Rate::default(),
                 number: sent,
                 dropped,
@@ -72,7 +73,33 @@ impl Outgoing {
 
     /// Something was copied, which takes the place of what was before.
     pub fn text(&self, text: String) {
-        self.waiting().text = session::text::cut(text).map(Into::into).collect();
+        self.copied(session::text::cut(text).map(Into::into));
+    }
+
+    /// Or a picture, as PNG.
+    pub fn picture(&self, png: Vec<u8>) {
+        let blob = Blob {
+            kind: Kind::ClipboardPicture,
+            data: png.into(),
+            ..Blob::default()
+        };
+        self.copied(blob.cut().map(Into::into));
+    }
+
+    fn copied(&self, parts: impl Iterator<Item = DeviceMessage>) {
+        let mut waiting = self.waiting();
+        waiting.behind.retain(|m| match &m.body {
+            Some(Body::ClipboardPart(_)) => false,
+            Some(Body::BlobPart(part)) => part.kind() != Kind::ClipboardPicture,
+            _ => true,
+        });
+        waiting.behind.extend(parts);
+        self.changed.notify_one();
+    }
+
+    /// When there is nothing else to send.
+    pub fn behind(&self, blob: Blob) {
+        self.waiting().behind.extend(blob.cut().map(Into::into));
         self.changed.notify_one();
     }
 
@@ -133,7 +160,7 @@ impl Outgoing {
     pub fn clear(&self) {
         let mut waiting = self.waiting();
         waiting.parts.clear();
-        waiting.text.clear();
+        waiting.behind.clear();
         waiting.rate.reconnected();
     }
 
@@ -150,7 +177,7 @@ impl Outgoing {
                 loop {
                     let next = waiting.now.pop_front();
                     let next = next.or_else(|| waiting.parts.pop_front());
-                    if let Some(next) = next.or_else(|| waiting.text.pop_front()) {
+                    if let Some(next) = next.or_else(|| waiting.behind.pop_front()) {
                         break next;
                     }
                     if waiting.ended {

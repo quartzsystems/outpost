@@ -12,6 +12,7 @@ use std::{
 
 use link::remote::{Receiver, Sender, connect_viewer};
 use session::{
+    blob::{Blob, Blobs},
     bulk::Item,
     channel::{Agreed, Half, Opener, Sealer, Side},
     frames::{Assembler, Frame},
@@ -31,8 +32,8 @@ use wire::{
         DeviceMessage, Display, Ended, FileExists, FileOutcome, Folder, Frame as WireFrame,
         FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, RESTART_LIMIT, Relay,
         RestartWanted, Resume, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked,
-        Usage, ViewerHello, ViewerMessage, ViewerWelcome, device_message, relay, viewer_hello::Who,
-        viewer_message,
+        Usage, ViewerHello, ViewerMessage, ViewerWelcome, blob_part::Kind, device_message, relay,
+        viewer_hello::Who, viewer_message,
     },
 };
 
@@ -83,11 +84,45 @@ pub struct Arrived {
     pub times: Option<FrameTimes>,
 }
 
+/// Which device it is, as Outpost knows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    /// The one it was given in Outpost.
+    pub name: String,
+    pub host_name: String,
+    pub company: String,
+    pub site: String,
+    pub operating_system: String,
+    /// The address of its page in the web UI, if the server has said one.
+    pub page: Option<String>,
+}
+
+impl Device {
+    fn of(welcome: &ViewerWelcome, server_url: &str) -> Self {
+        let is_path = welcome.page.starts_with('/')
+            && !welcome.page.starts_with("//")
+            && welcome
+                .page
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && b != b'"');
+        let server = server_url.trim_end_matches('/');
+        Self {
+            id: welcome.device_id.clone(),
+            name: welcome.device_name.clone(),
+            host_name: welcome.host_name.clone(),
+            company: welcome.company.clone(),
+            site: welcome.site.clone(),
+            operating_system: welcome.operating_system.clone(),
+            page: is_path.then(|| format!("{server}{}", welcome.page)),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     State(State),
-    /// The device's id and name.
-    Device(String, String),
+    Device(Device),
     /// Whether whoever sits here may restart it.
     MayRestart(bool),
     Displays(Vec<Display>),
@@ -107,6 +142,8 @@ pub enum Event {
     Switches(Vec<SwitchState>),
     /// This was copied at the device.
     Copied(String),
+    /// This has arrived whole: a copied picture, a screenshot or printed pages.
+    Blob(Blob),
     /// In microseconds, the quickest of late.
     RoundTrip(i64),
     /// What the device can do beyond showing its screen; not said by an older
@@ -132,6 +169,8 @@ pub enum Command {
     Note(Happened),
     /// This was copied here.
     Copy(String),
+    /// Or this picture, as PNG.
+    CopyPicture(Vec<u8>),
     Files(Files),
     /// Restart the device, in safe mode or not.
     Restart(bool),
@@ -349,6 +388,7 @@ async fn once(
                                 | Command::Files(_)
                                 | Command::Note(_)
                                 | Command::Copy(_)
+                                | Command::CopyPicture(_)
                                 | Command::Restart(_),
                             )) => {}
                             Ok(Some(Command::Show(start))) => wanted.set(start),
@@ -380,8 +420,7 @@ async fn once(
             known
         }
         None => {
-            let (id, name) = (welcome.device_id.clone(), welcome.device_name.clone());
-            tell(Event::Device(id, name));
+            tell(Event::Device(Device::of(&welcome, &options.server_url)));
             known.insert(Known {
                 welcome,
                 agreed: None,
@@ -492,6 +531,15 @@ async fn talk(
                     Some(Command::Copy(copied)) => {
                         let parts = session::text::cut(copied);
                         line.behind.send(parts.map(Item::Clipboard));
+                        continue;
+                    }
+                    Some(Command::CopyPicture(png)) => {
+                        let blob = Blob {
+                            kind: Kind::ClipboardPicture,
+                            data: png.into(),
+                            ..Blob::default()
+                        };
+                        line.behind.send(blob.cut().map(Item::Blob));
                         continue;
                     }
                     Some(Command::Files(wanted)) => {
@@ -626,6 +674,7 @@ struct Coming {
     assembler: Assembler,
     clock: Clock,
     texts: Texts,
+    blobs: Blobs,
 }
 
 impl Coming {
@@ -677,6 +726,11 @@ impl Coming {
             Some(Body::ClipboardPart(part)) => {
                 if let Some(text) = self.texts.add(&part) {
                     tell(Event::Copied(text));
+                }
+            }
+            Some(Body::BlobPart(part)) => {
+                if let Some(blob) = self.blobs.add(part) {
+                    tell(Event::Blob(blob));
                 }
             }
             Some(Body::CredentialsState(state)) => tell(Event::Credentials(state)),

@@ -25,10 +25,11 @@ use wire::remote::{
 use crate::{
     draw::{Canvas, Gpu},
     place::{Area, Desk, Placed, place},
-    transfers,
+    shots, transfers,
     ui::{
         credentials::{self, Form},
         files,
+        information::Facts,
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
         theme,
@@ -93,6 +94,10 @@ pub struct Scene<'a> {
     pub credentials: Option<&'a CredentialsState>,
     pub no_credentials: Option<&'a str>,
     pub device: &'a str,
+    pub shots: &'a shots::State,
+    pub no_shots: Option<&'a str>,
+    pub shot_of: u32,
+    pub facts: &'a Facts,
 }
 
 /// What came of drawing a window.
@@ -343,6 +348,10 @@ impl Pane {
                         no_files: scene.no_files,
                         credentials: scene.credentials,
                         no_credentials: scene.no_credentials,
+                        shots: scene.shots,
+                        no_shots: scene.no_shots,
+                        shot_of: scene.shot_of,
+                        facts: scene.facts,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
                 } else {
@@ -382,7 +391,8 @@ impl Pane {
                 overlay::notice(&context, text);
                 context.request_repaint_after(Duration::from_millis(500));
             }
-            if self.view.statistics {
+            let informs = self.strip.open == Some(toolbar::INFORMATION);
+            if self.view.statistics || informs {
                 context.request_repaint_after(COUNT_EVERY);
             }
         });

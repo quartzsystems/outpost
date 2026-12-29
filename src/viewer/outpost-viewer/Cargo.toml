@@ -25,6 +25,7 @@ release = { version = "0.1.0", path = "../../core/release" }
 service = { version = "0.1.0", path = "../../platform/service" }
 session = { version = "0.1.0", path = "../../remote/session" }
 signing = { version = "0.1.0", path = "../../security/signing" }
+time = { version = "0.3.55", features = ["local-offset"] }
 tokio = { version = "1.55.1", features = ["rt-multi-thread", "sync", "net", "time"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
