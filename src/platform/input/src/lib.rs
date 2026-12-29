@@ -5,6 +5,7 @@
 //! Mouse and keyboard, as if somebody were at the device.
 
 pub mod clipboard;
+pub mod sign_in;
 #[cfg(windows)]
 mod windows;
 

@@ -19,13 +19,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use input::{Act, Button, Hands};
+use input::{Act, Button, Hands, sign_in::sign_in};
 use session::timing::now_us;
 use wire::remote::{
-    InputDone, InputTag, MAX_TYPED, Notice, ViewerMessage, pointer_button, viewer_message::Body,
+    InputDone, InputTag, MAX_TYPED, Notice, StoreCredentials, ViewerMessage, pointer_button,
+    viewer_message::Body,
 };
 
 use crate::{
+    credentials::wipe,
     kit::Kit,
     outgoing::Outgoing,
     pipe,
@@ -97,6 +99,7 @@ pub fn run(
         thread::spawn(move || {
             Actor {
                 hands: Hands::new(kit.input()),
+                kit: kit.clone(),
                 switches: Switches::new(kit, out.clone(), again),
                 out,
                 order,
@@ -125,6 +128,7 @@ pub fn run(
 /// Does what the viewer's mouse and keyboard do, and sets its switches. All on
 /// one thread: only the one that blocks the device's own input may act.
 struct Actor {
+    kit: Arc<dyn Kit>,
     hands: Hands,
     switches: Switches,
     out: Arc<Outgoing>,
@@ -230,6 +234,11 @@ impl Actor {
                 self.typing.extend(text.chars().take(MAX_TYPED));
                 return true;
             }
+            Some(Body::SignIn(mut who)) => {
+                self.sign_in(&who);
+                wipe(&mut who);
+                return true;
+            }
             Some(body @ Body::KeyChanged(_)) if !self.typing.is_empty() => {
                 self.keys.push_back((body, received_us));
                 return true;
@@ -240,6 +249,23 @@ impl Actor {
             }
         };
         self.order.send(told).is_ok()
+    }
+
+    /// Types a name and a password where the screen asks for them. Whatever
+    /// else is done meanwhile has its turn after it.
+    fn sign_in(&mut self, who: &StoreCredentials) {
+        let name = match who.domain.as_str() {
+            "" => who.user.clone(),
+            // It has its domain already.
+            _ if who.user.contains(['\\', '@']) => who.user.clone(),
+            domain => format!("{domain}\\{}", who.user),
+        };
+        let mut prompts = self.kit.prompts();
+        let done = sign_in(&mut self.hands, &mut *prompts, &name, &who.password);
+        if let Err(e) = done {
+            let text = format!("The credentials were not sent: {e}.");
+            self.out.now(Notice { text });
+        }
     }
 
     fn act(&mut self, body: &Body, received_us: i64) {

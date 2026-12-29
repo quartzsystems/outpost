@@ -44,6 +44,10 @@ pub trait Stage: Send + Sync {
     fn start_folder(&self) -> Option<PathBuf>;
     /// The drives there are, as paths.
     fn drives(&self) -> Vec<String>;
+    /// Seals something such that only this device can open it, for the same
+    /// one it is bound to.
+    fn seal(&self, what: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
+    fn unseal(&self, sealed: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
     /// The agent has started: takes back what must not outlive a restart, or
     /// an agent that ended without doing so. What there is to know about that
     /// is in the directory `state`.
@@ -194,6 +198,20 @@ impl Stage for InProcess {
         folder.iter().map(|f| files::shown(f)).collect()
     }
 
+    /// As a system would, though nothing here is a secret.
+    fn seal(&self, what: &[u8], bound_to: &str) -> io::Result<Vec<u8>> {
+        let sealed = what.iter().map(|b| b ^ 0x5a);
+        Ok(bound_to.bytes().chain([0]).chain(sealed).collect())
+    }
+
+    fn unseal(&self, sealed: &[u8], bound_to: &str) -> io::Result<Vec<u8>> {
+        let sealed = sealed.strip_prefix(bound_to.as_bytes());
+        match sealed.and_then(|s| s.strip_prefix(&[0])) {
+            Some(sealed) => Ok(sealed.iter().map(|b| b ^ 0x5a).collect()),
+            None => Err(io::ErrorKind::PermissionDenied.into()),
+        }
+    }
+
     fn begin(&self, _state: &Path) {}
 
     fn restart(&self, safe_mode: bool, _state: &Path) -> Result<(), String> {
@@ -241,6 +259,14 @@ impl Stage for NoScreen {
 
     fn drives(&self) -> Vec<String> {
         vec!["/".into()]
+    }
+
+    fn seal(&self, _what: &[u8], _bound_to: &str) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn unseal(&self, _sealed: &[u8], _bound_to: &str) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     fn begin(&self, _state: &Path) {}

@@ -21,3 +21,4 @@ signing = { version = "0.1.0", path = "../../security/signing" }
 tokio = { version = "1.55.1", features = ["rt", "macros", "sync", "time"] }
 video = { version = "0.1.0", path = "../../platform/video" }
 wire = { version = "0.1.0", path = "../../protocol/wire" }
+zeroize = "1.9.2"

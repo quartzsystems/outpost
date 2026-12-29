@@ -1,0 +1,217 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What a technician uses in a session beside the picture and files, from one
+//! end to the other.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+#[path = "common/remote.rs"]
+mod remote_bed;
+
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use client::{Command, Event, Options, State, headless, headless::Report};
+use input::{
+    Act,
+    sign_in::{Field, Prompt},
+};
+use remote_bed::{LIMIT, Line, Real};
+use sqlx::PgPool;
+use tokio::{sync::mpsc, time::Instant};
+use wire::remote::{ForgetCredentials, SendCredentials, StoreCredentials, ViewerMessage};
+
+/// A viewer that keeps what it hears, but for pictures.
+struct Viewer {
+    say: mpsc::UnboundedSender<Command>,
+    heard: Arc<Mutex<Vec<Event>>>,
+    runs: tokio::task::JoinHandle<Report>,
+}
+
+impl Viewer {
+    async fn new(options: Options) -> Self {
+        let (say, commands) = mpsc::unbounded_channel();
+        let heard: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let (ours, keeps) = (say.clone(), heard.clone());
+        let runs = tokio::spawn(async move {
+            headless::view_with(options, u64::MAX, LIMIT * 3, say, commands, |e| {
+                if !matches!(e, Event::Picture(_)) {
+                    keeps.lock().unwrap().push(e.clone());
+                }
+            })
+            .await
+        });
+        let this = Self {
+            say: ours,
+            heard,
+            runs,
+        };
+        this.hears("the device", |e| {
+            matches!(e, Event::State(State::Joined)).then_some(())
+        })
+        .await;
+        this
+    }
+
+    /// Waits for something, and forgets what was heard until then.
+    async fn hears<T>(&self, what: &str, is: impl Fn(&Event) -> Option<T>) -> T {
+        let since = Instant::now();
+        loop {
+            {
+                let mut heard = self.heard.lock().unwrap();
+                let found = heard
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, e)| Some((i, is(e)?)));
+                if let Some((i, found)) = found {
+                    heard.drain(..=i);
+                    return found;
+                }
+                assert!(since.elapsed() < LIMIT, "not {what}: {heard:?}");
+            }
+            assert!(!self.runs.is_finished(), "it is over, and not {what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn says(&self, message: impl Into<ViewerMessage>) {
+        self.say.send(Command::Say(message.into())).unwrap();
+    }
+
+    /// Whether credentials are stored, as the device says next, and what went
+    /// wrong.
+    async fn credentials(&self) -> (bool, String) {
+        let state = self.hears("the credentials", |e| match e {
+            Event::Credentials(state) => Some((state.stored, state.trouble.clone())),
+            _ => None,
+        });
+        state.await
+    }
+
+    async fn ends(self) -> Report {
+        self.say.send(Command::End("done".into())).unwrap();
+        self.runs.await.unwrap()
+    }
+}
+
+fn typed(acts: &[Act]) -> String {
+    let typed = acts.iter().filter_map(|a| match a {
+        Act::Type(c) => Some(*c),
+        _ => None,
+    });
+    typed.collect()
+}
+
+/// Everything there is in the database, as text.
+async fn all_rows(pool: &PgPool) -> String {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "select format('%I.%I', schemaname, tablename) from pg_tables
+         where schemaname not in ('pg_catalog', 'information_schema')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut all = String::new();
+    for table in tables {
+        let rows = format!("select coalesce(string_agg(t::text, ' '), '') from {table} t");
+        let rows: String = sqlx::query_scalar(sqlx::AssertSqlSafe(rows))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        all.push_str(&rows);
+    }
+    all
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn credentials_stay_on_the_device_for_whoever_stored_them(pool: PgPool) {
+    const PASSWORD: &str = "correct horse battery";
+    let real = Real::new(pool).await;
+    let line = Line::to(&real.bed.server).await;
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    assert_eq!(viewer.credentials().await, (false, String::new()));
+    viewer.says(SendCredentials {});
+    assert_eq!(
+        viewer.credentials().await,
+        (false, "none are stored".into())
+    );
+    viewer.says(StoreCredentials {
+        user: "admin".into(),
+        password: PASSWORD.into(),
+        domain: "HOME".into(),
+    });
+    assert_eq!(viewer.credentials().await, (true, String::new()));
+
+    // Each goes where the screen asks for it.
+    real.held.get().asks.lock().unwrap().prompts = vec![Prompt::Asks {
+        name: true,
+        at_sign_in: true,
+    }];
+    viewer.says(SendCredentials {});
+    assert_eq!(viewer.credentials().await, (true, String::new()));
+    let since = Instant::now();
+    while !typed(&real.input.acts()).ends_with('\n') {
+        assert!(since.elapsed() < LIMIT, "{:?}", real.input.acts());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let focused = real.held.get().asks.lock().unwrap().focused.clone();
+    let [(Field::Name, _), (Field::Password, at)] = focused[..] else {
+        panic!("{focused:?}")
+    };
+    {
+        let acts = real.input.acts();
+        assert_eq!(typed(&acts[..at]), "HOME\\admin");
+        assert_eq!(typed(&acts[at..]), format!("{PASSWORD}\n"));
+    }
+    viewer.ends().await;
+
+    // Whoever else connects has none.
+    let acme = [real.bed.company.id.as_str()];
+    let bed = &real.bed;
+    let sam = bed.limited("sam@example.com", model::Role::Technician, &acme);
+    let options = real.start_as(&line.address, &sam.await).await;
+    let viewer = Viewer::new(options).await;
+    assert_eq!(viewer.credentials().await, (false, String::new()));
+    viewer.says(SendCredentials {});
+    assert_eq!(
+        viewer.credentials().await,
+        (false, "none are stored".into())
+    );
+    viewer.says(ForgetCredentials {});
+    assert_eq!(viewer.credentials().await, (false, String::new()));
+    viewer.ends().await;
+
+    // They are neither on the server nor to be read on the way or the disk.
+    assert!(!line.heard(PASSWORD.as_bytes()));
+    assert!(!all_rows(&real.bed.app.pool).await.contains(PASSWORD));
+    let folder = real.dir.path().join("credentials");
+    let files: Vec<_> = fs::read_dir(&folder).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1);
+    let kept = fs::read(files[0].path()).unwrap();
+    assert!(!kept.windows(7).any(|w| w == b"correct"));
+
+    // The first one still has them, in another session, and forgets them.
+    let viewer = Viewer::new(real.start(&line.address).await).await;
+    assert_eq!(viewer.credentials().await, (true, String::new()));
+    viewer.says(ForgetCredentials {});
+    assert_eq!(viewer.credentials().await, (false, String::new()));
+    viewer.says(StoreCredentials {
+        user: "admin".into(),
+        password: PASSWORD.into(),
+        domain: String::new(),
+    });
+    assert_eq!(viewer.credentials().await, (true, String::new()));
+    // Archiving the device takes them away.
+    real.revoked.send_replace(true);
+    let since = Instant::now();
+    while folder.exists() {
+        assert!(since.elapsed() < LIMIT, "they are still there");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}

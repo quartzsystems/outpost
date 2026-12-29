@@ -20,6 +20,7 @@ use client::{Command, Event, Options, State, headless};
 use input::{
     Act, Button, Recorder,
     clipboard::{self, Clipboard, Hear},
+    sign_in::Prompts,
 };
 use outpost_remote_agent::{Desk, Held, Kit, Lost, Pretend, PretendSession};
 use sqlx::PgPool;
@@ -1048,6 +1049,10 @@ impl Kit for Breaking {
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         self.0.clipboard(hear)
     }
+
+    fn prompts(&self) -> Box<dyn Prompts> {
+        self.0.prompts()
+    }
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
@@ -1130,6 +1135,10 @@ impl Kit for Encoded {
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         self.0.clipboard(hear)
     }
+
+    fn prompts(&self) -> Box<dyn Prompts> {
+        self.0.prompts()
+    }
 }
 
 #[cfg(windows)]
@@ -1203,6 +1212,13 @@ impl Kit for ThisScreen {
 
     fn clipboard(&self, _hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Err("not while measuring".into())
+    }
+
+    fn prompts(&self) -> Box<dyn Prompts> {
+        Box::new(input::sign_in::Pretend {
+            input: self.0.clone(),
+            asks: Arc::default(),
+        })
     }
 }
 

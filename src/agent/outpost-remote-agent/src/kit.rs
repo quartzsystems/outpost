@@ -13,6 +13,7 @@ use capture::{Change, Device, Display, Error, Source, pattern::Pattern};
 use input::{
     Input, Recorder,
     clipboard::{self, Clipboard, Hear},
+    sign_in::{self, Prompts},
 };
 use video::{Encoder, Plain, Settings};
 
@@ -48,6 +49,8 @@ pub trait Kit: Send + Sync {
     /// Listens to the device's clipboard for as long as what this gives is
     /// there.
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String>;
+    /// Knows where on the screen somebody signs in.
+    fn prompts(&self) -> Box<dyn Prompts>;
 }
 
 /// Is told the reason, for people.
@@ -98,6 +101,8 @@ pub struct Holds {
     pub cover: Option<Lost>,
     /// Why the displays cannot be covered.
     pub cannot_cover: Option<String>,
+    /// What the screen asks somebody who signs in.
+    pub asks: Arc<Mutex<sign_in::Asks>>,
 }
 
 impl Held {
@@ -180,6 +185,13 @@ impl Kit for Pretend {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Ok(self.clipboard.open(hear))
+    }
+
+    fn prompts(&self) -> Box<dyn Prompts> {
+        Box::new(sign_in::Pretend {
+            input: self.input.clone(),
+            asks: self.held.get().asks.clone(),
+        })
     }
 }
 

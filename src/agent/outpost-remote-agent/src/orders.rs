@@ -29,6 +29,7 @@ use wire::{
 };
 
 use crate::{
+    credentials,
     session::{self, TURNED_OFF},
     stage::Stage,
     transfers,
@@ -64,6 +65,8 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
             let state = state.clone();
             spawn_blocking(move || transfers::sweep(&state, except.as_deref()))
         };
+        let mut revoked = with.revoked.clone();
+        let mut archived = false;
         let mut swept = false;
         let goes_on = sleep(RESTART_LIMIT);
         tokio::pin!(goes_on);
@@ -132,6 +135,14 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                     if !seen.is_restarting() {
                         swept = true;
                         sweep(None);
+                    }
+                }
+                // The device was archived: what technicians left here goes.
+                Ok(()) = async { revoked.wait_for(|r| *r != archived).await.map(drop) } => {
+                    archived = !archived;
+                    if archived {
+                        let state = with.state.clone();
+                        let _ = spawn_blocking(move || credentials::forget_all(&state)).await;
                     }
                 }
                 () = &mut goes_on, if !swept => {

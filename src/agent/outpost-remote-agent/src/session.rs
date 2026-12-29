@@ -36,14 +36,15 @@ use tokio::{
 use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
-        AWAY_LIMIT, Abilities, About, Codec, DeviceKey, DeviceMessage, Ended, Frame, Happened,
-        LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused,
-        Restarting, SessionOrder, SetSwitch, StartStream, Switch, SwitchState, Time, ViewerMessage,
-        What, device_message, relay, viewer_message,
+        AWAY_LIMIT, Abilities, About, Codec, CredentialsState, DeviceKey, DeviceMessage, Ended,
+        Frame, Happened, LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder,
+        RestartRefused, Restarting, SessionOrder, SetSwitch, StartStream, Switch, SwitchState,
+        Time, ViewerMessage, What, device_message, relay, viewer_message,
     },
 };
 
 use crate::{
+    credentials::{Credentials, wipe},
     orders::{Seen, allowed},
     pipe,
     records::Records,
@@ -151,7 +152,9 @@ impl Session {
             notes_in(&this.state),
             this.ticket.session_id.clone(),
         );
+        let credentials = Credentials::new(this.stage.clone(), &this.state, &this.order.user_id);
         let parts = Parts {
+            credentials: Arc::new(credentials),
             helpers,
             line,
             records,
@@ -418,6 +421,7 @@ async fn talk(
 
 /// What a session works with, whatever becomes of its connection.
 struct Parts {
+    credentials: Arc<Credentials>,
     helpers: Helpers,
     line: Arc<Line<Say>>,
     records: Arc<Records>,
@@ -425,6 +429,35 @@ struct Parts {
 }
 
 impl Parts {
+    /// Does something with the technician's stored credentials, and says how
+    /// they are then.
+    fn credentials(
+        &self,
+        act: impl FnOnce(&Credentials) -> Result<Option<What>, String> + Send + 'static,
+    ) {
+        let (credentials, line) = (self.credentials.clone(), self.line.clone());
+        let records = self.records.clone();
+        spawn_blocking(move || {
+            let trouble = match act(&credentials) {
+                Ok(what) => {
+                    if let Some(what) = what {
+                        records.add(Happened {
+                            what: what.into(),
+                            ..Happened::default()
+                        });
+                    }
+                    String::new()
+                }
+                Err(why) => why,
+            };
+            let state = CredentialsState {
+                stored: credentials.are_stored(),
+                trouble,
+            };
+            line.say(Say::Now(state.into()));
+        });
+    }
+
     /// For the server's record.
     fn used(&self, what: What) {
         self.records.add(Happened {
@@ -437,6 +470,7 @@ impl Parts {
 fn abilities() -> Abilities {
     Abilities {
         files: true,
+        credentials: true,
         codecs: vec![Codec::H264.into(), Codec::Tiles.into()],
         ..Abilities::default()
     }
@@ -482,12 +516,34 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
             | Body::StopTransfer(_)
             | Body::Decide(_)),
         ) => files.heard(body, receipt),
+        Some(Body::StoreCredentials(given)) => parts.credentials(move |c| {
+            c.store(given)?;
+            Ok(Some(What::CredentialsStored))
+        }),
+        Some(Body::ForgetCredentials(_)) => parts.credentials(|c| {
+            c.forget()?;
+            Ok(Some(What::CredentialsForgotten))
+        }),
+        Some(Body::SendCredentials(_)) => {
+            let current = helpers.current.lock().unwrap_or_else(|p| p.into_inner());
+            let helper = current.as_ref().map(|c| c.tell.clone());
+            drop(current);
+            parts.credentials(move |c| {
+                let body = Some(Body::SignIn(c.open()?));
+                let told = helper.and_then(|h| h.send(ViewerMessage { body }).ok());
+                told.ok_or("the device's screen is not shown")?;
+                Ok(Some(What::CredentialsSent))
+            });
+        }
+        // Not a viewer's to say.
+        Some(Body::SignIn(mut given)) => wipe(&mut given),
         // An empty message has a meaning of its own between us and the helper.
         None => {}
         Some(body) => {
             if let Body::StartStream(start) = &body {
                 if start.counts_bulk && !std::mem::replace(greeted, true) {
                     line.say(Say::Now(abilities().into()));
+                    parts.credentials(|_| Ok(None));
                     line.behind.counted();
                 }
                 *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());

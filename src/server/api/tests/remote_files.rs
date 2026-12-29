@@ -138,8 +138,10 @@ impl Viewer {
     async fn until(&self, what: &str, is: impl Fn(&Self) -> bool) {
         let since = Instant::now();
         while !is(self) {
-            assert!(since.elapsed() < LIMIT, "not {what}");
-            assert!(!self.runs.is_finished(), "it is over, and not {what}");
+            let so_far = || format!("{:?}", self.transfers.lock().unwrap().values());
+            assert!(since.elapsed() < LIMIT, "not {what}: {}", so_far());
+            let over = self.runs.is_finished();
+            assert!(!over, "it is over, and not {what}: {}", so_far());
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
@@ -206,7 +208,7 @@ async fn a_transfer_goes_on_after_a_lost_connection(pool: PgPool) {
         };
         viewer.transfers.lock().unwrap().clear();
         fs::create_dir_all(places.at(to)).unwrap();
-        places.write(&format!("{from}/large.bin"), &noise(40_000_000));
+        places.write(&format!("{from}/large.bin"), &noise(12_000_000));
         places.write(&format!("{from}/small.txt"), b"small");
         let names = ["large.bin", "small.txt"].map(|n| format!("{from}/{n}"));
         viewer.files(if to_device {
@@ -216,7 +218,7 @@ async fn a_transfer_goes_on_after_a_lost_connection(pool: PgPool) {
             let sources = names.iter().map(|n| places.text(n)).collect();
             Files::Receive(sources, places.at(to))
         });
-        for after in [5_000_000, 20_000_000] {
+        for after in [2_000_000, 6_000_000] {
             viewer.until("so far", |v| v.bytes() > after).await;
             let joined = *viewer.joined.lock().unwrap();
             line.cut();
@@ -240,8 +242,8 @@ async fn a_transfer_goes_on_after_a_lost_connection(pool: PgPool) {
 async fn a_transfer_goes_on_after_a_restart(pool: PgPool) {
     let real = Real::new(pool).await;
     let places = Places::new(&real);
-    places.write("viewer/large.bin", &noise(60_000_000));
-    places.write("there/large.bin", &noise(60_000_000));
+    places.write("viewer/large.bin", &noise(16_000_000));
+    places.write("there/large.bin", &noise(16_000_000));
     fs::create_dir_all(places.at("back")).unwrap();
     let viewer = Viewer::new(real.start(&real.bed.server).await).await;
     viewer.files(Files::Send(
@@ -253,7 +255,7 @@ async fn a_transfer_goes_on_after_a_restart(pool: PgPool) {
     viewer
         .until("so far", |v| {
             let all = v.transfers.lock().unwrap();
-            let far = |t: &client::Transfer| t.progress.bytes.load(Ordering::Relaxed) > 4_000_000;
+            let far = |t: &client::Transfer| t.progress.bytes.load(Ordering::Relaxed) > 1_000_000;
             all.len() == 2 && all.values().all(far)
         })
         .await;

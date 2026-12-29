@@ -6,9 +6,12 @@
 //! small bar of a window that has one monitor.
 
 use egui::{Context, TextureId, Ui};
-use wire::remote::{Display, LogonSession, LogonSessions, Quality, Switch, SwitchState};
+use wire::remote::{
+    CredentialsState, Display, LogonSession, LogonSessions, Quality, Switch, SwitchState,
+};
 
 use super::{
+    credentials::{self, CredentialsWish},
     files,
     icons::Icon,
     parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
@@ -50,6 +53,7 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wish {
     Files(FileWish),
+    Credentials(CredentialsWish),
     SecureAttention,
     /// Type what is on this computer's clipboard.
     TypeClipboard,
@@ -93,6 +97,8 @@ pub struct About<'a> {
     pub files: &'a transfers::State,
     /// Why this device has no File Transfer.
     pub no_files: Option<&'a str>,
+    pub credentials: Option<&'a CredentialsState>,
+    pub no_credentials: Option<&'a str>,
 }
 
 /// Draws the toolbar; what was asked for.
@@ -137,6 +143,7 @@ pub fn show(
             Wish::SecureAttention
                 | Wish::TypeClipboard
                 | Wish::Restart(_)
+                | Wish::Credentials(CredentialsWish::Prompt | CredentialsWish::Send)
                 | Wish::Files(FileWish::ReceiveFiles | FileWish::ReceiveFolder)
         )
     ) {
@@ -192,6 +199,10 @@ fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wis
             }
         }
     }
+    let credentials =
+        credentials::tiles(ui, about.credentials, about.no_credentials, about.suspended);
+    wish = wish.or(credentials.map(Wish::Credentials));
+    heading(ui, "Switches");
     ui.horizontal(|ui| {
         let suspended = Does::Switch(about.suspended);
         if tile(ui, Icon::MouseOff, "Suspend My Input", suspended) {

@@ -130,6 +130,12 @@ counts! {
     };
 }
 
+impl std::fmt::Debug for StoreCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreCredentials").finish_non_exhaustive()
+    }
+}
+
 macro_rules! bulk_bytes {
     ($message:ty, $body:ident: $($variant:ident)*) => {
         impl $message {

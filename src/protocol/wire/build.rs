@@ -19,6 +19,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             ".outpost.remote.v1.FilePiece.data",
             ".outpost.remote.v1.SoundPart.data",
         ])
+        // Nobody writes a password into a log: see its Debug in src/remote.rs.
+        .skip_debug([".outpost.remote.v1.StoreCredentials"])
         .compile_fds(files)?;
     Ok(())
 }

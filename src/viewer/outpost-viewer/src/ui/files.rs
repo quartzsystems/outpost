@@ -7,19 +7,18 @@
 
 use client::Going;
 use egui::{
-    Align, Align2, Area, Color32, Context, FontId, Frame, Id, Layout, Order, ProgressBar, Rect,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2,
+    Align, Align2, Color32, Context, FontId, Frame, Layout, ProgressBar, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2,
 };
 use wire::remote::{Existing, FileExists, FolderEntry};
 
 use super::{
     icons::Icon,
-    parts::{Does, choice, heading, small, tile, wide},
+    parts::{DIALOG, Does, choice, dialog, heading, small, tile, wide},
     theme,
 };
 use crate::transfers::{Browser, FileWish, Purpose, Row, State, sized};
 
-const WIDTH: f32 = 484.0;
 const ROW: f32 = 26.0;
 
 /// The panel. `cannot`: why there are no files, for people.
@@ -87,7 +86,7 @@ fn one(ui: &mut Ui, row: &Row) -> Option<FileWish> {
         .corner_radius(theme::RADIUS)
         .inner_margin(8.0);
     frame.show(ui, |ui| {
-        ui.set_width(WIDTH - 16.0);
+        ui.set_width(DIALOG - 16.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.horizontal(|ui| {
             let (rect, response) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
@@ -138,27 +137,6 @@ fn one(ui: &mut Ui, row: &Row) -> Option<FileWish> {
     wish
 }
 
-/// What stands in the middle of the window until it is dealt with.
-fn dialog(context: &Context, title: &str, fill: impl FnOnce(&mut Ui)) {
-    Area::new(Id::unique("files"))
-        .order(Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .show(context, |ui| {
-            Frame::new()
-                .fill(theme::SURFACE)
-                .stroke(Stroke::new(1.0, theme::BORDER))
-                .corner_radius(theme::RADIUS)
-                .shadow(theme::SHADOW)
-                .inner_margin(theme::MD)
-                .show(ui, |ui| {
-                    ui.set_width(WIDTH);
-                    let title = RichText::new(title).family(theme::bold());
-                    ui.label(title.size(theme::NORMAL).color(Color32::WHITE));
-                    fill(ui);
-                });
-        });
-}
-
 pub fn browser(context: &Context, device: &str, browser: &Browser) -> Option<FileWish> {
     let mut wish = None;
     let (title, done) = match &browser.purpose {
@@ -179,7 +157,7 @@ pub fn browser(context: &Context, device: &str, browser: &Browser) -> Option<Fil
             ui.add(egui::Label::new(path).truncate());
         });
         let high = (context.content_rect().height() - 220.0).clamp(80.0, 340.0);
-        ui.allocate_ui(vec2(WIDTH, high), |ui| {
+        ui.allocate_ui(vec2(DIALOG, high), |ui| {
             ui.set_min_height(high);
             if browser.loading && browser.entries.is_empty() {
                 ui.centered_and_justified(|ui| ui.add(egui::Spinner::new().color(theme::ACCENT)));

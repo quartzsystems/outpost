@@ -385,6 +385,30 @@ pub fn small(ui: &mut Ui, icon: Icon, name: &str) -> bool {
     response.on_hover_text(name).clicked()
 }
 
+/// How wide a dialog is within.
+pub const DIALOG: f32 = 484.0;
+
+/// What stands in the middle of the window until it is dealt with.
+pub fn dialog(context: &Context, title: &str, fill: impl FnOnce(&mut Ui)) {
+    Area::new(Id::unique("dialog"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(context, |ui| {
+            Frame::new()
+                .fill(theme::SURFACE)
+                .stroke(Stroke::new(1.0, theme::BORDER))
+                .corner_radius(theme::RADIUS)
+                .shadow(theme::SHADOW)
+                .inner_margin(theme::MD)
+                .show(ui, |ui| {
+                    ui.set_width(DIALOG);
+                    let title = RichText::new(title).family(theme::bold());
+                    ui.label(title.size(theme::NORMAL).color(Color32::WHITE));
+                    fill(ui);
+                });
+        });
+}
+
 /// A button with words on it; the `main` one is filled with the accent.
 pub fn wide(ui: &mut Ui, label: &str, main: bool) -> bool {
     let font = FontId::new(theme::NORMAL, theme::bold());

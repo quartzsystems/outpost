@@ -1,0 +1,275 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! Typing a user name and a password where the screen asks for them: the
+//! sign-in and lock screens, requests for permission, and what else does.
+//!
+//! Each of them goes where it belongs: the lock screen asks only for the
+//! password of whoever is there, others for a name as well. What is on the
+//! screen is known by the names Windows has for its parts, the same as for
+//! people who cannot see it ([`Prompts`]). A password is only typed into a
+//! place that hides it, except where nothing can be known about a program.
+
+#[cfg(windows)]
+mod windows;
+
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+use crate::{Act, Error, Hands, Recorder};
+
+/// What the screen asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prompt {
+    /// A password, and maybe a name with it.
+    Asks {
+        name: bool,
+        /// It is Windows' own screen, which may be covered by its clock.
+        at_sign_in: bool,
+    },
+    /// The sign-in screen, which shows no place for a password yet.
+    Covered,
+    /// For a yes or a no, which keys would answer.
+    Permission,
+    /// The program in front does not say.
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Password,
+}
+
+/// Knows what is asked for on the screen.
+pub trait Prompts {
+    fn look(&mut self) -> Result<Prompt, Error>;
+    /// Has what is typed go there from now on. Fails unless it does.
+    fn focus(&mut self, field: Field) -> Result<(), Error>;
+}
+
+/// The screen of this process's session.
+#[cfg(windows)]
+pub fn open() -> Box<dyn Prompts> {
+    Box::new(windows::Screen::new())
+}
+
+/// The screen may take this long to show where a password goes.
+const SHOWS_WITHIN: Duration = Duration::from_secs(5);
+const LOOK_EVERY: Duration = Duration::from_millis(200);
+/// So many characters at a time, this often: see the helper's own typing.
+const AT_ONCE: usize = 16;
+const PAUSE: Duration = Duration::from_millis(10);
+
+const SPACE: u16 = 0x39;
+const SHIFT: u16 = 0x2a;
+const HOME: u16 = 0x47;
+const END: u16 = 0x4f;
+
+fn press(hands: &mut Hands, code: u16, extended: bool, down: bool) -> Result<(), Error> {
+    hands.act(Act::Key {
+        code,
+        extended,
+        down,
+    })
+}
+
+/// Whatever is there is replaced by what is typed next.
+fn mark_all(hands: &mut Hands) -> Result<(), Error> {
+    for (code, extended, down) in [
+        (END, true, true),
+        (END, true, false),
+        (SHIFT, false, true),
+        (HOME, true, true),
+        (HOME, true, false),
+        (SHIFT, false, false),
+    ] {
+        press(hands, code, extended, down)?;
+    }
+    Ok(())
+}
+
+fn type_all(hands: &mut Hands, text: &str) -> Result<(), Error> {
+    for (i, c) in text.chars().enumerate() {
+        if i % AT_ONCE == AT_ONCE - 1 {
+            sleep(PAUSE);
+        }
+        hands.act(Act::Type(c))?;
+    }
+    sleep(PAUSE);
+    Ok(())
+}
+
+/// Types the name, if there is a place for it, then the password, then Enter.
+pub fn sign_in(
+    hands: &mut Hands,
+    prompts: &mut dyn Prompts,
+    name: &str,
+    password: &str,
+) -> Result<(), Error> {
+    hands.release();
+    let since = Instant::now();
+    let mut lifted = false;
+    loop {
+        // What cannot be looked at is as good as unknown.
+        match prompts.look().unwrap_or(Prompt::Unknown) {
+            Prompt::Asks {
+                name: has_name,
+                at_sign_in,
+            } => {
+                let first = if has_name {
+                    Field::Name
+                } else {
+                    Field::Password
+                };
+                match prompts.focus(first) {
+                    Ok(()) if has_name => {
+                        mark_all(hands)?;
+                        type_all(hands, name)?;
+                        prompts.focus(Field::Password)?;
+                    }
+                    Ok(()) => {}
+                    Err(_) if at_sign_in && since.elapsed() < SHOWS_WITHIN => {
+                        lift(hands, &mut lifted)?;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                }
+                mark_all(hands)?;
+                type_all(hands, password)?;
+                return hands.act(Act::Type('\n'));
+            }
+            Prompt::Covered if since.elapsed() < SHOWS_WITHIN => lift(hands, &mut lifted)?,
+            Prompt::Covered => {
+                return Err(Error("the sign-in screen asks for no password".into()));
+            }
+            Prompt::Permission => {
+                return Err(Error(
+                    "what is on the screen asks for a yes or a no, and not for a password".into(),
+                ));
+            }
+            Prompt::Unknown => {
+                type_all(hands, name)?;
+                type_all(hands, "\t")?;
+                type_all(hands, password)?;
+                return hands.act(Act::Type('\n'));
+            }
+        }
+    }
+}
+
+/// Takes the clock off the sign-in screen, once, and waits a little.
+fn lift(hands: &mut Hands, lifted: &mut bool) -> Result<(), Error> {
+    if !std::mem::replace(lifted, true) {
+        press(hands, SPACE, false, true)?;
+        press(hands, SPACE, false, false)?;
+    }
+    sleep(LOOK_EVERY);
+    Ok(())
+}
+
+/// A screen that is not there, for tests.
+#[derive(Debug, Clone)]
+pub struct Pretend {
+    /// What is written down there is what is typed here.
+    pub input: Recorder,
+    pub asks: Arc<Mutex<Asks>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Asks {
+    /// What it asks for, one after the other; the last one stays.
+    pub prompts: Vec<Prompt>,
+    /// What had the focus from which act on.
+    pub focused: Vec<(Field, usize)>,
+}
+
+impl Pretend {
+    pub fn asks(&self) -> MutexGuard<'_, Asks> {
+        self.asks.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl Prompts for Pretend {
+    fn look(&mut self) -> Result<Prompt, Error> {
+        let mut asks = self.asks();
+        Ok(match asks.prompts.len() {
+            0 => Prompt::Unknown,
+            1 => asks.prompts[0],
+            _ => asks.prompts.remove(0),
+        })
+    }
+
+    fn focus(&mut self, field: Field) -> Result<(), Error> {
+        let at = self.input.acts().len();
+        self.asks().focused.push((field, at));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn typed(acts: &[Act]) -> String {
+        let typed = acts.iter().filter_map(|a| match a {
+            Act::Type(c) => Some(*c),
+            _ => None,
+        });
+        typed.collect()
+    }
+
+    /// What was typed where.
+    type Typed = Vec<(Option<Field>, String)>;
+
+    fn after(prompts: &[Prompt]) -> (Result<(), Error>, Typed) {
+        let input = Recorder::default();
+        let mut screen = Pretend {
+            input: input.clone(),
+            asks: Arc::default(),
+        };
+        screen.asks().prompts = prompts.to_vec();
+        let mut hands = Hands::new(Box::new(input.clone()));
+        let done = sign_in(&mut hands, &mut screen, "HOME\\anna", "pass word");
+        let acts = input.acts();
+        let focused = &screen.asks().focused;
+        let mut all = Vec::new();
+        let first = focused.first().map_or(acts.len(), |(_, at)| *at);
+        if first > 0 {
+            all.push((None, typed(&acts[..first])));
+        }
+        for (i, (field, at)) in focused.iter().enumerate() {
+            let to = focused.get(i + 1).map_or(acts.len(), |(_, at)| *at);
+            all.push((Some(*field), typed(&acts[*at..to])));
+        }
+        (done, all)
+    }
+
+    #[test]
+    fn each_goes_where_it_is_asked_for() {
+        let asks = |name, at_sign_in| Prompt::Asks { name, at_sign_in };
+        let both = vec![
+            (Some(Field::Name), "HOME\\anna".to_owned()),
+            (Some(Field::Password), "pass word\n".into()),
+        ];
+        assert_eq!(after(&[asks(true, false)]), (Ok(()), both));
+        let password = (Some(Field::Password), "pass word\n".to_owned());
+        assert_eq!(
+            after(&[asks(false, true)]),
+            (Ok(()), vec![password.clone()])
+        );
+        // A key is pressed first, and nothing typed.
+        let covered = after(&[Prompt::Covered, Prompt::Covered, asks(false, true)]);
+        assert_eq!(covered, (Ok(()), vec![(None, String::new()), password]));
+        let blind = "HOME\\anna\tpass word\n".to_owned();
+        assert_eq!(after(&[Prompt::Unknown]), (Ok(()), vec![(None, blind)]));
+        let (done, all) = after(&[Prompt::Permission]);
+        assert!(done.is_err() && all.is_empty(), "{all:?}");
+    }
+}

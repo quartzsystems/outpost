@@ -17,6 +17,7 @@
 
 #[cfg(windows)]
 mod console;
+mod credentials;
 mod glance;
 pub mod helper;
 mod kit;

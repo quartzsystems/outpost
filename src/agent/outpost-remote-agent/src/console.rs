@@ -16,6 +16,7 @@ use capture::{Device, Display, Error, Source};
 use input::{
     Input,
     clipboard::{Clipboard, Hear},
+    sign_in::{self, Prompts},
 };
 use service::{
     contained::{Program, start_in_session},
@@ -138,6 +139,14 @@ impl Stage for Console {
         service::os::drives()
     }
 
+    fn seal(&self, what: &[u8], bound_to: &str) -> io::Result<Vec<u8>> {
+        service::protect::seal(what, bound_to.as_bytes())
+    }
+
+    fn unseal(&self, sealed: &[u8], bound_to: &str) -> io::Result<Vec<u8>> {
+        service::protect::open(sealed, bound_to.as_bytes())
+    }
+
     fn begin(&self, state: &Path) {
         match SafeMode::new(state).clear() {
             Ok(false) => {}
@@ -225,6 +234,10 @@ impl Kit for Screen {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         input::clipboard::open(hear).map_err(|e| e.0)
+    }
+
+    fn prompts(&self) -> Box<dyn Prompts> {
+        sign_in::open()
     }
 }
 

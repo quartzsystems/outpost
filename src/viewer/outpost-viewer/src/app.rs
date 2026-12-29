@@ -36,10 +36,10 @@ use winit::{
     window::{Window, WindowId},
 };
 use wire::remote::{
-    Abilities, Codec, CursorMoved, CursorShape, Display, InputTag, KeyFrameWanted, LogonSessions,
-    PointerButton, PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention, SetSwitch,
-    StartStream, StreamStarted, SwitchState, TypeText, Usage, ViewerMessage, What,
-    pointer_button::Button,
+    Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, ForgetCredentials,
+    InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved, PointerWheel, Preview,
+    ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream, StreamStarted,
+    SwitchState, TypeText, Usage, ViewerMessage, What, pointer_button::Button,
 };
 
 use crate::{
@@ -50,6 +50,7 @@ use crate::{
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
     transfers::{self, Next, Purpose},
     ui::{
+        credentials::{CredentialsWish, Form},
         overlay::Numbers,
         toolbar::{self, View, Wish},
     },
@@ -160,6 +161,7 @@ pub struct App {
     files: transfers::State,
     /// What the device can do; `None` until it has said.
     abilities: Option<Abilities>,
+    credentials: Option<CredentialsState>,
     /// These were just dropped onto the picture.
     dropped: Vec<PathBuf>,
     state: State,
@@ -219,6 +221,7 @@ impl App {
             asking: None,
             files: transfers::State::default(),
             abilities: None,
+            credentials: None,
             dropped: Vec::new(),
             state: State::Connecting,
             updating: false,
@@ -390,16 +393,18 @@ impl App {
             notice: self.notice.as_ref().map(|(text, _)| text.as_str()),
             numbers: &self.numbers,
             files: &self.files,
-            no_files: self.no_files(),
+            no_files: self.lacks(|a| a.files),
+            credentials: self.credentials.as_ref(),
+            no_credentials: self.lacks(|a| a.credentials),
             device: &self.device,
         }
     }
 
-    /// Why there is no File Transfer, for people.
-    fn no_files(&self) -> Option<&'static str> {
+    /// Why the device cannot do something, for people.
+    fn lacks(&self, has: impl Fn(&Abilities) -> bool) -> Option<&'static str> {
         match &self.abilities {
             _ if self.state != State::Joined => Some("The device is not there."),
-            Some(a) if a.files => None,
+            Some(a) if has(a) => None,
             _ => Some("The device's agent is too old for this. It updates itself soon."),
         }
     }
@@ -565,6 +570,9 @@ impl App {
                         self.report.ended.clone_from(reason);
                         self.asking = None;
                         self.files.over();
+                        for pane in &mut self.panes {
+                            pane.form = None;
+                        }
                     }
                     _ => {}
                 }
@@ -637,6 +645,13 @@ impl App {
                 return;
             }
             Event::Abilities(abilities) => self.abilities = Some(abilities),
+            Event::Credentials(state) => {
+                if !state.trouble.is_empty() {
+                    let text = format!("That did not work: {}.", state.trouble);
+                    self.say_notice(text);
+                }
+                self.credentials = Some(state);
+            }
             Event::Transfer(transfer) => self.files.transfer(transfer),
             Event::FileFailed(outcome) => self.files.failed(&outcome),
             Event::Exists(exists) => {
@@ -725,7 +740,7 @@ impl App {
 
     /// Asks for the folder on the device to put these into.
     fn send(&mut self, sources: Vec<PathBuf>) {
-        if let Some(why) = self.no_files() {
+        if let Some(why) = self.lacks(|a| a.files) {
             return self.say_notice(why);
         }
         let next = self.files.browse(Purpose::Send(sources));
@@ -734,6 +749,31 @@ impl App {
             main.window.focus_window();
         }
         self.next(next);
+        self.keys();
+        self.redraw();
+    }
+
+    fn credentials(&mut self, wish: CredentialsWish) {
+        let main = self.panes.first_mut();
+        match wish {
+            CredentialsWish::Prompt => {
+                if let Some(main) = main {
+                    main.form = Some(Form::default());
+                }
+            }
+            CredentialsWish::Cancel => {
+                if let Some(main) = main {
+                    main.form = None;
+                }
+            }
+            CredentialsWish::Store => {
+                if let Some(mut form) = main.and_then(|m| m.form.take()) {
+                    self.tell(form.take());
+                }
+            }
+            CredentialsWish::Send => self.tell(SendCredentials {}),
+            CredentialsWish::Forget => self.tell(ForgetCredentials {}),
+        }
         self.keys();
         self.redraw();
     }
@@ -924,7 +964,9 @@ impl App {
         #[cfg(windows)]
         for pane in &self.panes {
             if let Some(keyboard) = &pane.keyboard {
-                let asks = self.asking.is_some() || self.files.is_modal();
+                let asks = self.asking.is_some()
+                    || self.files.is_modal()
+                    || self.panes.iter().any(|p| p.form.is_some());
                 keyboard.take(self.acts() && !self.keys_freed && !asks);
             }
         }
@@ -1327,6 +1369,7 @@ impl App {
                 self.keys();
                 self.redraw();
             }
+            Wish::Credentials(wish) => self.credentials(wish),
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));

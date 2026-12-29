@@ -265,6 +265,9 @@ message ViewerMessage {
     StoreCredentials store_credentials = 40;
     SendCredentials send_credentials = 41;
     ForgetCredentials forget_credentials = 42;
+    // Only from the device's service to its helper, to be typed: from a viewer
+    // it is ignored.
+    StoreCredentials sign_in = 43;
     // The technician's own screen.
     ShareStarted share_started = 50;
     FramePart share_part = 51;

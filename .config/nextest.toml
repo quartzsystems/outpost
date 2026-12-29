@@ -1,0 +1,14 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# Each of these holds whole remote desktop sessions: a server, a device that
+# captures and encodes, and a viewer. More of them at once than there is room
+# for would wait for each other, and for longer than a session is held.
+[test-groups]
+sessions = { max-threads = 6 }
+
+[[profile.default.overrides]]
+filter = 'package(api) and binary(/^remote_/)'
+test-group = "sessions"
+threads-required = 2

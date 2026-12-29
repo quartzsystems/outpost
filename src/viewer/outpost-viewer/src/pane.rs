@@ -18,7 +18,8 @@ use session::timing::now_us;
 use wgpu::Surface;
 use winit::window::{Fullscreen, Window};
 use wire::remote::{
-    CursorMoved, CursorShape, Display, LogonSessions, Quality, SwitchState, pointer_button::Button,
+    CredentialsState, CursorMoved, CursorShape, Display, LogonSessions, Quality, SwitchState,
+    pointer_button::Button,
 };
 
 use crate::{
@@ -26,6 +27,7 @@ use crate::{
     place::{Area, Desk, Placed, place},
     transfers,
     ui::{
+        credentials::{self, Form},
         files,
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
@@ -88,6 +90,8 @@ pub struct Scene<'a> {
     pub numbers: &'a Numbers,
     pub files: &'a transfers::State,
     pub no_files: Option<&'a str>,
+    pub credentials: Option<&'a CredentialsState>,
+    pub no_credentials: Option<&'a str>,
     pub device: &'a str,
 }
 
@@ -112,6 +116,8 @@ pub struct Pane {
     #[cfg(windows)]
     pub keyboard: Option<window::Keyboard>,
     pub strip: Strip,
+    /// Credentials that are asked for.
+    pub form: Option<Form>,
     pub view: View,
     full_screen: bool,
     pub desk: Desk,
@@ -163,6 +169,7 @@ impl Pane {
             input,
             #[cfg(windows)]
             keyboard: None,
+            form: None,
             strip: Strip::default(),
             view,
             full_screen: false,
@@ -302,7 +309,7 @@ impl Pane {
             .iter()
             .any(|d| self.canvas.picture_id(d.id).is_some());
         let monitors = self.monitors(scene);
-        let mut files_wish = None;
+        let mut dialog_wish = None;
         let output = context.run_ui(input, |ui| {
             let context = ui.ctx().clone();
             let painter = ui.painter().clone();
@@ -334,6 +341,8 @@ impl Pane {
                         switches: scene.switches,
                         files: scene.files,
                         no_files: scene.no_files,
+                        credentials: scene.credentials,
+                        no_credentials: scene.no_credentials,
                     };
                     toolbar::show(&context, &mut self.strip, view, &about)
                 } else {
@@ -351,7 +360,12 @@ impl Pane {
                     (_, Some(b)) => files::browser(&context, scene.device, b),
                     _ => None,
                 };
-                files_wish = done.map(Wish::Files);
+                dialog_wish = done.map(Wish::Files);
+                if let Some(form) = self.form.as_mut().filter(|_| dialog_wish.is_none()) {
+                    let stored = scene.credentials.is_some_and(|s| s.stored);
+                    let done = credentials::form(&context, scene.device, stored, form);
+                    dialog_wish = done.map(Wish::Credentials);
+                }
             }
             if let Some(m) = scene.message {
                 if has_picture {
@@ -372,9 +386,9 @@ impl Pane {
                 context.request_repaint_after(COUNT_EVERY);
             }
         });
-        done.wish = files_wish.or(done.wish);
+        done.wish = dialog_wish.or(done.wish);
         let asked = scene.message.is_some_and(|m| !m.choices.is_empty())
-            || (self.main && scene.files.is_modal());
+            || (self.main && (scene.files.is_modal() || self.form.is_some()));
         self.over_interface = context.is_pointer_over_egui()
             || (scene.message.is_some() && !scene.joined)
             || asked

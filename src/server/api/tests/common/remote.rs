@@ -40,6 +40,8 @@ pub struct Real {
     pub stage: InProcess,
     pub policy: watch::Sender<Option<wire::Policy>>,
     pub busy: watch::Sender<bool>,
+    /// The device was archived.
+    pub revoked: watch::Sender<bool>,
     pub machine: Device,
     /// The agent and its standing connection.
     pub runs: Mutex<Vec<tokio::task::AbortHandle>>,
@@ -218,6 +220,7 @@ impl Real {
             stage: InProcess::new(Arc::new(kit)),
             policy,
             busy: watch::Sender::new(false),
+            revoked: watch::Sender::new(false),
             runs: Mutex::default(),
             dir,
         };
@@ -235,7 +238,7 @@ impl Real {
                 identity: self.dir.path().join("device.toml"),
                 version: "1.0.0".into(),
                 policy: self.policy.subscribe(),
-                revoked: watch::Sender::new(false).subscribe(),
+                revoked: self.revoked.subscribe(),
                 messages,
                 busy: self.busy.clone(),
             },

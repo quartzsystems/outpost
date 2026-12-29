@@ -27,13 +27,16 @@ use tokio::{
 use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
-        AWAY_LIMIT, Abilities, CursorMoved, CursorShape, DeviceKey, DeviceMessage, Display, Ended,
-        FileExists, FileOutcome, Folder, Frame as WireFrame, FrameSeen, FrameTimes, Happened,
-        LogonSessions, Ping, Preview, RESTART_LIMIT, Relay, RestartWanted, Resume, StartStream,
-        StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage,
-        ViewerWelcome, device_message, relay, viewer_hello::Who,
+        AWAY_LIMIT, Abilities, CredentialsState, CursorMoved, CursorShape, DeviceKey,
+        DeviceMessage, Display, Ended, FileExists, FileOutcome, Folder, Frame as WireFrame,
+        FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, RESTART_LIMIT, Relay,
+        RestartWanted, Resume, StartStream, StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked,
+        Usage, ViewerHello, ViewerMessage, ViewerWelcome, device_message, relay, viewer_hello::Who,
+        viewer_message,
     },
 };
+
+use zeroize::Zeroize;
 
 use crate::transfers::{self, Files, Transfer};
 
@@ -116,6 +119,8 @@ pub enum Event {
     Exists(FileExists),
     /// This one did not arrive, and the transfer goes on.
     FileFailed(FileOutcome),
+    /// Whether any are stored on the device for whoever sits here.
+    Credentials(CredentialsState),
 }
 
 #[derive(Debug, Clone)]
@@ -453,7 +458,7 @@ async fn talk(
         let mut ask = ping;
         let mut asked = 0;
         loop {
-            let message: ViewerMessage = tokio::select! {
+            let mut message: ViewerMessage = tokio::select! {
                 biased;
                 next = said.recv() => match next {
                     Some(Say::Joined(s)) => {
@@ -520,7 +525,13 @@ async fn talk(
             };
             // Nobody is there to hear it.
             let Some(sealer) = &mut sealer else { continue };
-            match sealer.seal(&message) {
+            let sealed = sealer.seal(&message);
+            if let Some(viewer_message::Body::StoreCredentials(given)) = &mut message.body {
+                given.user.zeroize();
+                given.password.zeroize();
+                given.domain.zeroize();
+            }
+            match sealed {
                 Ok(frame) => {
                     if let Err(e) = to.send(frame).await {
                         return End::Lost(e.to_string());
@@ -668,6 +679,7 @@ impl Coming {
                     tell(Event::Copied(text));
                 }
             }
+            Some(Body::CredentialsState(state)) => tell(Event::Credentials(state)),
             Some(Body::Abilities(abilities)) => {
                 line.behind.counted();
                 tell(Event::Abilities(abilities));

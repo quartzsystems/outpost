@@ -31,6 +31,8 @@ pub mod contained;
 #[cfg(windows)]
 pub mod desktop;
 #[cfg(windows)]
+pub mod protect;
+#[cfg(windows)]
 pub mod restart;
 pub mod usage;
 

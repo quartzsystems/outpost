@@ -31,6 +31,7 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 update = { version = "0.1.0", path = "../../agent/update" }
 video = { version = "0.1.0", path = "../../platform/video" }
 wire = { version = "0.1.0", path = "../../protocol/wire" }
+zeroize = "1.9.2"
 
 [target."cfg(windows)".dependencies]
 input = { version = "0.1.0", path = "../../platform/input" }

@@ -25,11 +25,13 @@ use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
-            MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_SHOW, SetForegroundWindow, ShowWindow,
-            TranslateMessage, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-            WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSW,
-            WS_EX_TOPMOST, WS_POPUP,
+            BS_DEFPUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+            ES_AUTOHSCROLL, ES_PASSWORD, GetForegroundWindow, GetWindowTextW, IDOK,
+            IsDialogMessageW, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_SHOW,
+            SetForegroundWindow, ShowWindow, TranslateMessage, WM_CHAR, WM_COMMAND, WM_KEYDOWN,
+            WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+            WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSW, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP,
+            WS_VISIBLE,
         },
     },
     w,
@@ -245,4 +247,127 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
     assert_eq!(text().unwrap(), Some(Copied::Text("a password".into())));
     let heard = ours.recv_timeout(Duration::from_millis(500));
     assert!(heard.is_err(), "{heard:?}");
+}
+
+/// A window that asks for a name, unless `name` is false, and a password, and
+/// what is in it once somebody has pressed Enter.
+fn asks_for(name: bool, user: &'static str, password: &'static str) -> Vec<String> {
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(hear),
+        lpszClassName: w!("OutpostSignInTest"),
+        ..WNDCLASSW::default()
+    };
+    let create = |class, text, style, parent: HWND, id: usize, y| unsafe {
+        CreateWindowExW(
+            0,
+            class,
+            text,
+            style,
+            100,
+            y,
+            300,
+            30,
+            parent,
+            id as _,
+            null_mut(),
+            null(),
+        )
+    };
+    unsafe { RegisterClassW(&raw const class) };
+    let window = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("OutpostSignInTest"),
+            w!("Sign in"),
+            WS_POPUP | WS_VISIBLE,
+            100,
+            100,
+            500,
+            300,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!window.is_null());
+    let field = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
+    let scrolls = ES_AUTOHSCROLL as u32;
+    let mut fields = Vec::new();
+    if name {
+        // The nearest one is meant, and what is there is replaced.
+        let other = create(w!("EDIT"), w!("other"), field | scrolls, window, 10, 10);
+        let user = create(w!("EDIT"), w!("old"), field | scrolls, window, 11, 50);
+        fields.extend([other, user]);
+    }
+    let hides = field | scrolls | ES_PASSWORD as u32;
+    fields.push(create(w!("EDIT"), w!("old"), hides, window, 12, 90));
+    let button = field | BS_DEFPUSHBUTTON as u32;
+    create(w!("BUTTON"), w!("OK"), button, window, IDOK as usize, 130);
+    unsafe { SetForegroundWindow(window) };
+    HEARD.with_borrow_mut(Vec::clear);
+    let types = std::thread::spawn(move || {
+        let mut hands = Hands::new(input::open());
+        // A click makes ours the window that has the keyboard.
+        for act in [
+            Act::Move { x: 110, y: 390 },
+            Act::Button {
+                button: Button::Left,
+                down: true,
+            },
+            Act::Button {
+                button: Button::Left,
+                down: false,
+            },
+        ] {
+            hands.act(act).unwrap();
+        }
+        let mut screen = input::sign_in::open();
+        let looked = screen.look();
+        input::sign_in::sign_in(&mut hands, &mut *screen, user, password).map(|()| looked)
+    });
+    let limit = Instant::now() + Duration::from_secs(15);
+    let entered = |h: &[(u32, WPARAM, LPARAM)]| {
+        h.iter()
+            .any(|(m, w, _)| *m == WM_COMMAND && *w == IDOK as usize)
+    };
+    while !HEARD.with_borrow(|h| entered(h)) && Instant::now() < limit {
+        let mut message = MSG::default();
+        while unsafe { PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+            unsafe {
+                if IsDialogMessageW(window, &raw const message) == 0 {
+                    TranslateMessage(&raw const message);
+                    DispatchMessageW(&raw const message);
+                }
+            };
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let text = |field: &HWND| {
+        let mut text = [0u16; 100];
+        let length = unsafe { GetWindowTextW(*field, text.as_mut_ptr(), 100) };
+        String::from_utf16_lossy(&text[..length as usize])
+    };
+    let texts = fields.iter().map(text).collect();
+    let pressed = HEARD.with_borrow(|h| entered(h));
+    if types.is_finished() || pressed {
+        let looked = types.join().unwrap();
+        eprintln!("{looked:?}");
+        assert!(pressed && looked.is_ok(), "{texts:?}, {looked:?}");
+    }
+    assert!(pressed, "nobody pressed Enter: {texts:?}");
+    unsafe { DestroyWindow(window) };
+    texts
+}
+
+#[test]
+fn a_name_and_a_password_go_where_they_are_asked_for() {
+    if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
+        eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
+        return;
+    }
+    let texts = asks_for(true, "HOME\\anna", "Pass wörd!");
+    assert_eq!(texts, ["other", "HOME\\anna", "Pass wörd!"]);
+    // Where the name is known already, it is not typed.
+    assert_eq!(asks_for(false, "anna", "Pass wörd!"), ["Pass wörd!"]);
 }

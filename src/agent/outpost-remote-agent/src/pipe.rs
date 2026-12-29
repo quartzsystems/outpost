@@ -7,12 +7,14 @@
 use std::io::{self, Read, Write};
 
 use wire::{Message, remote::MAX_FRAME_BYTES};
+use zeroize::Zeroizing;
 
 pub fn write(to: &mut impl Write, message: &impl Message) -> io::Result<()> {
     let size = message.encoded_len();
-    let mut bytes = Vec::with_capacity(4 + size);
+    // It may have been a password.
+    let mut bytes = Zeroizing::new(Vec::with_capacity(4 + size));
     bytes.extend(u32::try_from(size).unwrap_or(u32::MAX).to_be_bytes());
-    message.encode(&mut bytes).map_err(io::Error::other)?;
+    message.encode(&mut *bytes).map_err(io::Error::other)?;
     // In one piece: the other side wakes up once.
     to.write_all(&bytes)?;
     to.flush()
@@ -26,7 +28,7 @@ pub fn read<M: Message + Default>(from: &mut impl Read) -> io::Result<M> {
     if size > MAX_FRAME_BYTES + 1024 {
         return Err(io::Error::other("a message that is too long"));
     }
-    let mut bytes = vec![0; size];
+    let mut bytes = Zeroizing::new(vec![0; size]);
     from.read_exact(&mut bytes)?;
-    M::decode(&*bytes).map_err(io::Error::other)
+    M::decode(bytes.as_slice()).map_err(io::Error::other)
 }
