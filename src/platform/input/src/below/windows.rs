@@ -95,6 +95,12 @@ fn class_of(window: HWND) -> String {
     String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
 }
 
+/// Said each time: nobody else could find out why. Never which folder it was.
+fn nowhere(why: &str) -> Below {
+    tracing::info!(why, "a drop goes nowhere");
+    Below::Nowhere
+}
+
 fn look(at: POINT) -> Result<Below> {
     // SAFETY: windows are only numbers to these.
     let (window, top) = unsafe {
@@ -105,13 +111,12 @@ fn look(at: POINT) -> Result<Below> {
         "Progman" | "WorkerW" => true,
         "CabinetWClass" => false,
         other => {
-            tracing::debug!(window = other, "this is not File Explorer's");
-            return Ok(Below::Nowhere);
+            return Ok(nowhere(&format!("it is a window of the class {other}")));
         }
     };
     // Its folders have places of their own, beside the folder that is shown.
     if !desktop && class_of(window) == "SysTreeView32" {
-        return Ok(Below::Nowhere);
+        return Ok(nowhere("it is the tree beside a folder"));
     }
     let windows = explorers()?;
     let Some(view) = (if desktop {
@@ -119,10 +124,10 @@ fn look(at: POINT) -> Result<Below> {
     } else {
         shown_in(&windows, top)?
     }) else {
-        return Ok(Below::Nowhere);
+        return Ok(nowhere("Explorer does not say what its window shows"));
     };
     let Some(folder) = view.folder(desktop)? else {
-        return Ok(Below::Nowhere);
+        return Ok(nowhere("what is shown is no folder on a drive"));
     };
     let in_list = window == view.window || {
         // SAFETY: as above.
@@ -133,7 +138,7 @@ fn look(at: POINT) -> Result<Below> {
             Some(pointed) => match view.item(&pointed)? {
                 Some(item) => view.path_of(&item)?,
                 // There is one, but which is not known.
-                None => return Ok(Below::Nowhere),
+                None => return Ok(nowhere("it is not certain which item it is")),
             },
             None => None,
         }

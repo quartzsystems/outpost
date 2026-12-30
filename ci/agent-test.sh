@@ -938,10 +938,15 @@ drop_on_explorer() {
   OUTPOST_SHOWN="$(cygpath -w "$shown")" powershell.exe -NoProfile -Command '
     $shell = New-Object -ComObject Shell.Application
     $shell.MinimizeAll()
+    Start-Sleep 2
     $shell.Open($env:OUTPOST_SHOWN)
     Add-Type -Name Windows -Namespace Outpost -MemberDefinition "[DllImport(`"user32.dll`")]
       public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint how);
-      [DllImport(`"user32.dll`")] public static extern int GetSystemMetrics(int which);"
+      [DllImport(`"user32.dll`")] public static extern int GetSystemMetrics(int which);
+      [DllImport(`"user32.dll`")] public static extern IntPtr WindowFromPoint(long at);
+      [DllImport(`"user32.dll`")] public static extern IntPtr GetAncestor(IntPtr window, uint which);
+      [DllImport(`"user32.dll`", CharSet = CharSet.Unicode)]
+      public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int most);"
     $width = [Outpost.Windows]::GetSystemMetrics(0)
     $height = [Outpost.Windows]::GetSystemMetrics(1)
     foreach ($i in 1..40) {
@@ -955,7 +960,13 @@ drop_on_explorer() {
     if (-not $window) { throw "File Explorer shows no such window" }
     # Over all of the screen and above everything, -1, so that its middle is there.
     [void][Outpost.Windows]::SetWindowPos([IntPtr]$window.HWND, [IntPtr](-1), 0, 0, $width, $height - 60, 0x40)
-    Start-Sleep 2' || fail "File Explorer did not open"
+    Start-Sleep 2
+    $middle = [long]($width / 2) + ([long]($height / 2) -shl 32)
+    $there = [Outpost.Windows]::GetAncestor([Outpost.Windows]::WindowFromPoint($middle), 2)
+    $class = New-Object System.Text.StringBuilder 256
+    [void][Outpost.Windows]::GetClassName($there, $class, 256)
+    "in the middle is a $class, the folder has $($window.HWND) and this is $there"' ||
+    fail "File Explorer did not open"
   link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
   "$work/outpost-viewer.exe" "$link" --headless --drop "$(cygpath -w "$work/letter.txt")" --seconds 40 |
     tee "$work/session" || fail "the session did not go well"
