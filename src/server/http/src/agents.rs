@@ -27,11 +27,12 @@ use axum::{
     },
     response::Response,
 };
+use futures_util::{Sink, SinkExt};
 use model::{AgentKind, CompanyId, Device, DeviceId, OffsetDateTime, RemoteSessionId, UserId};
 use signing::{Handshake, PublicKey, Role};
 use tokio::{
     sync::{Mutex as AsyncMutex, broadcast, mpsc, watch},
-    time::{Instant, interval_at, timeout},
+    time::{Instant, interval_at, timeout, timeout_at},
 };
 use wire::{
     AgentMessage, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello, MAX_MESSAGE_BYTES,
@@ -661,7 +662,15 @@ impl Agents {
                     };
                     match AgentMessage::from_frame(&frame) {
                         Ok(None | Some(agent_message::Body::Heartbeat(_) | agent_message::Body::Hello(_))) => {}
-                        Ok(Some(body)) => on_message(open.peer, body).await,
+                        Ok(Some(body)) => {
+                            let work = on_message(open.peer, body);
+                            let there = beating(work, &mut heartbeat, socket).await;
+                            // Nobody listened to it meanwhile.
+                            open.heard = Instant::now();
+                            if !there {
+                                return LOST;
+                            }
+                        }
                         Err(_) => return (close::REFUSED, "malformed"),
                     }
                 }
@@ -695,6 +704,24 @@ impl Agents {
             }
         }
     }
+}
+
+/// Does something with what an agent has said, which may have to wait while
+/// many of them say something at once. The agent would take the silence for a
+/// lost connection, so it gets its heartbeats meanwhile. Whether it is still
+/// there; the work is done in any case.
+async fn beating(
+    work: impl Future<Output = ()>,
+    heartbeat: &mut Instant,
+    socket: &mut (impl Sink<Message> + Unpin),
+) -> bool {
+    tokio::pin!(work);
+    let mut there = true;
+    while timeout_at(*heartbeat, &mut work).await.is_err() {
+        there = there && send(socket, Heartbeat {}).await.is_ok();
+        *heartbeat = Instant::now() + HEARTBEAT_EVERY;
+    }
+    there
 }
 
 /// What an agent says, fit to be stored and shown.
@@ -865,7 +892,10 @@ fn clock_ahead(clock_ms: i64, now: OffsetDateTime) -> Option<i32> {
     i32::try_from(ahead / 1000).ok()
 }
 
-async fn send(socket: &mut WebSocket, message: impl Into<ServerMessage>) -> Result<(), Refused> {
+async fn send(
+    socket: &mut (impl Sink<Message> + Unpin),
+    message: impl Into<ServerMessage>,
+) -> Result<(), Refused> {
     let frame = Message::Binary(message.into().to_frame().into());
     // A peer that is gone may leave the buffers full and never fail.
     match timeout(SILENCE_LIMIT, socket.send(frame)).await {
@@ -891,6 +921,39 @@ async fn end(mut socket: WebSocket, code: u16, reason: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_hears_something_while_what_it_said_waits() {
+        let began = Instant::now();
+        let mut heartbeat = began + HEARTBEAT_EVERY;
+        let mut heard = Vec::new();
+        let mut agent = Box::pin(futures_util::sink::unfold(&mut heard, async |heard, m| {
+            assert!(matches!(m, Message::Binary(_)));
+            heard.push(began.elapsed());
+            Ok::<_, axum::Error>(heard)
+        }));
+        let work = tokio::time::sleep(SILENCE_LIMIT * 2 + HEARTBEAT_EVERY / 2);
+        assert!(beating(work, &mut heartbeat, &mut agent).await);
+        drop(agent);
+        assert_eq!(heard.len(), 5);
+        assert!(heard.windows(2).all(|h| h[1] - h[0] < SILENCE_LIMIT));
+
+        // One that is gone is not told more, but what it said is dealt with.
+        let mut tries = 0;
+        let mut gone = Box::pin(futures_util::sink::unfold(&mut tries, async |tries, _| {
+            *tries += 1;
+            Err::<&mut i32, _>(Refused::Silent)
+        }));
+        let mut done = false;
+        let work = async {
+            tokio::time::sleep(SILENCE_LIMIT * 2).await;
+            done = true;
+        };
+        assert!(!beating(work, &mut heartbeat, &mut gone).await);
+        drop(gone);
+        assert!(done);
+        assert_eq!(tries, 1);
+    }
 
     #[test]
     fn a_wrong_clock_is_corrected_and_a_nearly_right_one_is_not() {
