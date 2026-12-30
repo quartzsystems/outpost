@@ -112,7 +112,10 @@ fn says(at: (i32, i32), wanted: &Below) {
     let until = Instant::now() + LIMIT;
     loop {
         let began = Instant::now();
-        let is = below(at.0, at.1);
+        // On a thread of its own, as in a session.
+        let is = std::thread::spawn(move || below(at.0, at.1))
+            .join()
+            .unwrap();
         let took = began.elapsed();
         if is == *wanted {
             eprintln!("{at:?}: {is:?} after {} ms", took.as_millis());

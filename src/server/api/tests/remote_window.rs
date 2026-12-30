@@ -114,7 +114,8 @@ impl Person {
     }
 
     async fn clicks_picture(&mut self, window: &Found) {
-        let (x, y) = (window.width / 2, window.height * 3 / 4);
+        // Below any panel, but not on the border below a wide picture.
+        let (x, y) = (window.width / 2, window.height * 7 / 10);
         self.clicks(window.x + x, window.y + y).await;
     }
 

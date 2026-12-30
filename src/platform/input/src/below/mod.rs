@@ -22,7 +22,7 @@ pub enum Below {
 
 /// Looks at this pixel of the desktop, which has its zero where the primary
 /// display begins. Asks other programs, so it can take as long as they do: not
-/// for a thread that has anything else to do.
+/// for a thread that has anything else to do, or uses COM in a way of its own.
 pub fn below(x: i32, y: i32) -> Below {
     #[cfg(windows)]
     return windows::below(x, y).unwrap_or_else(|why| {
