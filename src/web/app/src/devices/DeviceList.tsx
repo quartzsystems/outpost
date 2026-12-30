@@ -23,6 +23,8 @@ import {
   IconRefresh,
   IconRefreshDot,
   IconRotateClockwise,
+  IconTrash,
+  IconTrashOff,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -42,11 +44,12 @@ import { DevicesTable } from "./DevicesTable";
 import { DeviceSearchBox } from "./DeviceSearchBox";
 import type { DeviceSearch } from "./deviceSearch";
 import { DownloadAgentModal } from "./DownloadAgentModal";
-import { devicePageQueryOptions, type DeviceSort } from "./queries";
+import { devicePageQueryOptions, useUninstall, type DeviceSort } from "./queries";
 import { BUILT_IN, isBuiltIn, viewsQueryOptions, type DeviceTable } from "./views";
 import { ViewsMenu } from "./ViewsMenu";
 import { ViewTabs } from "./ViewTabs";
 import { filterParams } from "./search";
+import { UninstallModal } from "./Uninstall";
 import { useDeviceEvents } from "./useDeviceEvents";
 
 /**
@@ -83,6 +86,8 @@ export function DeviceList({
   const [patching, setPatching] = useState<PatchAction | null>(null);
   const [running, setRunning] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [uninstalling, setUninstalling] = useState(false);
+  const keep = useUninstall("cancel");
 
   const filters = filterParams(search);
   const views = useQuery(viewsQueryOptions);
@@ -126,6 +131,7 @@ export function DeviceList({
   const pages = Math.max(1, Math.ceil((list.data?.matching ?? 0) / pageSize));
   // Devices can leave the page by themselves, so count those still on it.
   const chosen = items.filter((d) => selected.has(d.id));
+  const leaving = chosen.filter((d) => d.uninstall !== null);
 
   /** A new search, sort or page starts with nothing selected. */
   const reset = () => {
@@ -243,6 +249,28 @@ export function DeviceList({
                   Download Agent
                 </Menu.Item>
               )}
+              {canManage && (
+                <>
+                  <Menu.Item
+                    leftSection={<IconTrash aria-hidden size="1rem" stroke={1.75} />}
+                    disabled={chosen.length === 0}
+                    onClick={() => {
+                      setUninstalling(true);
+                    }}
+                  >
+                    Uninstall Agent
+                  </Menu.Item>
+                  <Menu.Item
+                    leftSection={<IconTrashOff aria-hidden size="1rem" stroke={1.75} />}
+                    disabled={leaving.length === 0}
+                    onClick={() => {
+                      keep.mutate(leaving.map((d) => d.id));
+                    }}
+                  >
+                    Cancel Uninstall
+                  </Menu.Item>
+                </>
+              )}
             </Menu.Dropdown>
           </Menu>
         )}
@@ -348,6 +376,18 @@ export function DeviceList({
           {leave.error.message}
         </Alert>
       )}
+      {keep.error !== null && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle aria-hidden />}>
+          {keep.error.message}
+        </Alert>
+      )}
+      <UninstallModal
+        devices={chosen}
+        opened={uninstalling}
+        onClose={() => {
+          setUninstalling(false);
+        }}
+      />
       <AddDevices
         to={adding && of !== undefined ? of : null}
         onClose={() => {

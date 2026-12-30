@@ -177,6 +177,20 @@ pub struct Device {
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub archived_at: Option<OffsetDateTime>,
+    /// Why, unless a person archived it.
+    pub archive_reason: Option<String>,
+    /// The order to remove Outpost from it that waits or failed.
+    pub uninstall: Option<DeviceUninstall>,
+}
+
+/// An order to remove Outpost from a device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceUninstall {
+    pub ordered_at: OffsetDateTime,
+    /// Who ordered it.
+    pub user_name: String,
+    /// Why it failed; `None` while it waits for the device.
+    pub failure: Option<String>,
 }
 
 /// How a device stands with the updates of its system.

@@ -474,7 +474,7 @@ async fn a_table_is_searched_within_its_scope(pool: PgPool) {
     };
     assert_eq!(names(conn, &bed, &past).await, (vec![], 2, 2));
 
-    archive(&mut *conn, bed.bravo).await.unwrap();
+    archive(&mut *conn, bed.bravo, None).await.unwrap();
     assert_eq!(names(conn, &bed, &all()).await.0, ["alpha", "charlie"]);
 }
 

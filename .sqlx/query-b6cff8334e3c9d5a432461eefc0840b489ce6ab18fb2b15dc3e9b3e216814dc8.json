@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_uninstalls set state = 'cancelled', reason = null\n         where device_id = any($1) and state = 'failed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6cff8334e3c9d5a432461eefc0840b489ce6ab18fb2b15dc3e9b3e216814dc8"
+}

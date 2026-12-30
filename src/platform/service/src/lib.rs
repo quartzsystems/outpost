@@ -32,6 +32,7 @@ pub mod awake;
 pub mod contained;
 #[cfg(windows)]
 pub mod desktop;
+pub mod detached;
 #[cfg(windows)]
 pub mod pnp;
 #[cfg(windows)]

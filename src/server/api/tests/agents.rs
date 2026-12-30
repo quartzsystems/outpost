@@ -274,6 +274,154 @@ async fn an_archived_device_is_out_for_good(pool: PgPool) {
     assert_eq!(res.status, StatusCode::CONFLICT);
 }
 
+/// The order that comes next, checked as a device checks it.
+async fn next_order(c: &mut Connection, device: &Device) -> String {
+    loop {
+        let Body::Uninstall(order) = c.next_within(Duration::from_secs(5)).await.unwrap() else {
+            continue;
+        };
+        signing::Command {
+            purpose: signing::Purpose::Uninstall,
+            device_id: &device.id,
+            id: &order.order_id,
+            expires_at: order.expires_at,
+            content: &[],
+        }
+        .verify(&device.command_key, &order.signature, sim::now_ms() / 1000)
+        .unwrap();
+        return order.order_id;
+    }
+}
+
+fn answer(order: &str, kind: wire::uninstall_state::Kind, reason: &str) -> wire::UninstallState {
+    wire::UninstallState {
+        order_id: order.to_owned(),
+        kind: kind.into(),
+        reason: reason.to_owned(),
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_is_uninstalled_when_it_connects(pool: PgPool) {
+    use wire::uninstall_state::Kind;
+
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    // So that the server knows whose commands it takes, and then it is off.
+    device.connect_ready().await.unwrap().close().await;
+    let ids = json!({ "device_ids": [device.id] });
+    let order = "/devices/uninstall";
+    let done = bed.ok(Method::POST, order, Some(ids.clone())).await;
+    assert_eq!(done["devices"], 1);
+    // One at a time.
+    let done = bed.ok(Method::POST, order, Some(ids.clone())).await;
+    assert_eq!(done["devices"], 0);
+    let view = bed.view(&device.id).await;
+    assert_eq!(view["uninstall"]["state"], "pending");
+    assert_eq!(view["archived_at"], Value::Null);
+    let (_, page) = bed.app.get_as("/api/v1/rmm/devices", &bed.admin).await;
+    assert_eq!(page["items"][0]["uninstall"]["state"], "pending");
+
+    // It comes again on each connection until the device answers.
+    let mut first = device.connect_ready().await.unwrap();
+    let id = next_order(&mut first, &device).await;
+    first.close().await;
+    let mut rmm = device.connect_ready().await.unwrap();
+    let mut remote = device.connect(Role::Remote).await.unwrap();
+    assert_eq!(next_order(&mut rmm, &device).await, id);
+    rmm.send(answer(&id, Kind::Starting, "")).await.unwrap();
+    loop {
+        if let Err(e) = rmm.next().await {
+            assert_eq!(closed::<()>(Err(e)), close::REVOKED);
+            break;
+        }
+    }
+    assert_eq!(closed(remote.next().await), close::REVOKED);
+    let view = bed.view(&device.id).await;
+    assert!(view["archived_at"].is_string());
+    assert_eq!(view["uninstall"], Value::Null);
+    let reason = view["archive_reason"].as_str().unwrap();
+    assert!(reason.starts_with("Uninstalled by "), "{reason}");
+    assert_eq!(closed(device.connect(Role::Rmm).await), close::REVOKED);
+    let actions = bed.actions().await;
+    for action in ["device.uninstall", "device.archive"] {
+        let count = actions.iter().filter(|a| *a == action).count();
+        assert_eq!(count, 1, "{action}");
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn an_order_to_uninstall_is_taken_back_or_fails(pool: PgPool) {
+    use wire::uninstall_state::Kind;
+
+    let bed = Bed::new(pool).await;
+    let device = bed.device(1).await;
+    let ids = json!({ "device_ids": [device.id] });
+    let (order, cancel) = ("/devices/uninstall", "/devices/uninstall/cancel");
+    let mut rmm = device.connect_ready().await.unwrap();
+    // Known to take commands once this is stored.
+    let known = "select count(*) from rmm_devices where command_key is not null";
+    while sqlx::query_scalar::<_, i64>(known)
+        .fetch_one(&bed.app.pool)
+        .await
+        .unwrap()
+        == 0
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // At once, while it is connected.
+    bed.ok(Method::POST, order, Some(ids.clone())).await;
+    let id = next_order(&mut rmm, &device).await;
+    let done = bed.ok(Method::POST, cancel, Some(ids.clone())).await;
+    assert_eq!(done["devices"], 1);
+    let told = |b: Body| matches!(b, Body::CancelUninstall(c) if c.order_id == id);
+    while !told(rmm.next_within(Duration::from_secs(5)).await.unwrap()) {}
+    assert_eq!(bed.view(&device.id).await["uninstall"], Value::Null);
+    // It answered too late: it is told again, and stays.
+    rmm.send(answer(&id, Kind::Starting, "")).await.unwrap();
+    while !told(rmm.next_within(Duration::from_secs(5)).await.unwrap()) {}
+    assert_eq!(bed.view(&device.id).await["archived_at"], Value::Null);
+
+    // It cannot, and says why.
+    bed.ok(Method::POST, order, Some(ids.clone())).await;
+    let second = next_order(&mut rmm, &device).await;
+    assert_ne!(second, id);
+    rmm.send(answer(&second, Kind::Failed, "no uninstaller"))
+        .await
+        .unwrap();
+    let view = bed
+        .until(&device.id, "failed", |v| {
+            v["uninstall"]["state"] == "failed"
+        })
+        .await;
+    assert_eq!(view["uninstall"]["reason"], "no uninstaller");
+    assert_eq!(view["archived_at"], Value::Null);
+
+    // Ordered again, it refuses.
+    let done = bed.ok(Method::POST, order, Some(ids.clone())).await;
+    assert_eq!(done["devices"], 1);
+    let third = next_order(&mut rmm, &device).await;
+    rmm.send(wire::CommandRefused {
+        purpose: wire::command_refused::Purpose::Uninstall.into(),
+        id: third,
+        reason: "the signature is wrong".into(),
+    })
+    .await
+    .unwrap();
+    let view = bed
+        .until(&device.id, "refused", |v| {
+            v["uninstall"]["state"] == "failed"
+        })
+        .await;
+    assert_eq!(
+        view["uninstall"]["reason"],
+        "the device refused it: the signature is wrong"
+    );
+    bed.ok(Method::POST, cancel, Some(ids)).await;
+    assert_eq!(bed.view(&device.id).await["uninstall"], Value::Null);
+}
+
 #[sqlx::test(migrator = "db::MIGRATOR")]
 async fn devices_are_renamed_moved_searched_and_sorted(pool: PgPool) {
     let bed = Bed::new(pool).await;
@@ -484,6 +632,16 @@ async fn access_follows_companies_and_devices_manage(pool: PgPool) {
     let requests = |device: &Device, token: &str, c: &Company| {
         [
             (Method::PATCH, dev(device), Some(rename.clone())),
+            (
+                Method::POST,
+                "/api/v1/rmm/devices/uninstall".to_owned(),
+                Some(json!({ "device_ids": [device.id] })),
+            ),
+            (
+                Method::POST,
+                "/api/v1/rmm/devices/uninstall/cancel".to_owned(),
+                Some(json!({ "device_ids": [device.id] })),
+            ),
             (Method::POST, format!("{}/archive", dev(device)), None),
             (Method::POST, tokens.to_owned(), Some(new(c))),
             (Method::DELETE, format!("{tokens}/{token}"), None),

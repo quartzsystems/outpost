@@ -35,6 +35,8 @@ message ServerMessage {
     UpdateReportWanted update_report_wanted = 19;
     OpenRemoteSession open_remote_session = 20;
     ForgetStored forget_stored = 21;
+    Uninstall uninstall = 22;
+    CancelUninstall cancel_uninstall = 23;
   }
 }
 
@@ -62,6 +64,7 @@ message AgentMessage {
     // Only on a remote session's own connection, first.
     RemoteTicket remote_ticket = 19;
     CredentialsKept credentials_kept = 20;
+    UninstallState uninstall_state = 21;
   }
 }
 
@@ -125,9 +128,10 @@ message CommandRefused {
     PURPOSE_COMMAND_KEY = 3;
     PURPOSE_UPDATE_POLICY = 4;
     PURPOSE_REMOTE_SESSION = 5;
+    PURPOSE_UNINSTALL = 6;
   }
   Purpose purpose = 1;
-  // Of the run or the session, or the update policy's version; empty for a
+  // Of the run, the session or the order, or the update policy's version; empty for a
   // key.
   string id = 2;
   string reason = 3;
@@ -626,6 +630,38 @@ message Variable {
 // End a run, or do not begin it.
 message CancelRun {
   string run_id = 1;
+}
+
+// Remove Outpost from the device: both agents, and everything they brought.
+// An agent that does not know this says nothing, and gets it again whenever it
+// connects.
+message Uninstall {
+  string order_id = 1;
+  // By the device's clock, in seconds since 1970. It is signed anew each time
+  // it is sent.
+  int64 expires_at = 2;
+  // By the command key, over nothing: the order says it all; see
+  // signing::Command.
+  bytes signature = 3;
+}
+
+// Answers Uninstall. After KIND_STARTING the device waits until the server
+// refuses its agents, which says that it has let go of the device.
+message UninstallState {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_STARTING = 1;
+    // It cannot, and nothing has changed.
+    KIND_FAILED = 2;
+  }
+  string order_id = 1;
+  Kind kind = 2;
+  string reason = 3;
+}
+
+// Do not, if there is still time.
+message CancelUninstall {
+  string order_id = 1;
 }
 
 // The runs whose output somebody is looking at, instead of any before.

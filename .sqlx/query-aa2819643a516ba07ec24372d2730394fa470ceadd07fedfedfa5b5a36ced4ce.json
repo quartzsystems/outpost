@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_uninstalls set state = 'failed', reason = $3, ended_at = now()\n         where id = $1 and device_id = $2 and state = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa2819643a516ba07ec24372d2730394fa470ceadd07fedfedfa5b5a36ced4ce"
+}

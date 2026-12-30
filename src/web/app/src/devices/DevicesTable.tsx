@@ -9,6 +9,7 @@ import { DataTable, type Column, type SortState } from "../components/DataTable"
 import { tableColumns, type DeviceColumn, type RowData } from "./columns";
 import type { DeviceExtra, DeviceView } from "./queries";
 import { Connected, StatusDot } from "./StatusDot";
+import { UninstallBadge } from "./Uninstall";
 
 type ViewDensity = Schemas["ViewDensity"];
 
@@ -93,18 +94,21 @@ export function DevicesTable({
       header: "Name",
       sortable: true,
       render: ({ device: d }) => (
-        <Anchor
-          size="sm"
-          fw={500}
-          c="inherit"
-          truncate
-          display="block"
-          renderRoot={(props) => (
-            <Link to="/devices/$shortId" params={{ shortId: String(d.short_id) }} {...props} />
-          )}
-        >
-          {d.name}
-        </Anchor>
+        <Group gap="xs" wrap="nowrap">
+          <Anchor
+            size="sm"
+            fw={500}
+            c="inherit"
+            truncate
+            display="block"
+            renderRoot={(props) => (
+              <Link to="/devices/$shortId" params={{ shortId: String(d.short_id) }} {...props} />
+            )}
+          >
+            {d.name}
+          </Anchor>
+          <UninstallBadge uninstall={d.uninstall} />
+        </Group>
       ),
     },
   ];

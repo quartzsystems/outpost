@@ -29,8 +29,8 @@ pub use company::{
 };
 pub use device::{
     AgentKind, AgentSeen, DEFAULT_TOKEN_DAYS, Device, DeviceFacts, DevicePatching, DeviceType,
-    EnrollmentToken, MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken, OsFamily,
-    friendly_name,
+    DeviceUninstall, EnrollmentToken, MAX_FRIENDLY_NAME_CHARS, MAX_TOKEN_DAYS, NewEnrollmentToken,
+    OsFamily, friendly_name,
 };
 pub use device_group::{
     AgentVersionOp, AmountOp, Condition, ConditionGroup, DeviceGroup, DeviceGroupInput, GroupScope,
@@ -46,7 +46,8 @@ pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetI
 pub use id::{
     AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, DeviceViewId, EnrollmentTokenId,
     ExclusionId, GroupId, InstallId, JobId, PackageId, PolicyId, RemoteSessionId, RoleId, RunId,
-    ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
+    ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UninstallId,
+    UpdateId, UserId,
 };
 pub use instance::{
     BrandingSettings, CornerRadius, DEFAULT_SMTP_PORT, EmailSettings, MAX_SITE_URL_CHARS, SmtpAuth,

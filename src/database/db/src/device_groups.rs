@@ -1302,7 +1302,7 @@ mod tests {
             add(conn, &chosen, &[a]).await,
             Err(Error::Invalid(_))
         ));
-        crate::devices::archive(&mut *conn, b).await.unwrap();
+        crate::devices::archive(&mut *conn, b, None).await.unwrap();
         settle(conn).await;
         assert!(members(conn, chosen.id).await.is_empty());
         assert_eq!(members(conn, others.id).await, [a]);

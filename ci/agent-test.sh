@@ -210,6 +210,15 @@ expect_nothing_left() {
   echo "ok: $1: nothing is left"
 }
 
+# Waits until the uninstaller, which runs by itself, is through.
+gone_within() {
+  local began=$SECONDS
+  until (expect_nothing_left "by itself") > /dev/null 2>&1; do
+    [ $((SECONDS - began)) -lt "$1" ] || return 0
+    sleep 1
+  done
+}
+
 start_proxy() {
   "$bin/tls-proxy$suffix" "127.0.0.1:$TLS_PORT" "127.0.0.1:$PORT" \
     "$(native "$work/tls.crt")" "$(native "$work/tls.key")" &
@@ -1210,7 +1219,26 @@ main() {
     given_back "archived"
   fi
   "$installed" uninstall --silent
-  expect_nothing_left "at the end"
+  expect_nothing_left "after uninstalling once more"
+
+  say "uninstalled by the server's order"
+  new_token
+  "$setup" install --silent --url "$URL" --token "$token"
+  wait_for 15 /rmm/devices '.items | length == 1 and .[0].agents.rmm.online and .[0].agents.remote.online' \
+    "the agents are back"
+  id="$(call GET /rmm/devices | jq -r '.items[0].id')"
+  if [ "$system" = windows ]; then taken_over "1 - 1 -" "with the agents back"; fi
+  # One that is offline gets the order when it connects.
+  service stop agent
+  wait_for 10 /rmm/devices '.items[0].agents.rmm.online | not' "the agent is offline"
+  call POST /rmm/devices/uninstall "{\"device_ids\":[\"$id\"]}" > /dev/null
+  wait_for 5 "/rmm/devices/$id" '.uninstall.state == "pending"' "the order waits"
+  service start agent
+  wait_for 60 "/rmm/devices/$id" '.archived_at != null and (.archive_reason | startswith("Uninstalled by "))' \
+    "the server has let go of it"
+  if [ "$system" = windows ]; then given_back "uninstalled by the server's order"; fi
+  gone_within 60
+  expect_nothing_left "after the server's order"
 
   say "all good"
 }

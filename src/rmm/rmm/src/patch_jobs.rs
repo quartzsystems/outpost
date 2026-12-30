@@ -173,7 +173,7 @@ fn missing_devices() -> ApiError {
 }
 
 /// The devices, if the actor may do this to every one of them.
-async fn devices_for(
+pub(crate) async fn devices_for(
     conn: &mut db::PgConnection,
     current: &CurrentSession,
     action: Action,

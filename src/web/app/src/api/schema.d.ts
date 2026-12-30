@@ -1052,6 +1052,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/uninstall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Outpost from devices: both agents, and all they brought. Each is
+         *     archived when it says that it starts; one that is offline is waited for
+         *     however long it takes. Where an order waits already, nothing changes.
+         */
+        post: operations["uninstallDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/uninstall/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back orders to remove Outpost that devices have not started on, and
+         *     clear those that failed.
+         */
+        post: operations["cancelUninstallDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}": {
         parameters: {
             query?: never;
@@ -3343,6 +3384,16 @@ export interface components {
         DeviceType: "desktop" | "server";
         /** @enum {string} */
         DeviceTypeView: "desktop" | "server";
+        /** @description An order to remove Outpost from a device. */
+        DeviceUninstallView: {
+            /** Format: date-time */
+            ordered_at: string;
+            /** @description Why it failed. */
+            reason: string | null;
+            state: components["schemas"]["UninstallState"];
+            /** @description Who ordered it. */
+            user_name: string;
+        };
         DeviceUpdatePage: {
             items: components["schemas"]["DeviceUpdateView"][];
             /**
@@ -3469,6 +3520,8 @@ export interface components {
             agents: components["schemas"]["DeviceAgents"];
             alerts: components["schemas"]["DeviceAlerts"];
             arch: string;
+            /** @description Why, unless a person archived it by hand. */
+            archive_reason: string | null;
             /**
              * Format: date-time
              * @description Set when the device is archived: its agents are refused.
@@ -3510,6 +3563,7 @@ export interface components {
              */
             short_id: number;
             site: components["schemas"]["DeviceSite"];
+            uninstall: components["schemas"]["DeviceUninstallView"] | null;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5508,6 +5562,16 @@ export interface components {
             owned: boolean | null;
             present: boolean;
             specification: string;
+        };
+        UninstallDevices: {
+            /** @description 1 to 10,000. */
+            device_ids: string[];
+        };
+        /** @enum {string} */
+        UninstallState: "pending" | "failed";
+        UninstallSummary: {
+            /** @description On how many devices this changed something. */
+            devices: number;
         };
         /** @description New branding settings. The logo is set apart. */
         UpdateBranding: {
@@ -8684,6 +8748,108 @@ export interface operations {
             };
             /** @description No such company, group or view */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uninstallDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UninstallDevices"];
+            };
+        };
+        responses: {
+            /** @description Ordered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UninstallSummary"];
+                };
+            };
+            /** @description Needs devices.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelUninstallDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UninstallDevices"];
+            };
+        };
+        responses: {
+            /** @description Taken back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UninstallSummary"];
+                };
+            };
+            /** @description Needs devices.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device, or it has started */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

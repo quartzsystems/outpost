@@ -21,6 +21,9 @@ All notable changes to Outpost are recorded here. Add entries under
 - **Views** of the device tables: choose and order the columns, put conditions on any of them,
   and set the density, the rows, the order and how often it loads again. A star makes a view a
   tab, and one can open first. They are yours alone.
+- **Uninstall Agent**, in the **Manage** menu and on a device's page, removes Outpost from
+  devices, which then leave the list. One that is offline is waited for, and **Cancel
+  Uninstall** takes the order back until the device has started.
 - A friendly name is edited with the pencil that appears beside it. **Add to Group** and
   **Remove from Group** left the **Manage** menu: a group's own page does both.
 - What you type in the viewer reaches the device: Windows had not given the viewer any

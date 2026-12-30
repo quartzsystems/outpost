@@ -3,7 +3,7 @@
 // root directory of this project.
 
 import { Alert, Badge, Button, Center, Group, Loader, Stack, Tabs, Title } from "@mantine/core";
-import { IconAlertCircle, IconArchive } from "@tabler/icons-react";
+import { IconAlertCircle, IconArchive, IconTrash } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { AlertList } from "../alerts/AlertList";
@@ -23,6 +23,7 @@ import { InventoryTab, SoftwareTab } from "./Inventory";
 import type { DeviceView } from "./queries";
 import { RemoteMenu } from "./RemoteMenu";
 import { Connected, StatusDot } from "./StatusDot";
+import { UninstallModal, UninstallNotice } from "./Uninstall";
 import { useDeviceEvents } from "./useDeviceEvents";
 
 /** Everything known about one device. */
@@ -58,6 +59,7 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
   const mayManage = useCan("devices.manage");
   const canManage = mayManage && device.archived_at === null;
   const [archiving, setArchiving] = useState(false);
+  const [uninstalling, setUninstalling] = useState(false);
 
   return (
     <Stack gap="lg">
@@ -87,8 +89,21 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
               Archive
             </Button>
           )}
+          {canManage && device.uninstall?.state !== "pending" && (
+            <Button
+              variant="default"
+              leftSection={<IconTrash aria-hidden size="1rem" />}
+              onClick={() => {
+                setUninstalling(true);
+              }}
+            >
+              Uninstall Agent
+            </Button>
+          )}
         </Group>
       </Group>
+
+      <UninstallNotice device={device} canManage={canManage} />
 
       <Tabs defaultValue="overview" keepMounted={false}>
         <Tabs.List>
@@ -135,6 +150,13 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
         </Tabs.Panel>
       </Tabs>
 
+      <UninstallModal
+        devices={[device]}
+        opened={uninstalling}
+        onClose={() => {
+          setUninstalling(false);
+        }}
+      />
       <ArchiveDeviceModal
         device={device}
         opened={archiving}

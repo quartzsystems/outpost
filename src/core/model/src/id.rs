@@ -68,6 +68,10 @@ id_type!(
     DeviceViewId
 );
 id_type!(
+    /// Identifies an order to remove Outpost from a device.
+    UninstallId
+);
+id_type!(
     /// Identifies a client company (a tenant).
     CompanyId
 );

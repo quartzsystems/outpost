@@ -13,7 +13,7 @@ fn main() -> ExitCode {
         role: signing::Role::Rmm,
         facts: Some(facts::look),
         monitor: Some(monitor::monitor),
-        commands: &[tasks::tasks, terminals::terminals],
+        commands: &[tasks::tasks, terminals::terminals, agent::uninstall],
         sessions: None,
         helper: None,
     }

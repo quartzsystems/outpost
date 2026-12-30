@@ -67,6 +67,8 @@ const WHOLE: Record<string, ActionWords> = {
   "device_view.star": { verb: "starred", noun: "a view of devices" },
   "device_view.unstar": { verb: "took the star from", noun: "a view of devices" },
   "device_view.delete": { verb: "deleted", noun: "a view of devices" },
+  "device.uninstall": { verb: "ordered Outpost removed from", noun: "the device" },
+  "device.uninstall_cancel": { verb: "took back removing Outpost from", noun: "the device" },
   "device.command_refused": {
     by: "An agent",
     verb: "refused a command, on",

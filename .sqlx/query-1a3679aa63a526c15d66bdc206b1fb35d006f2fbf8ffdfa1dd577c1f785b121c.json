@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_uninstalls o set state = 'started', ended_at = now()\n         from users u\n         where o.id = $1 and o.device_id = $2 and o.state = 'pending' and u.id = o.created_by\n         returning o.created_by, btrim(u.first_name || ' ' || u.last_name) as \"user_name!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_uninstalls",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "1a3679aa63a526c15d66bdc206b1fb35d006f2fbf8ffdfa1dd577c1f785b121c"
+}

@@ -779,6 +779,7 @@ pub async fn record_command_refused(
         Purpose::CommandKey => "command key",
         Purpose::UpdatePolicy => "update policy",
         Purpose::RemoteSession => "remote session",
+        Purpose::Uninstall => "uninstall",
         Purpose::Unspecified => "unknown",
     };
     db::audit::record(

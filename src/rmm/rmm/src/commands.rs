@@ -24,6 +24,7 @@ impl Rmm {
             // Now it takes what waits for it.
             let _ = self.deliveries.send(Deliver::Device(peer.device));
             self.tell_watched(peer.device);
+            self.send_uninstalls(&[peer.device]).await?;
             self.send_update_policies(&[peer.device], true).await?;
             return Ok(());
         }
@@ -67,6 +68,12 @@ impl Rmm {
             && let Ok(run) = refused.id.parse()
         {
             self.run_refused(peer, run, &refused.reason).await?;
+        }
+        if refused.purpose() == command_refused::Purpose::Uninstall
+            && let Ok(id) = refused.id.parse()
+        {
+            let reason = format!("the device refused it: {}", clean_to(&refused.reason, 500));
+            self.uninstall_failed(peer.device, id, &reason).await?;
         }
         if refused.purpose() == command_refused::Purpose::Terminal
             && let Ok(id) = refused.id.parse()

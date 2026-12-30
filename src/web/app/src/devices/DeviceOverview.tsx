@@ -109,6 +109,9 @@ function DeviceCard({ device, canManage }: { device: DeviceView; canManage: bool
               ...(device.archived_at === null
                 ? []
                 : [["Archived", dateTime(device.archived_at)] as FactRow]),
+              ...(device.archive_reason === null
+                ? []
+                : [["Archived because", device.archive_reason] as FactRow]),
             ]}
           />
         </Stack>

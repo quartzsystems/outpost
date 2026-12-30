@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices set archived_at = now(), archive_reason = $2\n         where id = $1 and archived_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "412f85a47d11ba9ea12e491ff61953b9a6fdcf3b6d96554fb6a9a8a1e77f94ab"
+}

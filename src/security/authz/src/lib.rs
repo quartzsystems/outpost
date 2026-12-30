@@ -89,6 +89,8 @@ pub enum Action {
     DeviceUpdate,
     /// Archive a device: its agents are refused from then on.
     DeviceArchive,
+    /// Remove Outpost from a device, or take that back.
+    DeviceUninstall,
     /// List the enrollment tokens of the companies one can access.
     EnrollmentTokenList,
     /// Create an enrollment token for a site of the company.
@@ -245,6 +247,7 @@ pub fn authorize(actor: &Actor<'_>, action: Action, resource: Resource) -> Resul
         (
             DeviceUpdate
             | DeviceArchive
+            | DeviceUninstall
             | DeviceRestart
             | EnrollmentTokenCreate
             | EnrollmentTokenRevoke,
@@ -446,6 +449,7 @@ mod tests {
         let manage = [
             Action::DeviceUpdate,
             Action::DeviceArchive,
+            Action::DeviceUninstall,
             Action::EnrollmentTokenCreate,
             Action::EnrollmentTokenRevoke,
         ];

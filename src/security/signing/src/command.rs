@@ -24,6 +24,8 @@ pub enum Purpose {
     Restart,
     /// Forget what a technician stored to sign in with.
     ForgetCredentials,
+    /// Remove Outpost from the device.
+    Uninstall,
 }
 
 impl Purpose {
@@ -36,6 +38,7 @@ impl Purpose {
             Self::RemoteSession => "remote session",
             Self::Restart => "restart",
             Self::ForgetCredentials => "forget credentials",
+            Self::Uninstall => "uninstall",
         }
     }
 }
@@ -46,7 +49,7 @@ impl Purpose {
 pub struct Command<'a> {
     pub purpose: Purpose,
     pub device_id: &'a str,
-    /// Of the run or the session, or the policy's version; empty for a new key.
+    /// Of the run, the session or the order, or the policy's version; empty for a new key.
     pub id: &'a str,
     /// By the device's clock, in seconds since 1970.
     pub expires_at: i64,

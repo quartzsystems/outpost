@@ -508,7 +508,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_ne!(other.device_id, first.device_id);
 
-        crate::devices::archive(&mut *conn, first.device_id)
+        crate::devices::archive(&mut *conn, first.device_id, None)
             .await
             .unwrap();
         assert!(matches!(

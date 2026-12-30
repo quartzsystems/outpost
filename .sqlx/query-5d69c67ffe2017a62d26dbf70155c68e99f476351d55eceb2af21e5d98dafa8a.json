@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_uninstalls (id, device_id, created_by)\n         select n.id, d.id, $3\n         from unnest($1::uuid[], $2::uuid[]) as n (id, device)\n         join rmm_devices d on d.id = n.device\n         where d.archived_at is null\n         for share of d\n         on conflict (device_id) where state in ('pending', 'failed') do nothing\n         returning device_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_uninstalls",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d69c67ffe2017a62d26dbf70155c68e99f476351d55eceb2af21e5d98dafa8a"
+}

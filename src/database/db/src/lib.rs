@@ -42,6 +42,7 @@ pub mod settings;
 pub mod sites;
 pub mod tasks;
 pub mod terminals;
+pub mod uninstalls;
 pub mod updates;
 pub mod users;
 

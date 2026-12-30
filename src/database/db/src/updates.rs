@@ -1649,7 +1649,7 @@ mod tests {
         report(conn, &[of(a, list[1..3].to_vec())]).await.unwrap();
         assert_eq!(statuses(conn, a).await, first[1..3]);
         assert_counted(conn).await;
-        crate::devices::archive(&mut *conn, a).await.unwrap();
+        crate::devices::archive(&mut *conn, a, None).await.unwrap();
         work(conn).await;
         assert!(statuses(conn, a).await.is_empty());
         report(conn, &[of(a, list)]).await.unwrap();

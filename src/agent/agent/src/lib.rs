@@ -13,6 +13,7 @@
 
 mod log;
 mod supervisor;
+mod uninstall;
 mod worker;
 
 use std::{path::PathBuf, pin::Pin, process::ExitCode};
@@ -22,6 +23,8 @@ use service::{Places, Service};
 use signing::Role;
 use tokio::sync::{mpsc, watch};
 use wire::{Policy, server_message};
+
+pub use uninstall::uninstall;
 
 /// What makes an agent this one and not the other.
 #[derive(Clone, Copy)]

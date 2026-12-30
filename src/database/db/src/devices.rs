@@ -8,7 +8,7 @@ use std::net::IpAddr;
 
 use model::{
     AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePatching, DevicePolicy,
-    Named, PackageId, PolicyId, SiteId,
+    DeviceUninstall, Named, PackageId, PolicyId, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -39,7 +39,10 @@ macro_rules! devices {
                       h.restart_pending_since as "restart_pending_since?",
                       h.assessed_at as "assessed_at?",
                       n.open as "open_alerts!",
-                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at
+                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at,
+                      d.archive_reason, o.created_at as "uninstall_at?",
+                      o.reason as uninstall_failure,
+                      btrim(u.first_name || ' ' || u.last_name) as "uninstall_by?"
                from rmm_devices d
                join companies c on c.id = d.company_id
                join company_sites s on s.id = d.site_id
@@ -48,6 +51,9 @@ macro_rules! devices {
                join rmm_packages g on g.id = e.package_id
                left join rmm_policies w on w.id = e.update_policy_id
                left join rmm_device_patching h on h.device_id = d.id
+               left join rmm_uninstalls o
+                 on o.device_id = d.id and o.state in ('pending', 'failed')
+               left join users u on u.id = o.created_by
                cross join lateral (select count(*) as open, min(a.severity) as worst
                                    from rmm_alerts a
                                    where a.device_id = d.id and a.closed_at is null) n "# + $rest
@@ -130,6 +136,14 @@ macro_rules! devices {
                 created_at: r.created_at,
                 updated_at: r.updated_at,
                 archived_at: r.archived_at,
+                archive_reason: r.archive_reason,
+                uninstall: r.uninstall_at.zip(r.uninstall_by).map(|(ordered_at, user_name)| {
+                    DeviceUninstall {
+                        ordered_at,
+                        user_name,
+                        failure: r.uninstall_failure,
+                    }
+                }),
             })
         })
         .collect::<Result<Vec<Device>, Error>>()
@@ -223,11 +237,18 @@ pub async fn set_site(
     Ok(())
 }
 
-/// Archives the device; an archived one is `Conflict`.
-pub async fn archive<'e>(ex: impl PgExecutor<'e>, id: DeviceId) -> Result<(), Error> {
+/// Archives the device; an archived one is `Conflict`. `reason` is for what no
+/// person did by hand.
+pub async fn archive<'e>(
+    ex: impl PgExecutor<'e>,
+    id: DeviceId,
+    reason: Option<&str>,
+) -> Result<(), Error> {
     let done = sqlx::query!(
-        "update rmm_devices set archived_at = now() where id = $1 and archived_at is null",
-        id.as_uuid()
+        "update rmm_devices set archived_at = now(), archive_reason = $2
+         where id = $1 and archived_at is null",
+        id.as_uuid(),
+        reason,
     )
     .execute(ex)
     .await?;

@@ -386,6 +386,69 @@ describe("a device's page", () => {
   });
 });
 
+describe("Uninstall Agent", () => {
+  const PENDING = {
+    state: "pending" as const,
+    ordered_at: "2026-03-02T00:00:00Z",
+    user_name: "Ada",
+    reason: null,
+  };
+
+  it("asks, orders it for the selected devices, and takes it back", async () => {
+    const asked: unknown[] = [];
+    respondWith("POST", "/api/v1/rmm/devices/uninstall", (body) => {
+      asked.push(["order", body]);
+      return result(200, { devices: 1 });
+    });
+    respondWith("POST", "/api/v1/rmm/devices/uninstall/cancel", (body) => {
+      asked.push(["cancel", body]);
+      return result(200, { devices: 1 });
+    });
+    devices = [{ ...FRONT, uninstall: PENDING }];
+    const { user, table } = await openDevices();
+    expect(table.getByText("Uninstall pending")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    const none = await screen.findByRole<HTMLButtonElement>("menuitem", { name: "Uninstall Agent" });
+    expect(none.disabled).toBe(true);
+    await user.keyboard("{Escape}");
+    await user.click(table.getByRole("checkbox", { name: `Select ${FRONT.name}` }));
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Uninstall Agent" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Uninstall Agent" }));
+    expect(dialog.getByText(FRONT.friendly_name)).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Uninstall" }));
+    await waitFor(() => {
+      expect(asked).toEqual([["order", { device_ids: [FRONT.id] }]]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Cancel Uninstall" }));
+    await waitFor(() => {
+      expect(asked[1]).toEqual(["cancel", { device_ids: [FRONT.id] }]);
+    });
+  });
+
+  it("says on the device's page why it failed", async () => {
+    let dismissed: unknown;
+    const failed = { ...PENDING, state: "failed" as const, reason: "it does not run" };
+    devices = [{ ...FRONT, uninstall: failed }];
+    respondWith("POST", "/api/v1/rmm/devices/uninstall/cancel", (body) => {
+      dismissed = body;
+      return result(200, { devices: 1 });
+    });
+    const user = userEvent.setup();
+    renderApp(`/devices/${String(FRONT.short_id)}`);
+    expect(await screen.findByText(/could not be removed: it does not run/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Uninstall Agent" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => {
+      expect(dismissed).toEqual({ device_ids: [FRONT.id] });
+    });
+  });
+});
+
 describe("Download Agent", () => {
   let created: Record<string, unknown>[];
   let revoked: [string | undefined, unknown][];

@@ -240,6 +240,34 @@ pub struct DeviceView {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required = true)]
     pub archived_at: Option<OffsetDateTime>,
+    /// Why, unless a person archived it by hand.
+    #[schema(required = true)]
+    pub archive_reason: Option<String>,
+    /// Set while Outpost is to be removed from it, and after that failed.
+    #[schema(required = true)]
+    pub uninstall: Option<DeviceUninstallView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UninstallState {
+    /// The device gets the order when it connects.
+    Pending,
+    /// Nothing has changed on the device.
+    Failed,
+}
+
+/// An order to remove Outpost from a device.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DeviceUninstallView {
+    pub state: UninstallState,
+    #[serde(with = "time::serde::rfc3339")]
+    pub ordered_at: OffsetDateTime,
+    /// Who ordered it.
+    pub user_name: String,
+    /// Why it failed.
+    #[schema(required = true)]
+    pub reason: Option<String>,
 }
 
 impl DeviceView {
@@ -300,6 +328,17 @@ impl DeviceView {
             created_at: d.created_at,
             updated_at: d.updated_at,
             archived_at: d.archived_at,
+            archive_reason: d.archive_reason,
+            uninstall: d.uninstall.map(|u| DeviceUninstallView {
+                state: if u.failure.is_some() {
+                    UninstallState::Failed
+                } else {
+                    UninstallState::Pending
+                },
+                ordered_at: u.ordered_at,
+                user_name: u.user_name,
+                reason: u.failure,
+            }),
         }
     }
 }
@@ -930,41 +969,70 @@ pub async fn archive(
         no_such_device,
     )?;
     not_archived(&device)?;
-    db::devices::archive(&mut *tx, id).await?;
-    let closed = db::alerts::close_archived(&mut tx, id).await?;
-    let stopped = db::jobs::cancel(
-        &mut tx,
-        db::jobs::Stop::Device(id),
-        None,
-        "the device was archived",
-    )
-    .await?;
     let detail = serde_json::json!({
         "name": device.facts.host_name,
         "friendly_name": device.friendly_name,
     });
-    db::audit::record(
-        &mut *tx,
-        &audit(&current, ip, "device.archive", &device, detail),
-    )
-    .await?;
-    let device = db::devices::get(&mut *tx, id).await?;
+    let entry = audit(&current, ip, "device.archive", &device, detail);
+    let archived = rmm.archive(&mut tx, &device, None, &entry).await?;
     tx.commit().await.map_err(ApiError::internal)?;
-
-    rmm.stop_runs(id, stopped.iter().map(|c| c.run.run));
-    rmm.runs_changed(&stopped);
-    rmm.terminals.end_of_device(id, "the device was archived");
-    rmm.agents.revoke(id);
-    rmm.tell_of_alerts(&closed).await?;
-    rmm.agents.publish(DeviceEvent {
-        company_id: device.company_id,
-        device_id: id,
-        change: DeviceChange::Removed,
-    });
+    let device = archived.device.clone();
+    rmm.archived(archived).await?;
     Ok(axum::Json(DeviceView::new(device, &rmm.agents)))
 }
 
+/// A device that was archived, and what ended with it.
+pub(crate) struct Archived {
+    device: Device,
+    closed: Vec<model::AlertId>,
+    stopped: Vec<db::jobs::Changed>,
+}
+
 impl Rmm {
+    /// Archives a device whose row is locked. After the commit goes
+    /// [`archived`](Self::archived).
+    pub(crate) async fn archive(
+        &self,
+        conn: &mut db::PgConnection,
+        device: &Device,
+        reason: Option<&str>,
+        entry: &db::audit::Entry<'_>,
+    ) -> Result<Archived, db::Error> {
+        let id = device.id;
+        db::devices::archive(&mut *conn, id, reason).await?;
+        db::uninstalls::cancel(&mut *conn, &[id]).await?;
+        let closed = db::alerts::close_archived(&mut *conn, id).await?;
+        let why = "the device was archived";
+        let stopped = db::jobs::cancel(&mut *conn, db::jobs::Stop::Device(id), None, why).await?;
+        db::audit::record(&mut *conn, entry).await?;
+        Ok(Archived {
+            device: db::devices::get(&mut *conn, id).await?,
+            closed,
+            stopped,
+        })
+    }
+
+    /// Ends all there is with the device, whose agents are refused now.
+    pub(crate) async fn archived(&self, archived: Archived) -> Result<(), db::Error> {
+        let Archived {
+            device,
+            closed,
+            stopped,
+        } = archived;
+        self.stop_runs(device.id, stopped.iter().map(|c| c.run.run));
+        self.runs_changed(&stopped);
+        self.terminals
+            .end_of_device(device.id, "the device was archived");
+        self.agents.revoke(device.id);
+        self.tell_of_alerts(&closed).await?;
+        self.agents.publish(DeviceEvent {
+            company_id: device.company_id,
+            device_id: device.id,
+            change: DeviceChange::Removed,
+        });
+        Ok(())
+    }
+
     /// [`updated`](Self::updated), for devices whose policy or alerts changed.
     pub(crate) async fn devices_changed(&self, devices: &[DeviceId]) -> Result<(), db::Error> {
         for device in db::devices::get_many(&self.pool, devices).await? {

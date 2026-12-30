@@ -133,6 +133,23 @@ export function useArchiveDevice() {
   });
 }
 
+/** Orders devices to remove Outpost, or takes that back. */
+export function useUninstall(what: "order" | "cancel") {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (devices: string[]) => {
+      const body = { device_ids: devices };
+      const { data, error, response } =
+        what === "order"
+          ? await api.POST("/api/v1/rmm/devices/uninstall", { body })
+          : await api.POST("/api/v1/rmm/devices/uninstall/cancel", { body });
+      if (data === undefined) throw new ApiProblem(response.status, error);
+      return data;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.devices }),
+  });
+}
+
 /** The enrollment tokens the user may manage. */
 export const enrollmentTokensQueryOptions = queryOptions({
   queryKey: queryKeys.enrollmentTokens,

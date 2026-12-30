@@ -42,6 +42,7 @@ mod status;
 mod tasks;
 mod terminals;
 mod tokens;
+mod uninstall;
 mod updates;
 
 use std::sync::{Arc, Mutex};
@@ -220,6 +221,8 @@ where
         .routes(routes!(device_views::star))
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
+        .routes(routes!(uninstall::order))
+        .routes(routes!(uninstall::cancel))
         .routes(routes!(metrics::history))
         .routes(routes!(live::watch))
         .routes(routes!(alerts::list))
