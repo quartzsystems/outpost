@@ -1137,6 +1137,22 @@ impl Kit for Encoded {
         self.0.clipboard(hear)
     }
 
+    fn can_listen(&self) -> Result<(), String> {
+        self.0.can_listen()
+    }
+
+    fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
+        self.0.listen()
+    }
+
+    fn board(
+        &self,
+        title: &str,
+        closed: outpost_remote_agent::Closed,
+    ) -> Result<Box<dyn outpost_remote_agent::Board>, String> {
+        self.0.board(title, closed)
+    }
+
     fn prompts(&self) -> Box<dyn Prompts> {
         self.0.prompts()
     }
@@ -1408,6 +1424,16 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
         }
         Err(_) => Real::with(pool, ThisScreen(input.clone()), input).await,
     };
+    // For whoever wants to look at the panels.
+    real.stage.has_files_in(env!("CARGO_MANIFEST_DIR").as_ref());
+    real.stage
+        .paper()
+        .printed
+        .push_back(outpost_remote_agent::Printed {
+            name: "A letter".into(),
+            pages: 1,
+            pdf: b"%PDF-1.4".to_vec(),
+        });
     let ticket = real.start(&real.bed.server).await.ticket;
     let line = match std::env::var("OUTPOST_LINE_MBITS") {
         Ok(rate) => {

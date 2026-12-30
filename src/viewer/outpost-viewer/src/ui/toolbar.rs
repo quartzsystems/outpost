@@ -16,7 +16,9 @@ use super::{
     files,
     icons::Icon,
     information::{self, Facts},
-    parts::{Button, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile},
+    parts::{
+        Button, CARD, Card, Does, Strip, card, choice, entry, heading, percent, small, strip, tile,
+    },
     sound::{self, SoundWish},
     theme,
 };
@@ -402,6 +404,11 @@ fn zoom(ui: &mut Ui, view: &mut View, scale: f32) {
 /// All of them, or one, each with its picture.
 fn select(ui: &mut Ui, monitors: &[Monitor], shows: Shows) -> Option<Wish> {
     let mut wish = None;
+    // Three beside each other, also if the panel had fewer when it opened.
+    let across = f32::from(u8::try_from(monitors.len() + 1).unwrap_or(3).min(3));
+    let gap = ui.spacing().item_spacing.x;
+    let room = ui.ctx().content_rect().width() - 40.0;
+    ui.set_min_width((across * (CARD.x + gap) - gap).min(room));
     ui.horizontal_wrapped(|ui| {
         let desk = Desk::of(monitors.iter().map(|m| m.display.clone()).collect());
         let all = card(
@@ -484,4 +491,81 @@ pub fn bar(context: &Context, number: usize, view: &mut View, scale: f32) -> Opt
         }
     });
     wish
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn every_panel_is_as_wide_as_it_needs_whatever_was_open_before() {
+        let context = Context::default();
+        theme::apply(&context).unwrap();
+        let monitor = |number: usize| Monitor {
+            number,
+            display: Display {
+                id: number as u32,
+                width: 1920,
+                height: 1080,
+                ..Display::default()
+            },
+            picture: None,
+            popped: false,
+        };
+        let monitors = [monitor(1), monitor(2)];
+        let (files, sharing, shots) = Default::default();
+        let (sessions, facts) = Default::default();
+        let mut strip = Strip::default();
+        let mut wide = |open: usize, monitors: &[Monitor]| {
+            let about = About {
+                scale: 1.0,
+                monitors,
+                shows: Shows::All,
+                quality: Quality::High,
+                sessions: &sessions,
+                suspended: false,
+                may_restart: true,
+                switches: &[],
+                files: &files,
+                no_files: None,
+                credentials: None,
+                no_credentials: None,
+                sharing: &sharing,
+                no_sharing: None,
+                shots: &shots,
+                no_shots: None,
+                shot_of: 1,
+                facts: &facts,
+                volume: 100,
+            };
+            strip.open = Some(open);
+            for _ in 0..3 {
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0));
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut drawn = context.run_ui(input, |ui| {
+                    show(ui.ctx(), &mut strip, &mut View::default(), &about);
+                });
+                drawn.textures_delta.clear();
+            }
+            let id = egui::Id::unique(("panel", open));
+            context.memory(|m| m.area_rect(id)).unwrap().width()
+        };
+        let three = 3.0 * CARD.x;
+        wide(SOUND, &monitors);
+        assert!(wide(VIEW, &monitors) > three);
+        // The device says what monitors it has a little later.
+        wide(VIEW, &[]);
+        assert!(wide(VIEW, &monitors) > three);
+        assert!(wide(SOUND, &monitors) < three);
+        for panel in [ESSENTIALS, FILES, CAPTURE, INFORMATION] {
+            let first = wide(panel, &monitors);
+            wide(SOUND, &monitors);
+            assert!((wide(panel, &monitors) - first).abs() < 1.0, "{panel}");
+        }
+    }
 }

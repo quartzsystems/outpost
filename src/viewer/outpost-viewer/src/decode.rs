@@ -26,7 +26,10 @@ pub enum Work {
 
 /// What this computer can decode, as the device is told.
 pub fn codecs(no_h264: bool) -> Vec<i32> {
-    let has = !no_h264 && video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+    // Windows' decoder settles what kind of thread it is asked on, for good, and
+    // the one that has the windows has to be of the other kind.
+    let looks = || video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+    let has = !no_h264 && thread::spawn(looks).join().unwrap_or(false);
     let h264 = has.then_some(Codec::H264);
     h264.into_iter()
         .chain([Codec::Tiles])

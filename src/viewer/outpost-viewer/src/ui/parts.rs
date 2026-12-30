@@ -101,11 +101,11 @@ impl Strip {
         let Some((open, (button, _))) = self.open.and_then(|i| Some((i, buttons.get(i)?))) else {
             return;
         };
-        Area::new(Id::unique("panel"))
+        Area::new(Id::unique(("panel", open)))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, strip.bottom() + 6.0))
             .show(context, |ui| {
-                // Otherwise it has what the panel before it took.
+                // Otherwise it has what it took before, whatever is in it now.
                 let below = context.content_rect().bottom() - strip.bottom();
                 ui.set_max_height((below - 20.0).max(120.0));
                 Frame::new()
@@ -156,7 +156,7 @@ pub struct CardDone {
     pub control: bool,
 }
 
-const CARD: egui::Vec2 = vec2(148.0, 112.0);
+pub const CARD: egui::Vec2 = vec2(148.0, 112.0);
 
 /// Draws a card. `pictures` says what is where in the room it is given, in
 /// points; without a picture there is an empty screen.

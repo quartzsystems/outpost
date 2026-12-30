@@ -953,6 +953,15 @@ remote_sessions() {
   wait_for 45 "/remote/devices/$id/sessions" '.items[0] | .ended_at != null and .codec == "tiles" and
     .lacks_h264 == "viewer"' "it was sent Outpost's own codec"
 
+  say "a session in the viewer's window"
+  local link
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
+  "$work/outpost-viewer.exe" "$link" --pattern 1280x720 --seconds 15 \
+    --record "$(cygpath -w "$work/shown.csv")" || fail "the window did not open, or not for long"
+  echo "$(wc -l < "$work/shown.csv") pictures were shown"
+  [ "$(wc -l < "$work/shown.csv")" -gt 30 ] || fail "the window showed next to nothing"
+  wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
+
   say "without a session"
   without_a_session
 }
