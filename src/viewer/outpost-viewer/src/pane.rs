@@ -146,6 +146,10 @@ pub struct Pane {
     pub moved: bool,
     /// The interface has the pointer, not the picture.
     pub over_interface: bool,
+    /// Something is asked or there is no session: nothing is the picture's.
+    kept: bool,
+    /// Where the toolbar's strip ends.
+    top: f32,
     /// Buttons that are held on the device.
     pub pressed: Vec<Button>,
     /// The device's cursor.
@@ -200,6 +204,8 @@ impl Pane {
             pointed: false,
             moved: false,
             over_interface: false,
+            kept: false,
+            top: 0.0,
             pressed: Vec::new(),
             cursor: None,
             fresh: HashMap::new(),
@@ -233,9 +239,10 @@ impl Pane {
         self.desk.displays.iter().any(|d| d.id == display)
     }
 
-    /// Whether the pointer is at the device's screen.
+    /// Whether the pointer is at the device's screen: now, not when the window
+    /// was drawn, since when it may have left a panel or come to one.
     pub fn at_picture(&self) -> bool {
-        !self.over_interface && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
+        !self.kept && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
     }
 
     /// Whether somebody points at the picture, also while a question keeps
@@ -244,13 +251,15 @@ impl Pane {
         self.pointed && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
     }
 
-    /// Whether the pointer is at a part of the interface now: it may have come
-    /// there since the window was drawn.
+    /// Whether the pointer is at a part of the interface now.
     fn at_panel(&self) -> bool {
         self.interface_at(self.pointer)
     }
 
     fn interface_at(&self, at: (f32, f32)) -> bool {
+        if at.1 < self.top {
+            return true;
+        }
         let scale = egui_winit::pixels_per_point(&self.context, &self.window);
         let at = pos2(at.0 / scale, at.1 / scale);
         let layer = self.context.layer_id_at(at);
@@ -459,10 +468,9 @@ impl Pane {
         done.wish = dialog_wish.or(done.wish);
         let asked = scene.message.is_some_and(|m| !m.choices.is_empty())
             || (self.main && (scene.files.is_modal() || self.form.is_some()));
-        self.over_interface = context.is_pointer_over_egui()
-            || (scene.message.is_some() && !scene.joined)
-            || asked
-            || self.pointer.1 < top;
+        self.kept = (scene.message.is_some() && !scene.joined) || asked;
+        self.top = top;
+        self.over_interface = context.is_pointer_over_egui() || self.kept || self.pointer.1 < top;
         self.input
             .handle_platform_output(&self.window, output.platform_output);
         // The device's own cursor is there instead.

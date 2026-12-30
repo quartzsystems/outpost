@@ -1530,6 +1530,7 @@ impl App {
         let held = pane.pressed.contains(&button);
         if down {
             if self.state != State::Joined || !pane.at_picture() {
+                tracing::debug!(over = pane.is_over_picture(), "a click is this computer's");
                 return;
             }
             pane.strip.close();
