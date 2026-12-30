@@ -13,7 +13,6 @@ import {
   Text,
   Textarea,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { IconPlus } from "@tabler/icons-react";
@@ -22,7 +21,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Schemas } from "../api/client";
 import { DataTable, type Column } from "../components/DataTable";
-import { usePageTitle } from "../components/usePageTitle";
+import { PoliciesTabs } from "../policies/PoliciesTabs";
 import { SaveError } from "../policies/PolicyFields";
 import { PolicyLink } from "../policies/PolicyLink";
 import { useCanEditPolicies } from "../policies/useCanEditPolicies";
@@ -83,16 +82,19 @@ const COLUMNS: Column<PackageView>[] = [
 
 /** Every package: its policies, and how many sites have it. */
 export function PackagesPage() {
-  usePageTitle("Packages");
   const canEdit = useCanEditPolicies();
   const packages = useQuery(packagesQueryOptions);
   const [creating, setCreating] = useState(false);
   return (
-    <Stack gap="md">
-      <Group justify="space-between">
-        <Title order={1}>Packages</Title>
+    <PoliciesTabs tab="packages">
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <Text size="sm" c="dimmed">
+          A package holds a policy of each kind. Every site has one: its own, or the default. Its
+          devices take their policies from there.
+        </Text>
         {canEdit && (
           <Button
+            style={{ flex: "none" }}
             leftSection={<IconPlus aria-hidden size="1rem" />}
             onClick={() => {
               setCreating(true);
@@ -102,10 +104,6 @@ export function PackagesPage() {
           </Button>
         )}
       </Group>
-      <Text size="sm" c="dimmed">
-        A package holds a policy of each kind. Every site has one: its own, or the default. Its
-        devices take their policies from there.
-      </Text>
       {packages.isPending && (
         <Center py="xl">
           <Loader size="sm" aria-label="Loading packages" />
@@ -132,7 +130,7 @@ export function PackagesPage() {
       >
         {creating && <NewPackage />}
       </Modal>
-    </Stack>
+    </PoliciesTabs>
   );
 }
 
@@ -155,7 +153,7 @@ function NewPackage() {
       { body },
       {
         onSuccess: (p) => {
-          void navigate({ to: "/packages/$shortId", params: { shortId: String(p.short_id) } });
+          void navigate({ to: "/policies/packages/$shortId", params: { shortId: String(p.short_id) } });
         },
       },
     );

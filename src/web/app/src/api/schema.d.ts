@@ -4850,6 +4850,11 @@ export interface components {
             company_name: string;
             /** Format: int64 */
             company_short_id: number;
+            /**
+             * Format: int64
+             * @description How many devices it has.
+             */
+            devices: number;
             /** @description It has none of its own: this is the default. */
             is_default: boolean;
             package: components["schemas"]["NamedView"];

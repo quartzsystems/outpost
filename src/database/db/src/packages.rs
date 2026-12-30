@@ -192,6 +192,8 @@ pub struct SitePackage {
     pub package: Named<PackageId>,
     /// It has none of its own.
     pub is_default: bool,
+    /// How many devices it has, without archived ones.
+    pub devices: i64,
 }
 
 /// The sites of the companies of `only`, or of one of them, with their
@@ -205,7 +207,9 @@ pub async fn sites<'e>(
     Ok(sqlx::query!(
         r#"select s.id, s.name, c.id as company_id, c.short_id as company_short_id,
                   c.name as company_name, k.id as package_id, k.short_id as package_short_id,
-                  k.name as package_name, own.package_id is null as "is_default!"
+                  k.name as package_name, own.package_id is null as "is_default!",
+                  (select count(*) from rmm_devices d
+                   where d.site_id = s.id and d.archived_at is null) as "devices!"
            from company_sites s
            join companies c on c.id = s.company_id
            left join rmm_site_packages own on own.site_id = s.id
@@ -232,6 +236,7 @@ pub async fn sites<'e>(
             name: r.package_name,
         },
         is_default: r.is_default,
+        devices: r.devices,
     })
     .collect())
 }
@@ -384,6 +389,7 @@ mod tests {
             shown.iter().map(|s| s.is_default).collect::<Vec<_>>(),
             [false, true]
         );
+        assert_eq!(shown.iter().map(|s| s.devices).collect::<Vec<_>>(), [2, 1]);
         assert_eq!(
             assign(conn, hq, None).await.unwrap().map(|p| p.id),
             Some(full)

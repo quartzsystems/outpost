@@ -2,9 +2,12 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { createFileRoute } from "@tanstack/react-router";
-import { PackagesPage } from "../../../packages/PackagesPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// Where packages were before they moved beside the policies.
 export const Route = createFileRoute("/_app/packages/")({
-  component: PackagesPage,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's control flow
+    throw redirect({ to: "/policies/packages", replace: true });
+  },
 });

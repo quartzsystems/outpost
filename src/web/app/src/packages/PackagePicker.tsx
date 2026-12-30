@@ -18,7 +18,7 @@ export function PackageLink({ of }: { of: Pick<Schemas["NamedView"], "short_id" 
     <Anchor
       size="sm"
       renderRoot={(props) => (
-        <Link to="/packages/$shortId" params={{ shortId: String(of.short_id) }} {...props} />
+        <Link to="/policies/packages/$shortId" params={{ shortId: String(of.short_id) }} {...props} />
       )}
     >
       {of.name}
@@ -30,14 +30,8 @@ export function PackageLink({ of }: { of: Pick<Schemas["NamedView"], "short_id" 
  * The package a site has, and for who may assign packages a choice of another
  * or the default.
  */
-export function PackagePicker({
-  site,
-  disabled = false,
-}: {
-  site: Pick<SitePackage, "site_id" | "site_name" | "package" | "is_default">;
-  disabled?: boolean;
-}) {
-  const canAssign = useCan("policies.manage") && !disabled;
+export function PackagePicker({ site }: { site: SitePackage }) {
+  const canAssign = useCan("policies.manage");
   const packages = useQuery({ ...packagesQueryOptions, enabled: canAssign });
   const assign = useAssignPackage();
   if (!canAssign) return <PackageLink of={site.package} />;
@@ -56,7 +50,7 @@ export function PackagePicker({
     <Select
       size="xs"
       maw="20rem"
-      aria-label={`Package of ${site.site_name}`}
+      aria-label={`Package of ${site.site_name} of ${site.company_name}`}
       data={[
         { value: DEFAULT, label: usual === undefined ? "The default" : `The default (${usual})` },
         ...known.map((p) => ({ value: p.id, label: p.name })),

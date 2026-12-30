@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.id, s.name, c.id as company_id, c.short_id as company_short_id,\n                  c.name as company_name, k.id as package_id, k.short_id as package_short_id,\n                  k.name as package_name, own.package_id is null as \"is_default!\"\n           from company_sites s\n           join companies c on c.id = s.company_id\n           left join rmm_site_packages own on own.site_id = s.id\n           join rmm_packages k on case when own.package_id is null then k.is_default\n                                       else k.id = own.package_id end\n           where s.archived_at is null and c.archived_at is null\n             and ($1::uuid is null or c.id = $1) and ($2::uuid[] is null or c.id = any($2))\n           order by lower(c.name), c.id, not s.is_primary, lower(s.name), s.id",
+  "query": "select s.id, s.name, c.id as company_id, c.short_id as company_short_id,\n                  c.name as company_name, k.id as package_id, k.short_id as package_short_id,\n                  k.name as package_name, own.package_id is null as \"is_default!\",\n                  (select count(*) from rmm_devices d\n                   where d.site_id = s.id and d.archived_at is null) as \"devices!\"\n           from company_sites s\n           join companies c on c.id = s.company_id\n           left join rmm_site_packages own on own.site_id = s.id\n           join rmm_packages k on case when own.package_id is null then k.is_default\n                                       else k.id = own.package_id end\n           where s.archived_at is null and c.archived_at is null\n             and ($1::uuid is null or c.id = $1) and ($2::uuid[] is null or c.id = any($2))\n           order by lower(c.name), c.id, not s.is_primary, lower(s.name), s.id",
   "describe": {
     "columns": [
       {
@@ -96,6 +96,12 @@
         "name": "is_default!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "devices!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -113,8 +119,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "ff4efd3f70691c1e6c47d5970fd8717114386ed95a7d9fc872d37442bd93f993"
+  "hash": "1080bdeb1f3d83feb30e24ffac2a41035785f3c997e025719c01aac0c60a103a"
 }

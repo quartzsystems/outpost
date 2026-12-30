@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 
 describe("Policies", () => {
-  it("lists them with their use, and copies one into a new one", async () => {
+  it("lists every type with their use, and copies one into a new one", async () => {
     const user = userEvent.setup();
     let sent: SavePolicy | undefined;
     respondWith("POST", "/api/v1/rmm/policies", (body) => {
@@ -93,17 +93,25 @@ describe("Policies", () => {
       return result(201, SERVERS);
     });
     const { router } = renderApp("/policies");
-    const table = within(await screen.findByRole("table", { name: "Endpoint Policies" }));
+    const table = within(await screen.findByRole("table", { name: "Policies" }));
     const row = within(table.getByRole("link", { name: "Servers" }).closest("tr") as HTMLElement);
     expect(row.getAllByRole("cell").map((c) => c.textContent)).toEqual([
       "Servers",
+      "Endpoint",
       "For the machine room",
       "Office",
     ]);
-    expect(table.queryByText("Laptops")).toBeNull();
+    expect(table.getByRole("link", { name: "Laptops" })).toBeTruthy();
+    await user.type(screen.getByRole("textbox", { name: "Search policies" }), "lap");
+    expect(table.queryByText("Servers")).toBeNull();
+    expect(table.getByText("Laptops")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Add Endpoint Policy" }));
+    await user.click(screen.getByRole("button", { name: "Add Policy" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Add Policy" }));
+    // The type comes first.
+    expect(dialog.queryByLabelText("Name")).toBeNull();
+    await user.click(dialog.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: "Endpoint" }));
     await user.type(dialog.getByLabelText("Name"), "Desktops");
     await user.click(dialog.getByRole("button", { name: "Create" }));
     await waitFor(() => {
@@ -154,7 +162,7 @@ describe("Policies", () => {
     }
   });
 
-  it("adds an update policy with the usual settings on its own tab", async () => {
+  it("filters by type, and adds an update policy with the usual settings", async () => {
     const user = userEvent.setup();
     let sent: SavePolicy | undefined;
     respondWith("POST", "/api/v1/rmm/policies", (body) => {
@@ -162,11 +170,21 @@ describe("Policies", () => {
       return result(201, LAPTOPS);
     });
     const { router } = renderApp("/policies");
-    await user.click(await screen.findByRole("tab", { name: "Server Updates" }));
-    expect(await screen.findByText("There are no Server Updates policies yet.")).toBeTruthy();
+    const table = within(await screen.findByRole("table", { name: "Policies" }));
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: "Desktop Updates" }));
+    await waitFor(() => {
+      expect(table.queryByText("Servers")).toBeNull();
+    });
+    expect(table.getByText("Laptops")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: "Server Updates" }));
+    expect(await screen.findByText("No policies match.")).toBeTruthy();
     expect(router.state.location.search).toEqual({ kind: "server_updates" });
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Add Server Updates Policy" }));
+    await user.click(screen.getByRole("button", { name: "Add Policy" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Add Policy" }));
+    await user.click(dialog.getByRole("combobox", { name: "Type" }));
+    await user.click((await screen.findAllByRole("option", { name: "Server Updates" })).at(-1) as HTMLElement);
     await user.type(dialog.getByLabelText("Name"), "Machines");
     await user.click(dialog.getByRole("button", { name: "Create" }));
     await waitFor(() => {

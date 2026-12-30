@@ -26,7 +26,7 @@ import { EndpointPolicyForm } from "./EndpointPolicyForm";
 import { useDeletePolicy, useSetDefaultPolicy, type PolicyView } from "./queries";
 import { UpdatePolicyForm } from "./UpdatePolicyForm";
 import { useCanEditPolicies } from "./useCanEditPolicies";
-import { POLICY_KINDS } from "./words";
+import { policyKindLabel } from "./words";
 
 /** One policy: what it holds, and the packages that hold it. */
 export function PolicyPage() {
@@ -65,7 +65,7 @@ function Policy({ policy }: { policy: PolicyView }) {
             {policy.name}
           </Title>
           <Badge variant="light" color="gray">
-            {POLICY_KINDS.find((k) => k.value === policy.kind)?.label}
+            {policyKindLabel(policy.kind)}
           </Badge>
           {policy.is_default && <Badge variant="light">Default</Badge>}
         </Group>
@@ -161,10 +161,7 @@ function DeletePolicy({ policy, onClose }: { policy: PolicyView; onClose: () => 
           onClick={() => {
             remove.mutate(policy.id, {
               onSuccess: () => {
-                void navigate({
-                  to: "/policies",
-                  search: policy.kind === "endpoint" ? {} : { kind: policy.kind },
-                });
+                void navigate({ to: "/policies" });
               },
             });
           }}

@@ -2,11 +2,12 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { createFileRoute } from "@tanstack/react-router";
-import { PackageCrumb } from "../../../packages/currentPackage";
-import { PackagePage } from "../../../packages/PackagePage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// Where a package's page was before packages moved beside the policies.
 export const Route = createFileRoute("/_app/packages/$shortId")({
-  staticData: { crumb: PackageCrumb },
-  component: PackagePage,
+  beforeLoad: ({ params }) => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's control flow
+    throw redirect({ to: "/policies/packages/$shortId", params, replace: true });
+  },
 });

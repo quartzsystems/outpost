@@ -13,20 +13,18 @@ import {
   Modal,
   Select,
   Stack,
-  Tabs,
   Text,
   Textarea,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { IconAlertCircle, IconPlus } from "@tabler/icons-react";
+import { IconAlertCircle, IconPlus, IconSearch } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Schemas } from "../api/client";
 import { DataTable, type Column } from "../components/DataTable";
-import { usePageTitle } from "../components/usePageTitle";
+import { PoliciesTabs } from "./PoliciesTabs";
 import {
   policiesQueryOptions,
   useSavePolicy,
@@ -35,7 +33,9 @@ import {
 } from "./queries";
 import { newUpdateSettings } from "./updateWords";
 import { useCanEditPolicies } from "./useCanEditPolicies";
-import { newId, POLICY_KINDS } from "./words";
+import { newId, POLICY_KINDS, policyKindLabel } from "./words";
+
+const KINDS = POLICY_KINDS.map(({ value, label }) => ({ value, label }));
 
 const COLUMNS: Column<PolicyView>[] = [
   {
@@ -64,6 +64,13 @@ const COLUMNS: Column<PolicyView>[] = [
     ),
   },
   {
+    key: "type",
+    header: "Type",
+    width: "11rem",
+    sortValue: (p) => policyKindLabel(p.kind),
+    render: (p) => policyKindLabel(p.kind),
+  },
+  {
     key: "description",
     header: "Description",
     sortValue: (p) => p.description,
@@ -87,20 +94,47 @@ const COLUMNS: Column<PolicyView>[] = [
 
 const route = getRouteApi("/_app/policies/");
 
-/** Every policy, by kind, and the packages that hold each. */
+/** Every policy of every type, and the packages that hold each. */
 export function PoliciesPage() {
-  usePageTitle("Policies");
   const canEdit = useCanEditPolicies();
   const policies = useQuery(policiesQueryOptions);
-  const { kind = "endpoint" } = route.useSearch();
+  const { kind } = route.useSearch();
   const navigate = route.useNavigate();
+  const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
-  const ofKind = (policies.data ?? []).filter((p) => p.kind === kind);
-  const shown = POLICY_KINDS.find((k) => k.value === kind);
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = policies.data ?? [];
+  const rows = all.filter(
+    (p) =>
+      (kind === undefined || p.kind === kind) &&
+      words.every((w) => p.name.toLowerCase().includes(w)),
+  );
   return (
-    <Stack gap="md">
+    <PoliciesTabs tab="policies">
       <Group justify="space-between">
-        <Title order={1}>Policies</Title>
+        <Group gap="sm">
+          <TextInput
+            aria-label="Search policies"
+            placeholder="Search by name"
+            leftSection={<IconSearch aria-hidden size="1rem" stroke={1.75} />}
+            w="22rem"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.currentTarget.value);
+            }}
+          />
+          <Select
+            aria-label="Type"
+            placeholder="Any type"
+            w="12rem"
+            clearable
+            data={KINDS}
+            value={kind ?? null}
+            onChange={(next) => {
+              void navigate({ search: next === null ? {} : { kind: next }, replace: true });
+            }}
+          />
+        </Group>
         {canEdit && (
           <Button
             leftSection={<IconPlus aria-hidden size="1rem" />}
@@ -109,30 +143,10 @@ export function PoliciesPage() {
               setCreating(true);
             }}
           >
-            Add
+            Add Policy
           </Button>
         )}
       </Group>
-      <Tabs
-        value={kind}
-        onChange={(next) => {
-          const found = POLICY_KINDS.find((k) => k.value === next)?.value;
-          void navigate({
-            search: found === undefined || found === "endpoint" ? {} : { kind: found },
-          });
-        }}
-      >
-        <Tabs.List>
-          {POLICY_KINDS.map((k) => (
-            <Tabs.Tab key={k.value} value={k.value}>
-              {k.label}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs>
-      <Text size="sm" c="dimmed">
-        {shown?.about} A package holds one policy of each kind and is assigned to sites.
-      </Text>
       {policies.isPending && (
         <Center py="xl">
           <Loader size="sm" aria-label="Loading policies" />
@@ -143,15 +157,17 @@ export function PoliciesPage() {
           The policies could not be loaded. {policies.error.message}
         </Alert>
       )}
-      {policies.data !== undefined && ofKind.length === 0 && (
-        <Text size="sm">There are no {shown?.label} policies yet.</Text>
+      {policies.data !== undefined && rows.length === 0 && (
+        <Text size="sm" c="dimmed">
+          No policies match.
+        </Text>
       )}
-      {ofKind.length > 0 && (
+      {rows.length > 0 && (
         <DataTable
-          id="policies"
-          label={`${shown?.label ?? ""} Policies`}
+          id="all-policies"
+          label="Policies"
           columns={COLUMNS}
-          rows={ofKind}
+          rows={rows}
           rowKey={(p) => p.id}
           defaultSort={{ key: "name", direction: "asc" }}
         />
@@ -161,11 +177,34 @@ export function PoliciesPage() {
         onClose={() => {
           setCreating(false);
         }}
-        title={`Add ${shown?.label ?? ""} Policy`}
+        title="Add Policy"
         centered
       >
-        {creating && <NewPolicy kind={kind} policies={ofKind} />}
+        {creating && <AddPolicy policies={all} />}
       </Modal>
+    </PoliciesTabs>
+  );
+}
+
+/** Asks for the type first, then for what a policy of that type needs. */
+function AddPolicy({ policies }: { policies: PolicyView[] }) {
+  const [kind, setKind] = useState<PolicyKind | null>(null);
+  return (
+    <Stack gap="md">
+      <Select
+        label="Type"
+        placeholder="Choose a type"
+        description={POLICY_KINDS.find((k) => k.value === kind)?.about}
+        inputWrapperOrder={["label", "input", "description", "error"]}
+        data={KINDS}
+        allowDeselect={false}
+        data-autofocus
+        value={kind}
+        onChange={setKind}
+      />
+      {kind !== null && (
+        <NewPolicy key={kind} kind={kind} policies={policies.filter((p) => p.kind === kind)} />
+      )}
     </Stack>
   );
 }
@@ -238,7 +277,6 @@ function NewPolicy({ kind, policies }: { kind: PolicyKind; policies: PolicyView[
         <TextInput
           label="Name"
           maxLength={100}
-          data-autofocus
           key={form.key("name")}
           {...form.getInputProps("name")}
         />

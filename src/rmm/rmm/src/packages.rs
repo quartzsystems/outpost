@@ -469,6 +469,8 @@ pub struct SitePackageView {
     pub package: NamedView,
     /// It has none of its own: this is the default.
     pub is_default: bool,
+    /// How many devices it has.
+    pub devices: i64,
 }
 
 impl From<SitePackage> for SitePackageView {
@@ -481,6 +483,7 @@ impl From<SitePackage> for SitePackageView {
             company_name: s.company_name,
             package: s.package.into(),
             is_default: s.is_default,
+            devices: s.devices,
         }
     }
 }

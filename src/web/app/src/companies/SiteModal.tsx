@@ -2,9 +2,20 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Alert, Button, Group, Modal, Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import {
+  Alert,
+  Button,
+  Group,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { IconAlertCircle } from "@tabler/icons-react";
+import { SitePackageLink } from "../packages/SitePackageLink";
 import { countryOptions, regionOptions } from "./places";
 import { useSaveSite, type SiteView } from "./sitesQueries";
 
@@ -121,6 +132,11 @@ function SiteForm({
           )}
         </SimpleGrid>
         <TextInput label="Zip/Postal Code" maw="15rem" {...form.getInputProps("postal_code")} />
+        {site !== null && (
+          <Text size="sm" component="div">
+            Package: <SitePackageLink company={company} site={site.id} />
+          </Text>
+        )}
         <Group justify="flex-end">
           <Button variant="default" onClick={onDone}>
             Cancel

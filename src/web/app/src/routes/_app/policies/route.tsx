@@ -5,6 +5,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_app/policies")({
-  staticData: { crumb: "Policies" },
+  staticData: { crumb: "Policies & Packages" },
   component: Outlet,
 });

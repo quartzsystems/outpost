@@ -25,6 +25,9 @@ export const POLICY_KINDS: readonly { value: PolicyKind; label: string; about: s
   },
 ];
 
+export const policyKindLabel = (kind: PolicyKind) =>
+  POLICY_KINDS.find((k) => k.value === kind)?.label ?? kind;
+
 /** A new id for a check. `randomUUID` is missing where the page is not served
  * over HTTPS, so this makes its own. */
 export function newId(): string {

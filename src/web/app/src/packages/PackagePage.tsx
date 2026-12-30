@@ -339,7 +339,7 @@ function DeletePackage({ of, onClose }: { of: PackageView; onClose: () => void }
           onClick={() => {
             remove.mutate(of.id, {
               onSuccess: () => {
-                void navigate({ to: "/packages" });
+                void navigate({ to: "/policies/packages" });
               },
             });
           }}

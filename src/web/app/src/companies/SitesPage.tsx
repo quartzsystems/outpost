@@ -19,8 +19,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column } from "../components/DataTable";
-import { PackagePicker } from "../packages/PackagePicker";
-import { sitePackagesQueryOptions } from "../packages/queries";
 import { useCompanyPageTitle, useCurrentCompany } from "./CompanyPage";
 import { DeleteSiteModal } from "./DeleteSiteModal";
 import type { CompanyDetail } from "./queries";
@@ -47,7 +45,6 @@ function Sites({ company }: { company: CompanyDetail }) {
   const mayEdit = useCan("companies.edit");
   const canEdit = mayEdit && company.archived_at === null;
   const sites = useQuery(sitesQueryOptions(company.id));
-  const packages = useQuery(sitePackagesQueryOptions(company.id));
   const [editing, setEditing] = useState<SiteView | "new" | null>(null);
   const [deleting, setDeleting] = useState<SiteView | null>(null);
 
@@ -76,16 +73,6 @@ function Sites({ company }: { company: CompanyDetail }) {
       width: "8rem",
       sortValue: (s) => s.device_count,
       render: (s) => s.device_count,
-    },
-    {
-      key: "package",
-      header: "Package",
-      render: (s) => {
-        const site = packages.data?.find((p) => p.site_id === s.id);
-        return site === undefined ? null : (
-          <PackagePicker site={site} disabled={company.archived_at !== null} />
-        );
-      },
     },
     ...(canEdit
       ? [
