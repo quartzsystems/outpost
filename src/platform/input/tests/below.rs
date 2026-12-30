@@ -85,22 +85,27 @@ fn explorer(what: &str, title: &str) {
     unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 40, 20, 900, 600, SWP_SHOWWINDOW) }.unwrap();
 }
 
-/// The middle of the item of this name.
-fn item(name: &str) -> (i32, i32) {
+/// The middle of the item that has one of these names.
+fn item(names: &[&str]) -> (i32, i32) {
     unsafe {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
-        let named = automation
-            .CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(name)))
-            .unwrap();
         let kind = VARIANT::from(UIA_ListItemControlTypeId.0);
         let listed = automation
             .CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
             .unwrap();
-        let both = automation.CreateAndCondition(&named, &listed).unwrap();
+        let called = names.iter().map(|name| {
+            let name = VARIANT::from(BSTR::from(*name));
+            let named = automation
+                .CreatePropertyCondition(UIA_NamePropertyId, &name)
+                .unwrap();
+            automation.CreateAndCondition(&named, &listed).unwrap()
+        });
+        let called: Vec<_> = called.collect();
         let root = automation.GetRootElement().unwrap();
-        wait(name, || {
-            let found = root.FindFirst(TreeScope_Descendants, &both).ok()?;
+        wait(&names.join(" or "), || {
+            let mut each = called.iter();
+            let found = each.find_map(|c| root.FindFirst(TreeScope_Descendants, c).ok())?;
             let at = found.CurrentBoundingRectangle().ok()?;
             // Its icon or the beginning of its name, not the end of a wide row.
             let x = at.left + (at.right - at.left).min(60) / 2;
@@ -185,9 +190,12 @@ fn a_drop_goes_where_explorer_says() {
     let desktop = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Desktop");
     let folder = Gone(desktop.join("Outpost drop test"));
     fs::create_dir_all(&folder.0).unwrap();
-    says(item("Outpost drop test"), &Below::Folder(folder.0.clone()));
+    says(
+        item(&["Outpost drop test"]),
+        &Below::Folder(folder.0.clone()),
+    );
     // Every desktop has one, and it is no folder to put anything into.
-    let bin = item("Recycle Bin");
+    let bin = item(&["Recycle Bin"]);
     says(bin, &Below::Desktop(desktop.clone()));
     let bottom = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     says((600, bottom - 150), &Below::Desktop(desktop));
@@ -195,13 +203,12 @@ fn a_drop_goes_where_explorer_says() {
 
     let title = shown.file_name().unwrap().to_str().unwrap();
     explorer(shown.to_str().unwrap(), title);
-    says(item("Reports"), &Below::Folder(shown.join("Reports")));
+    says(item(&["Reports"]), &Below::Folder(shown.join("Reports")));
     let there = Below::Folder(shown.clone());
     // Below all of the items.
     says((700, 520), &there);
     // With or without its ending, as people have set it.
-    let archive = std::panic::catch_unwind(|| item("archive.zip"));
-    says(archive.unwrap_or_else(|_| item("archive")), &there);
+    says(item(&["archive.zip", "archive"]), &there);
 
     // Nothing in these is a folder on a drive.
     explorer("shell:MyComputerFolder", "This PC");
