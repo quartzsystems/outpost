@@ -380,6 +380,30 @@ SmartScreen warns about the download (More info, Run anyway).
   1 to 10 Mbit/s while the screen changes, 30 at most, and next to nothing while it does not.
   All of it goes through the server.
 
+**If typing does nothing on the device**, point at the picture: a line at the bottom says why
+keys stay on your computer, if they do. The statistics, under View, count the keys that were
+sent and those the device has confirmed. If the second number stays behind the first, look at
+the device; if the first does not rise, look at the viewer. For more, have both write down the
+way of each key. Neither ever writes down which key it was.
+
+```powershell
+# On your computer. Close the browser and open it again before you start the session.
+$user = [EnvironmentVariableTarget]::User
+[Environment]::SetEnvironmentVariable("OUTPOST_LOG", "error,window=debug,outpost_viewer=debug", $user)
+[Environment]::SetEnvironmentVariable("OUTPOST_LOG_FILE", "$env:TEMP\outpost-viewer.log", $user)
+# Afterwards:
+[Environment]::SetEnvironmentVariable("OUTPOST_LOG", $null, $user)
+[Environment]::SetEnvironmentVariable("OUTPOST_LOG_FILE", $null, $user)
+
+# On the device, as administrator. Its log is in C:\ProgramData\Outpost.
+$service = "HKLM:\SYSTEM\CurrentControlSet\Services\OutpostRemoteAgent"
+New-ItemProperty $service Environment -PropertyType MultiString -Value "OUTPOST_LOG=debug"
+Restart-Service OutpostRemoteAgent
+# Afterwards:
+Remove-ItemProperty $service Environment
+Restart-Service OutpostRemoteAgent
+```
+
 ### Patching
 
 Outpost can keep Windows devices up to date. It does nothing to a device's updates until

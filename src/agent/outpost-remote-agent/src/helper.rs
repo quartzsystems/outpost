@@ -253,6 +253,7 @@ impl Actor {
                 return true;
             }
             Some(body @ Body::KeyChanged(_)) if !self.typing.is_empty() => {
+                tracing::debug!("a key waits until a text is typed");
                 self.keys.push_back((body, received_us));
                 return true;
             }
@@ -288,8 +289,19 @@ impl Actor {
     }
 
     fn done(&mut self, act: Act, tag: Option<InputTag>, received_us: i64) {
+        let key = match act {
+            Act::Key { down, .. } => Some(down),
+            _ => None,
+        };
+        let done = self.hands.act(act);
+        // Never which one it is: passwords come this way.
+        if let Some(down) = key {
+            let (tag, error) = (tag.map(|t| t.number), done.as_ref().err());
+            tracing::debug!(down, tag, ?error, "a key was given to the system");
+        }
+        let refused = done.is_err();
         // Said once, not for every key.
-        match self.hands.act(act) {
+        match done {
             Ok(()) => self.trouble = None,
             Err(e) if self.trouble.as_ref() != Some(&e.0) => {
                 self.out.now(Notice {
@@ -304,6 +316,7 @@ impl Actor {
                 number: tag.number,
                 received_us,
                 done_us: now_us(),
+                refused,
             });
         }
     }

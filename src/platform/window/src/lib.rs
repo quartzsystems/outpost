@@ -11,6 +11,7 @@ mod windows;
 
 #[cfg(windows)]
 pub use windows::{
+    find::{Found, in_front, windows_of},
     keyboard::Keyboard,
     pictures::{Opener, Writer, share},
     print::print,

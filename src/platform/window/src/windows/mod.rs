@@ -6,6 +6,7 @@
 
 #![allow(unsafe_code)]
 
+pub mod find;
 pub mod keyboard;
 pub mod pictures;
 pub mod print;

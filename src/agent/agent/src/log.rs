@@ -18,12 +18,21 @@ use tracing::Level;
 /// A log file longer than this is set aside, in place of the one before.
 const LONGEST: u64 = 5 * 1024 * 1024;
 
+/// `OUTPOST_LOG=debug` says more, to find a fault; see docs/INSTALL.md. More
+/// than that is not to be had: libraries would write down what they carry.
+fn level() -> Level {
+    match std::env::var("OUTPOST_LOG") {
+        Ok(wanted) if wanted.trim() == "debug" => Level::DEBUG,
+        _ => Level::INFO,
+    }
+}
+
 /// A worker's: its supervisor takes it from there.
 pub fn to_stderr() {
     let subscriber = tracing_subscriber::fmt()
         .with_writer(io::stderr)
         .with_ansi(false)
-        .with_max_level(Level::INFO);
+        .with_max_level(level());
     // The journal has times of its own.
     let _ = if cfg!(target_os = "linux") {
         tracing::subscriber::set_global_default(subscriber.without_time().finish())
@@ -67,7 +76,7 @@ impl Log {
         let subscriber = tracing_subscriber::fmt()
             .with_writer(move || log.clone())
             .with_ansi(false)
-            .with_max_level(Level::INFO)
+            .with_max_level(level())
             .finish();
         let _ = tracing::subscriber::set_global_default(subscriber);
     }

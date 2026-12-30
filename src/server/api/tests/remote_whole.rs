@@ -101,7 +101,7 @@ async fn input_is_done_in_order_and_nothing_stays_held(pool: PgPool) {
             };
             tell.send(Command::Say(button.into())).unwrap();
         }
-        Event::InputDone(number, _) => {
+        Event::InputDone(number, ..) => {
             done.lock().unwrap().push(*number);
             if *number == 201 {
                 tell.send(Command::End("done".into())).unwrap();
@@ -169,7 +169,7 @@ async fn a_lost_viewer_comes_back_to_the_picture(pool: PgPool) {
             };
             tell.send(Command::Say(key.into())).unwrap();
         }
-        Event::InputDone(number, _) if *number == typed.number => *done.lock().unwrap() += 1,
+        Event::InputDone(number, ..) if *number == typed.number => *done.lock().unwrap() += 1,
         Event::Picture(_) => {
             let mut seen = seen.lock().unwrap();
             *seen += 1;
@@ -1371,7 +1371,7 @@ async fn measure_input(pool: PgPool) {
     let took = Mutex::new(Vec::new());
     let end = say.clone();
     headless::view_with(options, u64::MAX, LIMIT, say, commands, |event| {
-        if let Event::InputDone(number, Some(at)) = event {
+        if let Event::InputDone(number, Some(at), _) = event {
             let made = made.lock().unwrap()[usize::try_from(*number).unwrap()];
             took.lock().unwrap().push(at - made);
             if *number == MOVES {

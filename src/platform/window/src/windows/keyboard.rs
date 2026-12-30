@@ -10,15 +10,16 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    System::Threading::GetCurrentThreadId,
+    System::{SystemInformation::GetTickCount64, Threading::GetCurrentThreadId},
     UI::{
         Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_PAUSE},
         WindowsAndMessaging::{
@@ -42,20 +43,44 @@ const LOOK_EVERY_MS: u32 = 200;
 struct Hook {
     window: HWND,
     taken: Arc<AtomicBool>,
+    /// When Windows last asked about a key, whose ever.
+    asked: Arc<AtomicU64>,
     held: Held,
     tell: Box<dyn Fn(Pressed)>,
 }
 
+fn ticks() -> u64 {
+    // SAFETY: takes nothing and returns a number.
+    unsafe { GetTickCount64() }
+}
+
 impl Hook {
-    /// Whether the keyboard is the device's.
-    fn has_it(&self) -> bool {
+    /// Why the keyboard is not the device's, for the log.
+    fn has_not(&self) -> Option<&'static str> {
         // SAFETY: takes nothing and returns a handle, which is only compared.
-        self.taken.load(Ordering::Acquire) && unsafe { GetForegroundWindow() } == self.window
+        if unsafe { GetForegroundWindow() } != self.window {
+            Some("another window is in front")
+        } else if self.taken.load(Ordering::Acquire) {
+            None
+        } else {
+            Some("the viewer has not asked for it")
+        }
     }
 
-    /// Whether this computer is not to know about it.
+    /// Whether this computer is not to know about it. Which key it is goes to
+    /// no log, ever: passwords come this way.
     fn key(&mut self, key: &KBDLLHOOKSTRUCT) -> bool {
-        if !self.has_it() {
+        self.asked.store(ticks(), Ordering::Relaxed);
+        let down = key.flags & LLKHF_UP == 0;
+        // Those a device types that is this very computer would come around
+        // again and again. Any other program's are as good as a keyboard's:
+        // the screen's, or a password manager's.
+        if key.dwExtraInfo == input::MARK {
+            tracing::debug!(down, "a key is left alone: a session has typed it");
+            return false;
+        }
+        if let Some(why) = self.has_not() {
+            tracing::debug!(down, why, "a key is left to this computer");
             self.look();
             return false;
         }
@@ -81,10 +106,11 @@ impl Hook {
         if code == 0 {
             return false;
         }
-        let down = key.flags & LLKHF_UP == 0;
         let Some(pressed) = self.held.key(code, extended, down, key.vkCode) else {
+            tracing::debug!(down, "a key is left alone: it was pressed before");
             return false;
         };
+        tracing::debug!(down, "a key is taken");
         if pressed == Pressed::Freed {
             self.taken.store(false, Ordering::Release);
         }
@@ -93,7 +119,7 @@ impl Hook {
     }
 
     fn look(&mut self) {
-        if self.held.any() && !self.has_it() && self.held.leave() {
+        if self.held.any() && self.has_not().is_some() && self.held.leave() {
             (self.tell)(Pressed::Left);
         }
     }
@@ -124,6 +150,7 @@ unsafe extern "system" fn each(code: i32, what: WPARAM, key: LPARAM) -> LRESULT 
 /// says so, and then only while the window is the one in front.
 pub struct Keyboard {
     taken: Arc<AtomicBool>,
+    asked: Arc<AtomicU64>,
     thread: u32,
     hook: Option<JoinHandle<()>>,
 }
@@ -134,7 +161,8 @@ impl Keyboard {
     pub fn new(window: isize, tell: impl Fn(Pressed) + Send + 'static) -> Result<Self, Error> {
         let taken = Arc::new(AtomicBool::new(false));
         let (say, said) = mpsc::channel();
-        let theirs = taken.clone();
+        let asked = Arc::new(AtomicU64::new(ticks()));
+        let (theirs, asks) = (taken.clone(), asked.clone());
         let hook = thread::spawn(move || {
             // SAFETY: `each` has the type such a hook has, and is part of this
             // program for as long as it runs.
@@ -146,6 +174,7 @@ impl Keyboard {
             HOOK.set(Some(Hook {
                 window: window as HWND,
                 taken: theirs,
+                asked: asks,
                 held: Held::default(),
                 tell: Box::new(tell),
             }));
@@ -174,6 +203,7 @@ impl Keyboard {
             .map_err(|e| Error(format!("the keyboard: {e}")))?;
         Ok(Self {
             taken,
+            asked,
             thread,
             hook: Some(hook),
         })
@@ -186,6 +216,13 @@ impl Keyboard {
 
     pub fn taken(&self) -> bool {
         self.taken.load(Ordering::Acquire)
+    }
+
+    /// How long Windows has not asked about any key. If one arrives in a window
+    /// meanwhile, it no longer asks at all: it drops a hook that was too slow
+    /// once, and says nothing.
+    pub fn unasked_for(&self) -> Duration {
+        Duration::from_millis(ticks().saturating_sub(self.asked.load(Ordering::Relaxed)))
     }
 }
 

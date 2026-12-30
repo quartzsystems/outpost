@@ -619,6 +619,8 @@ message InputDone {
   uint64 number = 1;
   int64 received_us = 2;
   int64 done_us = 3;
+  // Its system did not take it.
+  bool refused = 4;
 }
 
 message Notice {

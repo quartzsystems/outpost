@@ -22,6 +22,7 @@ mod ready;
 mod sharing;
 mod shots;
 mod transfers;
+mod typing;
 mod ui;
 
 use std::{
@@ -34,7 +35,7 @@ use std::{
 use app::{App, NARROWEST, Plan};
 use args::What;
 use client::{headless, link::Link, stats::Record};
-use winit::event_loop::EventLoop;
+use winit::event_loop::{DeviceEvents, EventLoop};
 use wire::remote::StartStream;
 
 /// How long the headless viewer looks, unless it is told.
@@ -53,13 +54,7 @@ fn main() -> ExitCode {
     }
     #[cfg(windows)]
     window::use_terminal();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("OUTPOST_LOG")
-                .unwrap_or_else(|_| "error".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    begin_log();
     if let Ok(program) = std::env::current_exe() {
         home::tidy(&program);
     }
@@ -78,6 +73,21 @@ fn main() -> ExitCode {
         let _ = writeln!(std::io::stderr(), "{reason}");
         ExitCode::FAILURE
     })
+}
+
+/// `OUTPOST_LOG` says how much is written down, and `OUTPOST_LOG_FILE` where to:
+/// a viewer that a link has opened has no terminal.
+fn begin_log() {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("OUTPOST_LOG");
+    let log = tracing_subscriber::fmt()
+        .with_env_filter(filter.unwrap_or_else(|_| "error".into()))
+        .with_ansi(false);
+    let file = std::env::var_os("OUTPOST_LOG_FILE");
+    let file = file.and_then(|path| File::options().create(true).append(true).open(path).ok());
+    match file {
+        Some(file) => log.with_writer(std::sync::Mutex::new(file)).init(),
+        None => log.with_writer(std::io::stderr).init(),
+    }
 }
 
 fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<ExitCode, String> {
@@ -116,10 +126,15 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
     let event_loop = EventLoop::with_user_event()
         .build()
         .map_err(|e| format!("There can be no window: {e}."))?;
+    // Otherwise it asks Windows for raw input, and then Windows does not ask our
+    // hook about any key while one of our windows is in front: nothing that is
+    // typed would reach the device.
+    event_loop.listen_device_events(DeviceEvents::Never);
     let plan = Plan {
         options: theirs,
         record,
         statistics: options.statistics,
+        full_screen: options.full_screen,
         pop_out: options.pop_out,
         until: options
             .seconds

@@ -83,6 +83,20 @@ jobs:
         env:
           OUTPOST_TEST_INPUT: 1
         run: cargo nextest run --locked -p input -p window --test-threads 1 --no-fail-fast --success-output immediate
+      - name: Start PostgreSQL
+        if: matrix.runner == 'windows-2025'
+        shell: bash
+        run: ci/test-postgres.sh
+      - name: Use the viewer's window by hand
+        if: matrix.runner == 'windows-2025'
+        shell: bash
+        env:
+          DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
+          OUTPOST_TEST_INPUT: 1
+        run: |
+          cargo build --locked -p outpost-viewer
+          OUTPOST_VIEWER="$(cygpath -w "$PWD/target/debug/outpost-viewer.exe")" \
+            cargo nextest run --locked -p api --test remote_window --test-threads 1 --no-fail-fast --success-output final
 
   # Every test uses agents that trust a throwaway key, made here, never the
   # agent signing key. It is shared with the jobs below as an artifact.

@@ -59,14 +59,14 @@ fn send(input: INPUT) {
     assert_eq!(unsafe { SendInput(1, &raw const input, size) }, 1);
 }
 
-fn key(down: bool) {
+fn key(down: bool, mark: usize) {
     let up = if down { 0 } else { KEYEVENTF_KEYUP };
     let ki = KEYBDINPUT {
         wVk: 0,
         wScan: 0x1e,
         dwFlags: KEYEVENTF_SCANCODE | up,
         time: 0,
-        dwExtraInfo: 0,
+        dwExtraInfo: mark,
     };
     send(INPUT {
         r#type: INPUT_KEYBOARD,
@@ -104,9 +104,9 @@ fn raw(window: Option<HWND>) {
 }
 
 /// How much of a key that is pressed and let go of the hook has.
-fn heard(keys: &Receiver<Pressed>) -> usize {
-    key(true);
-    key(false);
+fn heard(keys: &Receiver<Pressed>, mark: usize) -> usize {
+    key(true, mark);
+    key(false, mark);
     pump(Duration::from_millis(500));
     keys.try_iter().count()
 }
@@ -146,20 +146,24 @@ fn the_hook_has_no_keys_while_its_own_program_asks_for_raw_input() {
     }
     click();
     pump(Duration::from_millis(500));
-    assert_eq!(unsafe { GetForegroundWindow() }, window);
+    let front = window::in_front();
+    assert_eq!(unsafe { GetForegroundWindow() }, window, "{front:?}");
 
     let (say, keys) = channel();
     let keyboard = Keyboard::new(window as isize, move |p| say.send(p).unwrap()).unwrap();
-    assert_eq!(heard(&keys), 0, "nothing is taken yet");
+    assert_eq!(heard(&keys, 0), 0, "nothing is taken yet");
     keyboard.take(true);
-    let without = heard(&keys);
+    let without = heard(&keys, 0);
     raw(Some(window));
-    let beside = heard(&keys);
+    let beside = heard(&keys, 0);
     raw(None);
-    let after = heard(&keys);
+    let after = heard(&keys, 0);
     eprintln!("without raw input {without}, beside it {beside}, after it {after}");
     // The second is Windows' doing, and why the viewer must ask for none.
     assert_eq!((without, beside, after), (2, 0, 2));
+    // What a session on this very computer types does not go around in circles.
+    assert_eq!(heard(&keys, input::MARK), 0);
+    assert!(keyboard.unasked_for() < Duration::from_secs(5));
     drop(keyboard);
     unsafe { DestroyWindow(window) };
 }

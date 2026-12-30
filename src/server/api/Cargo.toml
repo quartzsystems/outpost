@@ -63,4 +63,5 @@ tower = { version = "0.5.3", features = ["util"] }
 uuid = "1.29.3"
 vault = { path = "../../security/vault" }
 video = { path = "../../platform/video" }
+window = { path = "../../platform/window" }
 wire = { path = "../../protocol/wire" }

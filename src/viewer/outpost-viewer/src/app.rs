@@ -53,6 +53,7 @@ use crate::{
     sharing::{self, ShareWish},
     shots::{self, ShotWish, To},
     transfers::{self, Next, Purpose},
+    typing::{Counted, Typing, Why},
     ui::{
         credentials::{CredentialsWish, Form},
         information::Facts,
@@ -70,6 +71,10 @@ const ASK_ABOVE: usize = 500;
 #[cfg(windows)]
 const TOO_LONG: &str = "What is on the clipboard is longer than the 10,000 characters that can be \
                         typed.";
+/// A key that arrives in a window so long after Windows last asked about one
+/// was not asked about.
+#[cfg(windows)]
+const UNASKED: Duration = Duration::from_secs(2);
 /// How long the session gets to say goodbye when the window is closed.
 const GOODBYE: Duration = Duration::from_secs(3);
 
@@ -118,6 +123,7 @@ pub struct Plan {
     pub record: Option<Record<BufWriter<File>>>,
     /// Opens with the Statistics overlay.
     pub statistics: bool,
+    pub full_screen: bool,
     /// Every monitor but the first gets a window of its own, for measuring.
     pub pop_out: bool,
     /// When it is to close by itself, for measuring.
@@ -222,6 +228,7 @@ pub struct App {
     /// Counts input, and when it was made, until the device has done it.
     inputs: u64,
     waiting: VecDeque<(u64, i64)>,
+    keys: Counted,
     pub report: Report,
     began: i64,
     /// Why there is no window.
@@ -289,6 +296,7 @@ impl App {
             used: None,
             inputs: 0,
             waiting: VecDeque::new(),
+            keys: Counted::default(),
             report: Report::default(),
             began: now_us(),
             trouble: None,
@@ -337,6 +345,7 @@ impl App {
         };
         let view = View {
             statistics: main && self.plan.statistics,
+            full_screen: main && self.plan.full_screen,
             ..View::default()
         };
         let mut pane = Pane::new(gpu, surface, window, shows, main, view)?;
@@ -349,7 +358,6 @@ impl App {
         }
         self.panes.push(pane);
         self.leave_out();
-        self.keys();
         Ok(())
     }
 
@@ -448,8 +456,9 @@ impl App {
         self.redraw();
     }
 
-    fn scene<'a>(&'a self, message: Option<&'a Message>) -> Scene<'a> {
+    fn scene<'a>(&'a self, message: Option<&'a Message>, hint: Option<Why>) -> Scene<'a> {
         Scene {
+            hint: hint.map(Why::text),
             displays: &self.displays,
             popped: &self.choice.popped,
             latest: &self.latest,
@@ -675,7 +684,6 @@ impl App {
                 for pane in &mut self.panes {
                     pane.pressed.clear();
                 }
-                self.keys();
             }
             Event::Device(device) => {
                 self.device.clone_from(&device.name);
@@ -698,7 +706,11 @@ impl App {
             Event::CursorMoved(at) => {
                 self.cursors.insert(at.display, at);
             }
-            Event::InputDone(number, at) => {
+            Event::InputDone(number, at, refused) => {
+                if self.keys.done(number, refused) {
+                    tracing::debug!(tag = number, refused, "the device has dealt with a key");
+                    self.report.keys = Some(self.keys.text());
+                }
                 while let Some((n, made)) = self.waiting.pop_front_if(|(n, _)| *n <= number) {
                     if let Some(at) = at.filter(|_| n == number) {
                         self.stats.input_done(now_us(), (at - made).max(0));
@@ -762,10 +774,7 @@ impl App {
             }
             Event::Transfer(transfer) => self.files.transfer(transfer),
             Event::FileFailed(outcome) => self.files.failed(&outcome),
-            Event::Exists(exists) => {
-                self.files.exists(exists);
-                self.keys();
-            }
+            Event::Exists(exists) => self.files.exists(exists),
             Event::Folder(folder) => {
                 if let Some(next) = self.files.folder(folder) {
                     self.next(next);
@@ -1068,7 +1077,6 @@ impl App {
             main.window.focus_window();
         }
         self.next(next);
-        self.keys();
         self.redraw();
     }
 
@@ -1093,7 +1101,6 @@ impl App {
             CredentialsWish::Send => self.tell(SendCredentials {}),
             CredentialsWish::Forget => self.tell(ForgetCredentials {}),
         }
-        self.keys();
         self.redraw();
     }
 
@@ -1223,10 +1230,7 @@ impl App {
         };
         match text.chars().count() {
             n if n > wire::remote::MAX_TYPED => self.say_notice(TOO_LONG),
-            n if n > ASK_ABOVE => {
-                self.asking = Some(Asking::Type(text));
-                self.keys();
-            }
+            n if n > ASK_ABOVE => self.asking = Some(Asking::Type(text)),
             _ => self.tell(TypeText { text }),
         }
     }
@@ -1277,7 +1281,6 @@ impl App {
             pane.pressed.clear();
             pane.moved = false;
         }
-        self.keys();
         let _ = self.say.send(Command::Note(wire::remote::Happened {
             what: What::SuspendInput.into(),
             on: Some(on),
@@ -1286,17 +1289,63 @@ impl App {
         self.redraw();
     }
 
-    /// The keyboard is the device's while there is a picture to type at.
+    /// Why keys stay here, although there is a session.
+    fn typing(&self) -> Option<Why> {
+        Typing {
+            question: self.asking.is_some() || !self.files.asked.is_empty(),
+            folders: self.files.browser.is_some(),
+            form: self.panes.iter().any(|p| p.form.is_some()),
+            suspended: self.suspended,
+            freed: self.keys_freed,
+        }
+        .why()
+    }
+
+    /// The keyboard is the device's while there is a picture to type at. This is
+    /// asked after whatever has happened, and nowhere else.
+    #[cfg(windows)]
     fn keys(&self) {
-        #[cfg(windows)]
+        let theirs = self.state == State::Joined && self.typing().is_none();
         for pane in &self.panes {
-            if let Some(keyboard) = &pane.keyboard {
-                let asks = self.asking.is_some()
-                    || self.files.is_modal()
-                    || self.panes.iter().any(|p| p.form.is_some());
-                keyboard.take(self.acts() && !self.keys_freed && !asks);
+            if let Some(keyboard) = pane.keyboard.as_ref().filter(|k| k.taken() != theirs) {
+                tracing::debug!(theirs, why = ?self.typing(), "whose the keys are");
+                keyboard.take(theirs);
             }
         }
+    }
+
+    /// What is said to somebody who points at the picture and would type in
+    /// vain.
+    fn hint(&self, pane: &Pane) -> Option<Why> {
+        if self.state != State::Joined || !pane.is_over_picture() {
+            return None;
+        }
+        let elsewhere = || (!pane.window.has_focus()).then_some(Why::Elsewhere);
+        #[cfg(windows)]
+        let deaf = || (pane.deaf || pane.keyboard.is_none()).then_some(Why::Deaf);
+        #[cfg(not(windows))]
+        let deaf = || Some(Why::Deaf);
+        self.typing().or_else(elsewhere).or_else(deaf)
+    }
+
+    /// A key has arrived in a window, as any program gets it. That is right for
+    /// some, but if Windows has not asked our hook, it does not work any more,
+    /// and there has to be another.
+    #[cfg(windows)]
+    fn heard_key(&mut self, i: usize) {
+        let pane = &self.panes[i];
+        let silent = |k: &window::Keyboard| k.unasked_for() > UNASKED;
+        if !pane.keyboard.as_ref().is_some_and(silent) {
+            return;
+        }
+        tracing::warn!("Windows does not ask for keys any more: it is told again to");
+        self.panes[i].keyboard = None;
+        let window = self.panes[i].window.clone();
+        let keyboard = self.keyboard(&window);
+        let pane = &mut self.panes[i];
+        pane.keyboard = keyboard;
+        pane.deaf = true;
+        pane.redraw(Duration::ZERO);
     }
 
     /// The display somebody types at: the device gives keys to whatever has its
@@ -1314,6 +1363,9 @@ impl App {
 
     #[cfg(windows)]
     fn key(&mut self, pressed: window::Pressed) {
+        for pane in &mut self.panes {
+            pane.deaf = false;
+        }
         match pressed {
             window::Pressed::Key {
                 code,
@@ -1322,6 +1374,9 @@ impl App {
             } => {
                 let tag = self.tag();
                 let display = self.typed_at();
+                self.keys.sent(self.inputs);
+                self.report.keys = Some(self.keys.text());
+                tracing::debug!(down, tag = self.inputs, "a key is sent");
                 self.tell(wire::remote::KeyChanged {
                     display,
                     scan_code: code.into(),
@@ -1334,7 +1389,6 @@ impl App {
             window::Pressed::Freed => {
                 self.tell(ReleaseAll {});
                 self.keys_freed = true;
-                self.keys();
                 self.say_notice(
                     "The keyboard is this computer's again. Click the picture to type there.",
                 );
@@ -1394,7 +1448,6 @@ impl App {
         let Some((display, x, y)) = pane.pixel() else {
             return;
         };
-        self.keys();
         let tag = self.tag();
         self.tell(PointerButton {
             display,
@@ -1520,6 +1573,7 @@ impl App {
             },
         );
         lines.push(("Path", round));
+        lines.push(("Keys", self.keys.text()));
         if let Some(late) = self.hearing.as_ref().and_then(Hearing::delay_us) {
             self.report.sound.push(late);
             let text = format!("Heard {} ms after it is played", late / 1000);
@@ -1689,17 +1743,14 @@ impl App {
                 let _ = self.say.send(Command::NotNow);
             }
             (State::Ended(_), _) => event_loop.exit(),
-            (State::Joined, _) => {
-                match self.asking.take() {
-                    Some(Asking::End) if choice == 0 => event_loop.exit(),
-                    Some(Asking::Type(text)) if choice == 0 => self.tell(TypeText { text }),
-                    Some(Asking::Restart(safe_mode)) if choice == 0 => {
-                        let _ = self.say.send(Command::Restart(safe_mode));
-                    }
-                    _ => {}
+            (State::Joined, _) => match self.asking.take() {
+                Some(Asking::End) if choice == 0 => event_loop.exit(),
+                Some(Asking::Type(text)) if choice == 0 => self.tell(TypeText { text }),
+                Some(Asking::Restart(safe_mode)) if choice == 0 => {
+                    let _ = self.say.send(Command::Restart(safe_mode));
                 }
-                self.keys();
-            }
+                _ => {}
+            },
             _ => {}
         }
         self.redraw();
@@ -1715,7 +1766,8 @@ impl App {
         // in common.
         let mut pane = self.panes.remove(i);
         let message = self.message(&pane);
-        let drawn = pane.draw(&self.scene(message.as_ref()));
+        let hint = self.hint(&pane);
+        let drawn = pane.draw(&self.scene(message.as_ref(), hint));
         let (id, main, choosing) = (pane.window.id(), pane.main, pane.is_choosing());
         self.panes.insert(i, pane);
         if main && choosing != self.wanted.previews {
@@ -1741,7 +1793,6 @@ impl App {
                 for next in self.files.wish(wish) {
                     self.next(next);
                 }
-                self.keys();
                 self.redraw();
             }
             Wish::Credentials(wish) => self.credentials(wish),
@@ -1753,7 +1804,6 @@ impl App {
             Wish::SecureAttention => self.tell(SecureAttention {}),
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));
-                self.keys();
                 self.redraw();
             }
             Wish::TypeClipboard => self.type_clipboard(),
@@ -1798,7 +1848,6 @@ impl App {
             Shows::One(display) if !pane.main => self.put_back(display),
             _ if self.panes.len() > 1 && self.state == State::Joined => {
                 self.asking = Some(Asking::End);
-                self.keys();
                 self.redraw();
             }
             _ => event_loop.exit(),
@@ -1974,8 +2023,16 @@ impl ApplicationHandler<Happened> for App {
                 ..
             } => {
                 pane.pointer = (x as f32, y as f32);
+                pane.pointed = true;
                 pane.moved = true;
             }
+            WindowEvent::CursorLeft { .. } => pane.pointed = false,
+            #[cfg(windows)]
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => self.heard_key(i),
             WindowEvent::MouseInput { state, button, .. } => {
                 // On its way there the pointer was here.
                 self.moves();
@@ -1997,6 +2054,8 @@ impl ApplicationHandler<Happened> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.moves();
+        #[cfg(windows)]
+        self.keys();
         // Windows tells of them one after the other.
         if !self.dropped.is_empty() {
             let dropped = std::mem::take(&mut self.dropped);

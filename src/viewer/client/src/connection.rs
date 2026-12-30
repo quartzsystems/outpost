@@ -134,8 +134,9 @@ pub enum Event {
     CursorShape(CursorShape),
     CursorMoved(CursorMoved),
     /// The device has acted on this input: its number, and when by this
-    /// machine's clock, once that can be said.
-    InputDone(u64, Option<i64>),
+    /// machine's clock, once that can be said; and whether its system did not
+    /// take it.
+    InputDone(u64, Option<i64>, bool),
     Notice(String),
     Usage(Usage),
     /// A small picture of a display that is not shown.
@@ -751,7 +752,8 @@ impl Coming {
                 }
             }
             Some(Body::InputDone(done)) => {
-                tell(Event::InputDone(done.number, self.clock.ours(done.done_us)));
+                let at = self.clock.ours(done.done_us);
+                tell(Event::InputDone(done.number, at, done.refused));
             }
             Some(Body::Notice(n)) => tell(Event::Notice(n.text)),
             Some(Body::Usage(u)) => tell(Event::Usage(u)),

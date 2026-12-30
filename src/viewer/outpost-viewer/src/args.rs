@@ -20,6 +20,7 @@ Outpost Viewer
   --software        have the device leave its hardware encoders alone
   --no-h264         have it use Outpost's own codec, as without H.264
   --pattern WxH     show a moving test pattern of this size instead of the screen
+  --full-screen     open in full screen
   --pop-out         give every monitor but the first a window of its own
   --headless        no window: check the pattern's pictures and say how it went
   --seconds N       stop after so long; 60 with --headless
@@ -33,6 +34,7 @@ pub struct Options {
     pub software: bool,
     pub no_h264: bool,
     pub pattern: Option<(u32, u32)>,
+    pub full_screen: bool,
     pub pop_out: bool,
     pub headless: bool,
     pub pictures: Option<u64>,
@@ -83,6 +85,7 @@ pub fn parse(arguments: &[String]) -> Result<What, String> {
             "--statistics" => options.statistics = true,
             "--software" => options.software = true,
             "--no-h264" => options.no_h264 = true,
+            "--full-screen" => options.full_screen = true,
             "--pop-out" => options.pop_out = true,
             "--headless" => options.headless = true,
             "--pattern" => {

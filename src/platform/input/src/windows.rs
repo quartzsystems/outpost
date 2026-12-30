@@ -30,7 +30,10 @@ use crate::{Act, Button, Error, Input};
 /// Num Lock's place in the PC's scan code set 1.
 const NUM_LOCK: u16 = 0x45;
 
-pub struct Session;
+pub struct Session {
+    /// What its input carries with it: [`crate::MARK`], or nothing.
+    pub mark: usize,
+}
 
 /// All displays together: where they begin and how large they are.
 #[derive(Debug, Clone, Copy)]
@@ -238,7 +241,15 @@ impl Input for Session {
             width: metric(SM_CXVIRTUALSCREEN),
             height: metric(SM_CYVIRTUALSCREEN),
         };
-        let inputs = inputs(act, desktop, metric(SM_SWAPBUTTON) != 0);
+        let mut inputs = inputs(act, desktop, metric(SM_SWAPBUTTON) != 0);
+        for input in &mut inputs {
+            // Both have it, in places of their own.
+            if input.r#type == INPUT_MOUSE {
+                input.Anonymous.mi.dwExtraInfo = self.mark;
+            } else {
+                input.Anonymous.ki.dwExtraInfo = self.mark;
+            }
+        }
         if inputs.is_empty() {
             return Ok(());
         }

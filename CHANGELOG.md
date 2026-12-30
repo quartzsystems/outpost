@@ -5,6 +5,13 @@ All notable changes to Outpost are recorded here. Add entries under
 
 ## Unreleased
 
+- What you type in the viewer reaches the device: Windows had not given the viewer any
+  key at all.
+- The viewer says why while typing does nothing on the device, as when a question is open
+  or its window is not in front. Its statistics count the keys that were sent and those the
+  device has confirmed.
+- `OUTPOST_LOG=debug` has the agents write more to their log, and `OUTPOST_LOG_FILE` has
+  the viewer write one.
 - The install script says what to set when the reverse proxy is on another machine, and
   how to let it through `firewalld` where that is running.
 

@@ -17,6 +17,10 @@ use std::{
     },
 };
 
+/// What all input made here carries with it, so that it can be told from what
+/// somebody does by hand, and from what other programs make.
+pub const MARK: usize = 0x4f55_5450;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Button {
     Left,
@@ -201,9 +205,16 @@ impl Input for Recorder {
 /// This session's mouse and keyboard.
 pub fn open() -> Box<dyn Input + Send> {
     #[cfg(windows)]
-    return Box::new(windows::Session);
+    return Box::new(windows::Session { mark: MARK });
     #[cfg(not(windows))]
     Box::new(Recorder::default())
+}
+
+/// The same, but nobody can tell it from a person's: for tests that use a
+/// program as people do.
+#[cfg(windows)]
+pub fn by_hand() -> Box<dyn Input + Send> {
+    Box::new(windows::Session { mark: 0 })
 }
 
 #[cfg(test)]

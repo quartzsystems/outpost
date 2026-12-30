@@ -59,6 +59,8 @@ pub struct Report {
     pub viewer: Vec<Usage>,
     /// How long input took until the device had acted on it, in microseconds.
     pub input: Vec<i64>,
+    /// What became of the keys that were typed, for people.
+    pub keys: Option<String>,
     /// How late sound was heard, now and then, in microseconds.
     pub sound: Vec<i64>,
     pub round_trip_us: i64,
@@ -135,6 +137,9 @@ impl fmt::Display for Report {
                 median as f64 / 1e3,
                 most as f64 / 1e3
             )?;
+        }
+        if let Some(keys) = &self.keys {
+            writeln!(f, "Keys       {keys}")?;
         }
         for notice in &self.notices {
             writeln!(f, "Notice     {notice}")?;

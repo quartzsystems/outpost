@@ -75,6 +75,8 @@ pub struct Message {
 
 /// What all windows have in common.
 pub struct Scene<'a> {
+    /// Why keys stay here although somebody points at the picture.
+    pub hint: Option<&'a str>,
     pub displays: &'a [Display],
     /// Those with a window of their own.
     pub popped: &'a [u32],
@@ -127,6 +129,9 @@ pub struct Pane {
     pub input: egui_winit::State,
     #[cfg(windows)]
     pub keyboard: Option<window::Keyboard>,
+    /// Windows had stopped to ask about keys, and has not asked since.
+    #[cfg(windows)]
+    pub deaf: bool,
     pub strip: Strip,
     /// Credentials that are asked for.
     pub form: Option<Form>,
@@ -135,6 +140,8 @@ pub struct Pane {
     pub desk: Desk,
     pub placed: Placed,
     pub pointer: (f32, f32),
+    /// The pointer is in this window.
+    pub pointed: bool,
     /// The pointer was moved, which the device is yet to be told.
     pub moved: bool,
     /// The interface has the pointer, not the picture.
@@ -181,6 +188,8 @@ impl Pane {
             input,
             #[cfg(windows)]
             keyboard: None,
+            #[cfg(windows)]
+            deaf: false,
             form: None,
             strip: Strip::default(),
             view,
@@ -188,6 +197,7 @@ impl Pane {
             desk: Desk::default(),
             placed: Placed::default(),
             pointer: (0.0, 0.0),
+            pointed: false,
             moved: false,
             over_interface: false,
             pressed: Vec::new(),
@@ -226,6 +236,12 @@ impl Pane {
     /// Whether the pointer is at the device's screen.
     pub fn at_picture(&self) -> bool {
         !self.over_interface && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
+    }
+
+    /// Whether somebody points at the picture, also while a question keeps
+    /// what is done there from the device.
+    pub fn is_over_picture(&self) -> bool {
+        self.pointed && !self.at_panel() && self.desk.has(&self.placed, self.pointer)
     }
 
     /// Whether the pointer is at a part of the interface now: it may have come
@@ -408,6 +424,9 @@ impl Pane {
             if let Some(text) = scene.notice {
                 overlay::notice(&context, text);
                 context.request_repaint_after(Duration::from_millis(500));
+            }
+            if let Some(text) = scene.hint {
+                overlay::hint(&context, text, scene.notice.is_some());
             }
             let informs = self.strip.open == Some(toolbar::INFORMATION);
             if self.view.statistics || informs {

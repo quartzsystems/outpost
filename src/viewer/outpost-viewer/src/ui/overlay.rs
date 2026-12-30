@@ -76,6 +76,22 @@ pub fn notice(context: &Context, text: &str) {
         });
 }
 
+/// Why typing does nothing at the device, for as long as that is so; above a
+/// notice if there is one.
+pub fn hint(context: &Context, text: &str, above: bool) {
+    let up = if above { -76.0 } else { -24.0 };
+    Area::new(Id::unique("hint"))
+        .order(Order::Middle)
+        .interactable(false)
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, up))
+        .show(context, |ui| {
+            card().inner_margin(theme::SM).show(ui, |ui| {
+                ui.set_max_width(520.0);
+                ui.label(RichText::new(text).color(Color32::WHITE));
+            });
+        });
+}
+
 /// What the Statistics overlay shows.
 #[derive(Default)]
 pub struct Numbers {
