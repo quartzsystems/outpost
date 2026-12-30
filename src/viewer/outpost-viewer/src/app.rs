@@ -1144,7 +1144,7 @@ impl App {
         // A new one each time: the one before may be on its way to the screen.
         let latest = Latest {
             count: self.pictures,
-            texture: gpu.write_to(None, &bitmap),
+            texture: Some(gpu.write_to(None, &bitmap)),
             pixels: Pixels::Memory(bitmap),
         };
         self.previews.insert(preview.display, latest);

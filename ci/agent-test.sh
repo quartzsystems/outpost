@@ -957,9 +957,12 @@ remote_sessions() {
   local link
   link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
   "$work/outpost-viewer.exe" "$link" --pattern 1280x720 --seconds 15 \
-    --record "$(cygpath -w "$work/shown.csv")" || fail "the window did not open, or not for long"
+    --record "$(cygpath -w "$work/shown.csv")" | tee "$work/session" ||
+    fail "the window did not open, or not for long"
   echo "$(wc -l < "$work/shown.csv") pictures were shown"
-  [ "$(wc -l < "$work/shown.csv")" -gt 30 ] || fail "the window showed next to nothing"
+  [ "$(wc -l < "$work/shown.csv")" -gt 15 ] || fail "the window showed next to nothing"
+  # Without a graphics adapter, as here, pictures must not pile up.
+  awk '$1 == "Viewer" { exit !($6 < 400) }' "$work/session" || fail "the viewer took 400 MB or more"
   wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
 
   say "without a session"

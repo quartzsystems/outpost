@@ -4,7 +4,15 @@
 
 //! Drawing a window: the picture, and the interface over it.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 use capture::{Bitmap, Pixels};
 use egui::{ClippedPrimitive, TextureId, TexturesDelta};
@@ -27,6 +35,10 @@ const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
 /// set aside at the start: the default of a million took 175 MB, for the few
 /// dozen a viewer has.
 const BINDINGS: u32 = 4096;
+/// So many times a window may have been drawn without the adapter being done
+/// with it. One that is slow, as Windows' own in place of a real one, would
+/// otherwise be further and further behind, and each time holds a picture.
+const UNFINISHED: u32 = 3;
 
 /// The graphics adapter, for all windows: the driver sets memory aside for each
 /// that uses it.
@@ -41,8 +53,8 @@ pub struct Gpu {
         Arc<std::sync::Mutex<window::Writer>>,
         RefCell<window::Opener>,
     )>,
-    /// For pictures from memory, by their display.
-    copies: RefCell<HashMap<u32, wgpu::Texture>>,
+    /// For pictures from memory, by their display, and which one it is.
+    copies: RefCell<HashMap<u32, (u64, wgpu::Texture)>>,
     /// The adapter, for people.
     pub name: String,
 }
@@ -163,10 +175,12 @@ impl Gpu {
     }
 
     /// A picture as every window can draw it, for as long as the picture is
-    /// kept.
-    pub fn texture(&self, decoded: &Decoded) -> Result<wgpu::Texture, String> {
+    /// kept. One in memory is brought to the adapter only when it is drawn:
+    /// what is brought there and not drawn, as while the window is minimized,
+    /// would pile up.
+    pub fn texture(&self, decoded: &Decoded) -> Result<Option<wgpu::Texture>, String> {
         match &decoded.pixels {
-            Pixels::Memory(bitmap) => Ok(self.write(decoded.display, bitmap)),
+            Pixels::Memory(_) => Ok(None),
             #[cfg(windows)]
             Pixels::Texture(texture) => {
                 let (_, opener) = self
@@ -174,15 +188,21 @@ impl Gpu {
                     .as_ref()
                     .ok_or("a picture from another adapter")?;
                 let opened = opener.borrow_mut().open(texture, decoded.done);
-                opened.map(|t| (*t).clone()).map_err(|e| e.to_string())
+                opened
+                    .map(|t| Some((*t).clone()))
+                    .map_err(|e| e.to_string())
             }
         }
     }
 
-    fn write(&self, display: u32, bitmap: &Bitmap) -> wgpu::Texture {
+    /// Brings a display's picture there, once for all windows.
+    fn write(&self, display: u32, count: u64, bitmap: &Bitmap) -> wgpu::Texture {
         let mut copies = self.copies.borrow_mut();
-        let texture = self.write_to(copies.remove(&display), bitmap);
-        copies.insert(display, texture.clone());
+        let texture = match copies.remove(&display) {
+            Some((is, texture)) if is == count => texture,
+            before => self.write_to(before.map(|(_, t)| t), bitmap),
+        };
+        copies.insert(display, (count, texture.clone()));
         texture
     }
 
@@ -234,6 +254,8 @@ pub struct Canvas {
     /// The pictures it has, by their display: which one it is, and the picture
     /// itself, which must stay for as long as it is shown.
     shown: HashMap<u32, (TextureId, u64, Pixels)>,
+    /// How often it was drawn and the adapter is not done with that.
+    unfinished: Arc<AtomicU32>,
 }
 
 impl Canvas {
@@ -275,7 +297,16 @@ impl Canvas {
             config,
             renderer,
             shown: HashMap::new(),
+            unfinished: Arc::default(),
         }
+    }
+
+    /// Whether the adapter has enough to do for this window, so that it is
+    /// better drawn a little later, with what is newest then.
+    pub fn is_behind(&self) -> bool {
+        // An adapter that is lost has nothing more to do.
+        let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+        self.unfinished.load(Ordering::Relaxed) >= UNFINISHED
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -296,11 +327,23 @@ impl Canvas {
 
     /// Takes a display's picture, to be drawn from now on; `count` tells its
     /// pictures apart.
-    pub fn picture(&mut self, display: u32, count: u64, texture: &wgpu::Texture, pixels: &Pixels) {
+    pub fn picture(
+        &mut self,
+        display: u32,
+        count: u64,
+        texture: Option<&wgpu::Texture>,
+        pixels: &Pixels,
+    ) {
         let before = self.shown.get(&display).map(|(id, count, _)| (*id, *count));
         if before.is_some_and(|(_, c)| c == count) {
             return;
         }
+        let texture = match (texture, pixels) {
+            (Some(texture), _) => texture.clone(),
+            (None, Pixels::Memory(bitmap)) => self.gpu.write(display, count, bitmap),
+            #[cfg(windows)]
+            (None, Pixels::Texture(_)) => return,
+        };
         let view = texture.create_view(&TextureViewDescriptor::default());
         let device = &self.gpu.device;
         let id = if let Some((id, _)) = before {
@@ -397,6 +440,11 @@ impl Canvas {
         }
         buffers.push(encoder.finish());
         self.gpu.queue.submit(buffers);
+        self.unfinished.fetch_add(1, Ordering::Relaxed);
+        let unfinished = self.unfinished.clone();
+        self.gpu.queue.on_submitted_work_done(move || {
+            unfinished.fetch_sub(1, Ordering::Relaxed);
+        });
         self.gpu.queue.present(target);
         true
     }

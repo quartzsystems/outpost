@@ -42,6 +42,8 @@ const EDGE: f32 = 4.0;
 /// Nothing is drawn sooner after the last time than this.
 /// The display does not hold drawing up, so something else has to.
 pub const PACE: Duration = Duration::from_millis(8);
+/// Before a graphics adapter that has enough to do is looked at again.
+const BEHIND: Duration = Duration::from_millis(4);
 /// The Statistics overlay is kept up to date this often.
 pub const COUNT_EVERY: Duration = Duration::from_millis(500);
 
@@ -56,7 +58,8 @@ pub enum Shows {
 /// The newest picture of a display.
 pub struct Latest {
     pub count: u64,
-    pub texture: wgpu::Texture,
+    /// `None` for one in memory.
+    pub texture: Option<wgpu::Texture>,
     pub pixels: Pixels,
 }
 
@@ -273,7 +276,7 @@ impl Pane {
         for (id, latest) in scene.latest.iter().chain(small) {
             if all || desk.displays.iter().any(|d| d.id == *id) {
                 self.canvas
-                    .picture(*id, latest.count, &latest.texture, &latest.pixels);
+                    .picture(*id, latest.count, latest.texture.as_ref(), &latest.pixels);
             }
         }
     }
@@ -294,6 +297,10 @@ impl Pane {
     }
 
     pub fn draw(&mut self, scene: &Scene<'_>) -> Drawn {
+        if self.canvas.is_behind() {
+            self.draw_again = Some(Instant::now() + BEHIND);
+            return Drawn::default();
+        }
         self.collect(scene);
         let input = self.input.take_egui_input(&self.window);
         let context = self.context.clone();
