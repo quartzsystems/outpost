@@ -40,8 +40,8 @@ use windows::{
                 UIA_ListItemControlTypeId, UIA_NamePropertyId,
             },
             WindowsAndMessaging::{
-                FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SWP_SHOWWINDOW,
-                SetWindowPos,
+                FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SW_MINIMIZE,
+                SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
             },
         },
     },
@@ -147,6 +147,24 @@ fn told() -> PathBuf {
 /// The same as `says` for the system account, which a device's helper is: it
 /// starts one in the session of whoever is signed in, as the service does.
 fn system_says(at: (i32, i32), wanted: &Below) {
+    let wanted = format!("{wanted:?}");
+    for _ in 0..2 {
+        if system_said(at).0 == wanted {
+            return;
+        }
+        // Windows 11 opens a terminal now and then, over what is looked at.
+        let terminal = w!("CASCADIA_HOSTING_WINDOW_CLASS");
+        if let Ok(window) = unsafe { FindWindowW(terminal, PCWSTR::null()) } {
+            let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
+        }
+        sleep(Duration::from_secs(1));
+    }
+    let (said, all) = system_said(at);
+    assert_eq!(said, wanted, "{all}");
+}
+
+/// What the system account says of a point, and all that its test wrote.
+fn system_said(at: (i32, i32)) -> (String, String) {
     let _gone = Gone(told());
     let _ = fs::remove_dir_all(told());
     fs::create_dir(told()).unwrap();
@@ -164,7 +182,7 @@ fn system_says(at: (i32, i32), wanted: &Below) {
     shell(&format!("Unregister-ScheduledTask {TASK} -Confirm:$false"));
     let read = |name| fs::read_to_string(told().join(name)).unwrap_or_default();
     eprintln!("the system account at {at:?}: {}", read("log"));
-    assert_eq!(read("said"), format!("{wanted:?}"), "{}", read("done"));
+    (read("said"), read("done"))
 }
 
 #[test]

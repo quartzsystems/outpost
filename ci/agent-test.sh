@@ -967,7 +967,10 @@ drop_on_explorer() {
       [DllImport(`"user32.dll`")] public static extern IntPtr WindowFromPoint(long at);
       [DllImport(`"user32.dll`")] public static extern IntPtr GetAncestor(IntPtr window, uint which);
       [DllImport(`"user32.dll`", CharSet = CharSet.Unicode)]
-      public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int most);"
+      public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int most);
+      [DllImport(`"user32.dll`", CharSet = CharSet.Unicode)]
+      public static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int most);
+      [DllImport(`"user32.dll`")] public static extern bool PostMessage(IntPtr window, uint what, IntPtr a, IntPtr b);"
     $width = [Outpost.Windows]::GetSystemMetrics(0)
     $height = [Outpost.Windows]::GetSystemMetrics(1)
     foreach ($i in 1..40) {
@@ -979,14 +982,21 @@ drop_on_explorer() {
       if ($window) { break }
     }
     if (-not $window) { throw "File Explorer shows no such window" }
-    # Over all of the screen and above everything, -1, so that its middle is there.
-    [void][Outpost.Windows]::SetWindowPos([IntPtr]$window.HWND, [IntPtr](-1), 0, 0, $width, $height - 60, 0x40)
-    Start-Sleep 2
     $middle = [long]($width / 2) + ([long]($height / 2) -shl 32)
-    $there = [Outpost.Windows]::GetAncestor([Outpost.Windows]::WindowFromPoint($middle), 2)
-    $class = New-Object System.Text.StringBuilder 256
-    [void][Outpost.Windows]::GetClassName($there, $class, 256)
-    "in the middle is a $class, the folder has $($window.HWND) and this is $there"' ||
+    foreach ($i in 1..5) {
+      # Over all of the screen and above everything, -1, so that its middle is there.
+      [void][Outpost.Windows]::SetWindowPos([IntPtr]$window.HWND, [IntPtr](-1), 0, 0, $width, $height - 60, 0x40)
+      Start-Sleep 2
+      $there = [Outpost.Windows]::GetAncestor([Outpost.Windows]::WindowFromPoint($middle), 2)
+      $class = New-Object System.Text.StringBuilder 256
+      $title = New-Object System.Text.StringBuilder 256
+      [void][Outpost.Windows]::GetClassName($there, $class, 256)
+      [void][Outpost.Windows]::GetWindowText($there, $title, 256)
+      "in the middle is a $class, the folder has $($window.HWND) and this is $there, $title"
+      # The runner shows a dialog box of its own now and then: it is closed.
+      if ("$class" -ne "#32770") { break }
+      [void][Outpost.Windows]::PostMessage($there, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    }' ||
     fail "File Explorer did not open"
   link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
   "$work/outpost-viewer.exe" "$link" --headless --drop "$(cygpath -w "$work/letter.txt")" --seconds 40 |
