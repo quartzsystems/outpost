@@ -662,7 +662,12 @@ async fn what_is_printed_there_arrives_here(pool: PgPool) {
             matches!(e, Event::State(State::Joined)).then_some(())
         })
         .await;
-    let blob = viewer.whole(Kind::Printed).await;
+    let mut blob = viewer.whole(Kind::Printed).await;
+    // So does the one before, by its number, if the device had not yet heard
+    // that it arrived. The viewer's window knows it by that.
+    if blob.number == numbers[1] {
+        blob = viewer.whole(Kind::Printed).await;
+    }
     assert_eq!(
         (blob.name.as_str(), blob.data.len()),
         ("Another book", 60 << 20)
