@@ -53,18 +53,20 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `database/db` | Pool, repositories (plain SQL via `sqlx::query!`), migrations, instance keys | `model`, `vault` |
 | `server/http` | What `api`, `rmm` and `remote` share: problem+json errors, extractors, the session a handler reads, the client's address, rate limits, the hub of connected agents, and the mailer | `signing`, `wire`, `db`, `model`, `authz`, `vault` |
 | `rmm/rmm` | The RMM component: devices, policies, metrics, inventory, alerts and their email, tasks, jobs, schedules, terminals, packages, groups of devices, updates and exclusions | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
-| `remote/remote` | The remote desktop component: sessions between viewers and devices, their tickets, orders and records, and the relay between the two |
-| `remote/session` | What a session's two ends share: the key exchange and the sealed channel, frames and copied text in parts, the rate, clocks and their comparison | `signing`, `wire` | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `remote/remote` | The remote desktop component: sessions between viewers and devices, their tickets, orders and records, whose credentials are stored where, and the relay between the two | `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
+| `remote/session` | What a session's two ends share: the key exchange and the sealed channel, frames and copied text in parts, the rate, what travels behind the pictures and how much of it, clocks and their comparison | `signing`, `wire` |
+| `remote/files` | Files and folders from one end of a session to the other: reading, writing beside the destination, hashes, and going on after a break | `session`, `wire` |
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
-| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode and keeping it awake. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
+| `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode, keeping it awake, and the printer of a remote session. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
 | `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none, and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
 | `platform/video` | H.264 through Media Foundation, hardware first; Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
 | `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard, and one that only writes down what it was told | `platform/service` |
-| `platform/window` | What the viewer's window needs of Windows: the keyboard before Windows takes it, and pictures shared between two graphics interfaces | nothing |
+| `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
+| `platform/window` | What the viewer's window needs of Windows: the keyboard before Windows takes it, pictures shared between two graphics interfaces, windows to be shown to somebody else, and printing a PDF | `platform/capture` |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
@@ -72,11 +74,11 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
 | `agent/patcher` | A device's updates: assessing, downloading, installing and restarting by the policy or when asked, and what is told of it | `agent`, `core/patching`, `platform/facts`, `platform/updates`, `signing`, `wire` |
 | `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
-| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals`; `capture`, `video`, `input`, `session` |
+| `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals`; `capture`, `video`, `input`, `sound`, `session`, `files` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
 | `agent/sim` | Simulated devices for the tests and the load test | `core/patching`, `session`, `signing`, `wire` |
-| `viewer/client` | A viewer without its window: the link, the connection, the statistics, and a headless one that checks the test pattern | `link`, `session`, `video`, `signing`, `wire` |
-| `viewer/outpost-viewer` | The viewer: window, drawing, toolbar, its place on a computer, updating itself | `client`, `platform/window`, `update` |
+| `viewer/client` | A viewer without its window: the link, the connection, the statistics, and a headless one that checks the test pattern | `link`, `session`, `files`, `video`, `signing`, `wire` |
+| `viewer/outpost-viewer` | The viewer: window, drawing, toolbar, its place on a computer, updating itself | `client`, `platform/window`, `platform/sound`, `update` |
 
 `core/` and `security/` crates do no network or database I/O and do not depend on
 axum or sqlx, so they are unit-tested without a database.
@@ -373,7 +375,46 @@ when the process is gone: a blocked input, a window, a request for power. So no 
 ending leaves any of it behind, a killed helper included. The device says how each switch
 is, and the viewer shows that and not the click. The service remembers what is wished for
 the next helper, and tells the server what was used, which `remote_session_events` keeps:
-what and when, never what was copied or typed.
+what and when, never what was copied or typed. Of files it keeps the path on the device, the
+size and the hash, of printing the number of pages. A transfer that is over is in the audit
+log as well, whatever ended it.
+
+**What travels behind the pictures.** Files, copied pictures, screenshots and printed pages
+share the sealed channel with the screen and may not make it wait. Pictures, input and sound
+go first. The rest is sent only while there is nothing else to send, and only so much is on
+its way at a time that it hardly waits anywhere: whoever takes it says how much has come,
+and as soon as that takes longer than the quickest lately, less is sent (`session::bulk`).
+Its kinds take turns by weight, so a screenshot does not wait for a file. None of it is
+stored on the server or can be read there.
+
+**Files** are read and written by the service, as the system account. Each is written beside
+its destination under a temporary name and put in its place when all of it has come and its
+SHA-256 is the one the sender worked out. The side that writes notes on its
+disk where a file may be there in part and which large one was last, so a transfer goes on
+after a lost connection or a restart of the device. What is there in part is removed when the
+transfer or the session is over, and what a crash left when the agent starts.
+
+**Credentials** a technician stores are sealed by Windows' data protection for the machine,
+bound to the technician's id, in a folder that only the system account may read. The signed
+order says whose session it is, so another technician's session does not see them. Nothing
+can ask for them back: the one thing that uses them is Send To Screen, which looks for the
+fields of a sign-in screen or elevation prompt and types each where it belongs. The server
+knows only who has some on which device (`remote_credentials`). From the web UI it orders a
+device to forget them, signed like every order (`Purpose::ForgetCredentials`); one that is
+offline is told when it connects.
+
+**Printing.** Outpost has no driver. While Activate Remote Printing is on there is a printer
+that uses Windows' own PDF driver and writes to one file, in a folder that only the system
+account may read. The agent takes each finished file away, sends it and keeps it until the
+viewer says that it has it. The printer is the one thing in a session that Windows would keep
+after a crash, so the service has it and not the helper, and removes it when the session
+ends, when the agent starts and when it is uninstalled.
+
+**Sound** is what the default output plays, recorded in the helper as it is played, in Opus
+packets of 20 ms. It is dropped before a picture has to wait for it. **Share My Desktop** is
+the session's picture turned around: the viewer captures a monitor or a window, without its
+own windows, and encodes; the helper decodes and draws it in a window that takes no input
+for the technician's computer.
 
 **Restarting.** The viewer asks the server, which looks at the user's rights, writes the audit
 log and signs an order for one restart of this device in this session. The device notes on

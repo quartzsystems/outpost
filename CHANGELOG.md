@@ -65,6 +65,16 @@ All notable changes to Outpost are recorded here. Add entries under
 - Remote desktop works on Windows Server without Media Foundation, with a codec of
   Outpost's own.
 - The viewer uses less than half the memory it did.
+- File Transfer in a remote desktop session: files and folders of any size, both ways, also by
+  dropping them onto the window. A transfer goes on after a lost connection or a restart.
+- Credentials can be stored on a device, for one technician only and never on the server, and
+  typed into its sign-in screen. The device's Remote Sessions tab says who has some there.
+- Print from the device on the technician's printer, hear what the device plays, show the
+  technician's monitor or a window to the person at the device, and take screenshots at full
+  resolution.
+- The shared clipboard carries pictures as well as text.
+- A session's page lists what was transferred, printed, shared and stored; transfers are in
+  the Activity Logs.
 - The server may hold up to 65,536 open files, for the agents' connections.
 - A server short of memory no longer calls a right password wrong when signing in; it
   answers with an error.

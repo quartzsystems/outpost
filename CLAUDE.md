@@ -3,8 +3,8 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md`, `docs/R0.md` and
-`docs/R1.md` the ones after it;
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md` and `docs/R0.md` to
+`docs/R2.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
@@ -36,7 +36,7 @@ logos or their UI assets anywhere in code, docs or UI.
 - **Agents.** What runs on devices is in `src/agent` and `src/platform` and never
   depends on the server's crates; neither does the viewer in `src/viewer`. `unsafe` is
   allowed only in `platform/service`, `platform/pty`, `platform/updates`, `platform/capture`,
-  `platform/video`, `platform/input` and `platform/window`, each block with a `SAFETY` comment. A device does nothing the server
+  `platform/video`, `platform/input`, `platform/sound` and `platform/window`, each block with a `SAFETY` comment. A device does nothing the server
   has not signed (`signing::Command`), and starts a run once at most. Never generate, read or ask for the agent signing key's
   private half; tests make throwaway keys.
 - **Components.** RMM code goes in `src/rmm`, remote desktop code in `src/remote`.
@@ -103,7 +103,10 @@ src/platform/video   H.264 through the system's codecs; Outpost's own codec, for
                      is none; also one that passes pixels on
 src/platform/input   mouse, keyboard, blocking them, the clipboard; also one that only writes
                      down
-src/platform/window  what the viewer needs of Windows: keyboard hook, shared pictures
+src/platform/sound   what a device plays, playing it, and Opus; also one that plays a tone to
+                     nobody
+src/platform/window  what the viewer needs of Windows: keyboard hook, shared pictures, windows
+                     to share, printing
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log

@@ -317,9 +317,29 @@ SmartScreen warns about the download (More info, Run anyway).
   end the first with Ctrl+Alt+Del. Do not rely on the second for anything secret: if it
   cannot be kept up, it goes off and the viewer says so. It needs Windows 10 version 2004 or
   later. Everything you switch on is undone when the session ends, however it ends.
-- **Share Clipboard** is on from the start: text you copy on one side, up to 1 MB, can be
-  pasted on the other. What was copied before you connected is not sent, nor what a password
+- **Share Clipboard** is on from the start: text you copy on one side, up to 1 MB, and
+  pictures, up to 20 MB, can be pasted on the other. What was copied before you connected is not sent, nor what a password
   manager marks as not to be kept.
+- **File Transfer** sends files and folders to the device and receives them from it, of any
+  size. You can also drop them onto the session's window. They are read and written on the
+  device with the system account's rights. A transfer goes on by itself after a lost
+  connection or Reboot and Reconnect, and leaves nothing half written when it ends for good.
+- **Manage Credentials**, under Essentials: **Prompt For Storage** keeps a user name and
+  password on that device, for you only, and **Send To Screen** types them into its sign-in
+  screen, lock screen or elevation prompt. They are encrypted on the device and never reach
+  the Outpost server; nobody can read them out again. The device's **Remote Sessions** tab
+  says who has some stored, and somebody with `devices.manage` can have them forgotten.
+  Removing or archiving the device's agent removes them too.
+- **Activate Remote Printing**, under Essentials, adds the printer **Outpost Remote Printer**
+  to the device. What is printed to it during the session appears in the viewer, to print on
+  your own printer or save as PDF. It uses **Microsoft Print to PDF**, which Windows has unless
+  somebody removed that feature; then the switch says so. Documents printed at the same
+  moment arrive about 10 seconds apart.
+- **Share My Desktop**, under View, shows one of your monitors or windows to whoever is at the
+  device. They can only look, and can close it. Your viewer's own windows are left out.
+- **Capture** takes a screenshot of a monitor at full resolution, to a file or your clipboard.
+  **Sound** plays what the device plays, and is off until you switch it on. **Information**
+  says what the device and the session are.
 - **Reboot and Reconnect** restarts the device and brings the picture back by itself, for which
   the device has 10 minutes. It also needs the permission `devices.manage`. **To Safe Mode**
   starts Windows in safe mode with networking, once. It is refused if the device has no
@@ -328,7 +348,8 @@ SmartScreen warns about the download (More info, Run anyway).
   somebody is connected to, and its **Remote Sessions** tab says who was, when and how it
   ended, and can end one that runs. A session whose connection is lost
   goes on if it is back within 30 seconds.
-- A session's page, opened from that tab, lists what was used in it and when.
+- A session's page, opened from that tab, lists what was used in it and when, and every file
+  that was transferred, with its size and SHA-256. Transfers are in the Activity Logs too.
 - Keys such as Alt+Tab and the Windows key go to the device while its window is in front.
   Ctrl+Alt+Shift+Q gives them back to your computer; clicking the picture passes them on
   again. Ctrl+Alt+Del is under Essentials.
@@ -392,7 +413,8 @@ On the device, with administrator or root rights:
 | macOS | `sudo /Library/Outpost/outpost-setup uninstall` |
 | Linux | `sudo /opt/outpost-agent/outpost-setup uninstall` |
 
-This removes both services and everything they stored. On Windows it first puts Windows
+This removes both services and everything they stored, credentials for remote sessions
+included. On Windows it first puts Windows
 Update's settings back to what they were, with or without a connection; if it cannot, it
 says why and removes nothing. The device stays in the list as
 offline; **Archive** on its page takes it off. Archiving also locks the device out: its
