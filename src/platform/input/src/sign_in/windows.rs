@@ -30,10 +30,11 @@ use windows::{
         UI::{
             Accessibility::{
                 CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCondition,
-                IUIAutomationElement, TreeScope_Descendants, TreeScope_Subtree,
-                UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
-                UIA_IsEnabledPropertyId, UIA_IsKeyboardFocusablePropertyId,
+                IUIAutomationElement, IUIAutomationValuePattern, TreeScope_Descendants,
+                TreeScope_Subtree, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId,
+                UIA_EditControlTypeId, UIA_IsEnabledPropertyId, UIA_IsKeyboardFocusablePropertyId,
                 UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_PROPERTY_ID,
+                UIA_ValuePatternId,
             },
             WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
         },
@@ -47,18 +48,28 @@ use crate::Error;
 /// For an answer to a question; the programs themselves have less.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(4);
 const PROGRAMS_WITHIN_MS: u32 = 1_500;
-const FOCUSED_WITHIN: Duration = Duration::from_millis(500);
+const FOCUSED_WITHIN: Duration = Duration::from_millis(1500);
+/// It has to stay there for so long: a click that the program has yet to take
+/// moves it away again.
+const STAYS: Duration = Duration::from_millis(100);
 /// The name is looked for this far around the password.
 const AROUND: usize = 6;
 
 enum Ask {
     Look,
     Focus(Field),
+    Name,
+}
+
+enum Answer {
+    Is(Prompt),
+    Done,
+    Name(Option<String>),
 }
 
 pub struct Screen {
     ask: Sender<Ask>,
-    answers: Receiver<std::result::Result<Prompt, String>>,
+    answers: Receiver<std::result::Result<Answer, String>>,
 }
 
 impl Screen {
@@ -70,8 +81,9 @@ impl Screen {
             for ask in asked {
                 let done = match &mut looker {
                     Ok(l) => match ask {
-                        Ask::Look => l.look(),
-                        Ask::Focus(field) => l.focus(field).map(|()| Prompt::Unknown),
+                        Ask::Look => l.look().map(Answer::Is),
+                        Ask::Focus(field) => l.focus(field).map(|()| Answer::Done),
+                        Ask::Name => Ok(Answer::Name(l.text())),
                     },
                     Err(e) => Err(e.clone()),
                 };
@@ -83,7 +95,7 @@ impl Screen {
         Self { ask, answers }
     }
 
-    fn ask(&mut self, ask: Ask) -> std::result::Result<Prompt, Error> {
+    fn ask(&mut self, ask: Ask) -> std::result::Result<Answer, Error> {
         let gone = || Error("the screen cannot be looked at".into());
         self.ask.send(ask).map_err(|_| gone())?;
         match self.answers.recv_timeout(ANSWERS_WITHIN) {
@@ -99,11 +111,21 @@ impl Screen {
 
 impl Prompts for Screen {
     fn look(&mut self) -> std::result::Result<Prompt, Error> {
-        self.ask(Ask::Look)
+        match self.ask(Ask::Look)? {
+            Answer::Is(prompt) => Ok(prompt),
+            _ => Ok(Prompt::Unknown),
+        }
     }
 
     fn focus(&mut self, field: Field) -> std::result::Result<(), Error> {
         self.ask(Ask::Focus(field)).map(|_| ())
+    }
+
+    fn name(&mut self) -> Option<String> {
+        match self.ask(Ask::Name) {
+            Ok(Answer::Name(name)) => name,
+            _ => None,
+        }
     }
 }
 
@@ -273,6 +295,20 @@ impl Looker {
         }
     }
 
+    /// What is in the place for the name.
+    fn text(&self) -> Option<String> {
+        // SAFETY: calls of living objects.
+        unsafe {
+            let value = self
+                .name
+                .as_ref()?
+                .GetCurrentPattern(UIA_ValuePatternId)
+                .ok()?;
+            let value = value.cast::<IUIAutomationValuePattern>().ok()?;
+            Some(value.CurrentValue().ok()?.to_string())
+        }
+    }
+
     fn focus(&mut self, field: Field) -> std::result::Result<(), String> {
         let element = match field {
             Field::Name => &self.name,
@@ -281,14 +317,16 @@ impl Looker {
         let element = element.as_ref().ok_or("there is no such place")?;
         let mut left = FOCUSED_WITHIN;
         loop {
-            // SAFETY: calls of a living object.
-            let has = unsafe {
-                // It may have it and refuse to be given it.
-                let _ = element.SetFocus();
-                element.CurrentHasKeyboardFocus()
-            };
-            if has.map_err(|e| e.to_string())?.as_bool() {
-                return Ok(());
+            // SAFETY: a call of a living object.
+            let has = || unsafe { element.CurrentHasKeyboardFocus() }.map(|h| h.as_bool());
+            // SAFETY: as above. It may have it and refuse to be given it.
+            let _ = unsafe { element.SetFocus() };
+            if has().map_err(|e| e.to_string())? {
+                sleep(STAYS);
+                if has().map_err(|e| e.to_string())? {
+                    return Ok(());
+                }
+                left = left.saturating_sub(STAYS);
             }
             if left.is_zero() {
                 return Err("the place for it cannot be typed into".into());

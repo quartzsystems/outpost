@@ -160,6 +160,10 @@ impl Shower {
             });
             self.window = Some(self.kit.board(&title, closes)?);
         }
+        if started.again {
+            // The viewer does not know when it is another helper that goes on.
+            self.ask();
+        }
         Ok(())
     }
 

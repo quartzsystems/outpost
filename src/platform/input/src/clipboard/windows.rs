@@ -50,6 +50,8 @@ const DIB: u32 = 8;
 /// There is something to put, or, if there is not, this is the end.
 const WAKE: u32 = WM_APP;
 
+const SETTLES: Duration = Duration::from_millis(50);
+
 fn failed(what: &str) -> Error {
     Error(format!("{what}: {}", io::Error::last_os_error()))
 }
@@ -453,6 +455,9 @@ pub fn open(hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
         while unsafe { GetMessageW(&raw mut message, null_mut(), 0, 0) } > 0 {
             match message.message {
                 WM_CLIPBOARDUPDATE => {
+                    // Whoever put it there may not be done: many open the
+                    // clipboard again at once, to leave it there for good.
+                    thread::sleep(SETTLES);
                     if let Some(copied) = copied(window) {
                         hear(copied);
                     }

@@ -182,8 +182,12 @@ impl Outlet {
         self.inner.state().rate.arrived(number, now_us());
     }
 
+    /// The device needs a whole picture. What was on its way may have gone to a
+    /// helper that is no more, and is not waited for.
     pub fn key_frame(&self) {
-        self.inner.state().key = true;
+        let mut state = self.inner.state();
+        state.key = true;
+        state.rate.reconnected();
     }
 
     /// The device does not show it any more.

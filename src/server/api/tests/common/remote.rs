@@ -263,16 +263,22 @@ impl Real {
         let standing = tokio::spawn(async move {
             let mut said = Vec::new();
             let mut soon = tokio::time::interval(Duration::from_millis(5));
+            let mut heartbeat = tokio::time::interval(wire::HEARTBEAT_EVERY);
             loop {
                 tokio::select! {
                     body = standing.next() => match body {
                         Ok(body) => drop(say.send(body)),
                         Err(_) => break,
                     },
+                    _ = heartbeat.tick() => {
+                        if standing.send(wire::Heartbeat {}).await.is_err() {
+                            break;
+                        }
+                    }
                     _ = soon.tick() => {
                         let all = outbox.messages();
                         for new in all.iter().filter(|m| !said.contains(*m)) {
-                            standing.send(new.clone()).await.unwrap();
+                            let _ = standing.send(new.clone()).await;
                         }
                         said = all;
                     }

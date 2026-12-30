@@ -331,6 +331,7 @@ fn asks_for(name: bool, user: &'static str, password: &'static str) -> Vec<Strin
     unsafe { SetForegroundWindow(window) };
     HEARD.with_borrow_mut(Vec::clear);
     let types = std::thread::spawn(move || {
+        // The click below may still wait to be taken when the name is typed.
         let mut hands = Hands::new(input::open());
         // A click makes ours the window that has the keyboard.
         for act in [

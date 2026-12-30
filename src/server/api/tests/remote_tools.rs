@@ -26,7 +26,6 @@ use input::{
 };
 use outpost_remote_agent::{Printed, Seen};
 use remote_bed::{LIMIT, Line, Real};
-use serde_json::json;
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
 use wire::remote::{
@@ -669,15 +668,26 @@ async fn what_is_printed_there_arrives_here(pool: PgPool) {
         ("Another book", 60 << 20)
     );
     assert!(device.paper().is_there);
-    let session = real.session().await;
-    let events = session["events"].as_array().unwrap();
-    assert_eq!(
-        (&events[0]["what"], &events[0]["on"]),
-        (&json!("printing"), &json!(true))
-    );
-    let printed: Vec<_> = events.iter().filter(|e| e["what"] == "printed").collect();
-    assert!(printed.iter().all(|e| e["pages"] == 3), "{printed:?}");
-    assert_eq!(printed.len(), 3);
+    // The record of it is written soon.
+    let since = Instant::now();
+    loop {
+        let session = real.session().await;
+        let events = session["events"].as_array().unwrap();
+        let of = |what: &str| events.iter().filter(|e| e["what"] == what).count();
+        let on = events
+            .iter()
+            .any(|e| e["what"] == "printing" && e["on"] == true);
+        if on && of("printed") == 3 {
+            assert!(
+                events
+                    .iter()
+                    .all(|e| e["what"] != "printed" || e["pages"] == 3)
+            );
+            break;
+        }
+        assert!(since.elapsed() < LIMIT, "{events:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 
     // Another helper changes nothing about it.
     device.kill_helper();
@@ -716,4 +726,80 @@ async fn what_is_printed_there_arrives_here(pool: PgPool) {
     });
     said.await;
     viewer.ends().await;
+}
+
+/// Until nothing of a session is left on the device.
+async fn nothing_is_left(real: &Real, how: &str) {
+    let since = Instant::now();
+    loop {
+        let left = [
+            real.sound.is_heard(),
+            real.held.get().board.is_some(),
+            real.stage.paper().is_there,
+        ];
+        if left == [false; 3] {
+            return;
+        }
+        assert!(since.elapsed() < LIMIT, "{how}: {left:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn nothing_outlives_its_session_however_it_ends(pool: PgPool) {
+    let real = Real::new(pool).await;
+    real.sound.play(true);
+    let all_on = async || {
+        let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+        for switch in [Switch::Sound, Switch::Printing] {
+            viewer.switches(switch, true);
+            viewer.is(switch, true).await;
+        }
+        let shows = Some(client::share::Shows(Arc::new(Moves)));
+        viewer.say.send(Command::Share(shows)).unwrap();
+        board(&real, "showing", |b| b.is_some_and(|b| b.pictures > 1)).await;
+        viewer.sound().await;
+        assert!(real.stage.paper().is_there);
+        viewer
+    };
+    // With a new helper, all of it goes on.
+    let viewer = all_on().await;
+    real.stage.kill_helper();
+    viewer.is(Switch::Sound, true).await;
+    viewer.sound().await;
+    board(&real, "going on", |b| b.is_some_and(|b| b.pictures > 1)).await;
+    assert!(real.stage.paper().is_there);
+    viewer.ends().await;
+    nothing_is_left(&real, "the viewer said goodbye").await;
+    real.reason().await;
+
+    let viewer = all_on().await;
+    viewer.runs.abort();
+    nothing_is_left(&real, "the viewer was killed").await;
+    real.reason().await;
+
+    let viewer = all_on().await;
+    let session = real.session().await;
+    let uri = format!(
+        "/api/v1/remote/sessions/{}",
+        session["id"].as_str().unwrap()
+    );
+    let app = &real.bed.app;
+    let res = app.send(Method::DELETE, &uri, None, &real.bed.admin).await;
+    assert!(res.status.is_success(), "{}", res.status);
+    nothing_is_left(&real, "it was ended in the browser").await;
+    viewer.runs.await.unwrap();
+
+    // The printer is Windows', and is removed when the agent is back.
+    let viewer = all_on().await;
+    real.goes_down().await;
+    real.comes_up().await;
+    nothing_is_left(&real, "the agent stopped").await;
+    viewer.ends().await;
+    real.reason().await;
+
+    let _viewer = all_on().await;
+    let off = |p: &mut Option<wire::Policy>| p.as_mut().unwrap().remote_access = false;
+    real.policy.send_modify(off);
+    nothing_is_left(&real, "remote access was switched off").await;
 }

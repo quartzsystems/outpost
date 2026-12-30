@@ -50,6 +50,8 @@ pub trait Prompts {
     fn look(&mut self) -> Result<Prompt, Error>;
     /// Has what is typed go there from now on. Fails unless it does.
     fn focus(&mut self, field: Field) -> Result<(), Error>;
+    /// What is in the place for the name, if the program says.
+    fn name(&mut self) -> Option<String>;
 }
 
 /// The screen of this process's session.
@@ -63,6 +65,8 @@ const SHOWS_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// So many characters at a time, this often: see the helper's own typing.
 const AT_ONCE: usize = 16;
+/// What was typed is there within this time, or went somewhere else.
+const ARRIVES_WITHIN: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(10);
 
 const SPACE: u16 = 0x39;
@@ -104,6 +108,28 @@ fn type_all(hands: &mut Hands, text: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Waits until the name is where it belongs. A program takes what is typed only
+/// when it gets to it, and the focus moves at once: until the name is there,
+/// the password could still go to where it can be read.
+fn arrived(prompts: &mut dyn Prompts, name: &str, before: Option<&str>) -> Result<(), Error> {
+    let since = Instant::now();
+    loop {
+        let Some(now) = prompts.name() else {
+            return Ok(());
+        };
+        let is_there = now.to_lowercase().contains(&name.to_lowercase());
+        // Some write it in another way.
+        let is_late = since.elapsed() > ARRIVES_WITHIN;
+        if is_there || is_late && before != Some(now.as_str()) {
+            return Ok(());
+        }
+        if is_late {
+            return Err(Error("the name did not go where it belongs".into()));
+        }
+        sleep(PAUSE);
+    }
+}
+
 /// Types the name, if there is a place for it, then the password, then Enter.
 pub fn sign_in(
     hands: &mut Hands,
@@ -128,8 +154,10 @@ pub fn sign_in(
                 };
                 match prompts.focus(first) {
                     Ok(()) if has_name => {
+                        let before = prompts.name();
                         mark_all(hands)?;
                         type_all(hands, name)?;
+                        arrived(prompts, name, before.as_deref())?;
                         prompts.focus(Field::Password)?;
                     }
                     Ok(()) => {}
@@ -186,6 +214,8 @@ pub struct Asks {
     pub prompts: Vec<Prompt>,
     /// What had the focus from which act on.
     pub focused: Vec<(Field, usize)>,
+    /// What is in the place for the name, whatever is typed.
+    pub name: Option<String>,
 }
 
 impl Pretend {
@@ -209,6 +239,10 @@ impl Prompts for Pretend {
         self.asks().focused.push((field, at));
         Ok(())
     }
+
+    fn name(&mut self) -> Option<String> {
+        self.asks().name.clone()
+    }
 }
 
 #[cfg(test)]
@@ -229,12 +263,17 @@ mod tests {
     type Typed = Vec<(Option<Field>, String)>;
 
     fn after(prompts: &[Prompt]) -> (Result<(), Error>, Typed) {
+        with_name(prompts, None)
+    }
+
+    fn with_name(prompts: &[Prompt], name: Option<&str>) -> (Result<(), Error>, Typed) {
         let input = Recorder::default();
         let mut screen = Pretend {
             input: input.clone(),
             asks: Arc::default(),
         };
         screen.asks().prompts = prompts.to_vec();
+        screen.asks().name = name.map(Into::into);
         let mut hands = Hands::new(Box::new(input.clone()));
         let done = sign_in(&mut hands, &mut screen, "HOME\\anna", "pass word");
         let acts = input.acts();
@@ -249,6 +288,19 @@ mod tests {
             all.push((Some(*field), typed(&acts[*at..to])));
         }
         (done, all)
+    }
+
+    #[test]
+    fn no_password_is_typed_where_the_name_did_not_arrive() {
+        let asks = [Prompt::Asks {
+            name: true,
+            at_sign_in: false,
+        }];
+        let (done, typed) = with_name(&asks, Some("somebody else"));
+        assert!(done.is_err());
+        assert_eq!(typed, [(Some(Field::Name), "HOME\\anna".to_owned())]);
+        let (done, typed) = with_name(&asks, Some("home\\Anna"));
+        assert_eq!((done, typed.len()), (Ok(()), 2));
     }
 
     #[test]
