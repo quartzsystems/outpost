@@ -66,6 +66,7 @@ impl Why {
 }
 
 /// More that were never confirmed than this are not waited for.
+#[cfg_attr(not(windows), allow(dead_code))]
 const WAITING: usize = 1000;
 
 /// Counts keys, so that people can see on which side they stop.
@@ -80,6 +81,7 @@ pub struct Counted {
 
 impl Counted {
     /// A key was sent, with this number among all input.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn sent(&mut self, number: u64) {
         self.sent += 1;
         self.waiting.insert(number);

@@ -379,6 +379,13 @@ what and when, never what was copied or typed. Of files it keeps the path on the
 size and the hash, of printing the number of pages. A transfer that is over is in the audit
 log as well, whatever ended it.
 
+Blocking is held twice, since `BlockInput` alone lets some laptops' touchpads through: beside it
+the helper has a keyboard hook and a mouse hook that drop whatever does not carry the
+technician's mark. Whether the block still holds is found out without touching it: ten times a
+second the helper sends the release of a key that no keyboard has. While Windows blocks, no hook
+sees that; once one does, the block was lifted, by Ctrl+Alt+Del at the device, and the helper
+gives up its hooks as well and says so.
+
 **What travels behind the pictures.** Files, copied pictures, screenshots and printed pages
 share the sealed channel with the screen and may not make it wait. Pictures, input and sound
 go first. The rest is sent only while there is nothing else to send, and only so much is on

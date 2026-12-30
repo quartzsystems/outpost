@@ -79,6 +79,19 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest
+      # Windows 11 asks whoever signs in first for an account, on all of the screen.
+      - name: Put away what covers the screen
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key ScoobeSystemSettingEnabled 0 -Type DWord
+          Get-Process | Where-Object MainWindowTitle | Format-Table Id, Name, MainWindowTitle
+          foreach ($name in 'WWAHost', 'UserOOBEBroker', 'WebExperienceHostApp') {
+            Get-Process $name -ErrorAction SilentlyContinue | Tee-Object -Variable gone | Stop-Process -Force
+            if ($gone) { "ended $name" }
+          }
+          exit 0
       - name: Take the runner's own mouse and keyboard
         env:
           OUTPOST_TEST_INPUT: 1

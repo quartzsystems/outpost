@@ -6,6 +6,8 @@
 
 #![allow(unsafe_code)]
 
+mod guard;
+
 use std::{io, ptr::null_mut};
 
 use windows_sys::Win32::UI::{
@@ -26,13 +28,22 @@ use windows_sys::Win32::UI::{
 };
 
 use crate::{Act, Button, Error, Input};
+use guard::Guard;
 
 /// Num Lock's place in the PC's scan code set 1.
 const NUM_LOCK: u16 = 0x45;
 
 pub struct Session {
     /// What its input carries with it: [`crate::MARK`], or nothing.
-    pub mark: usize,
+    mark: usize,
+    /// Goes with the block.
+    guard: Option<Guard>,
+}
+
+impl Session {
+    pub fn with(mark: usize) -> Self {
+        Self { mark, guard: None }
+    }
 }
 
 /// All displays together: where they begin and how large they are.
@@ -268,25 +279,33 @@ impl Input for Session {
     }
 
     fn block(&mut self, on: bool) -> Result<(), Error> {
-        // SAFETY: takes a yes or no. It fails when it is so already.
-        if unsafe { BlockInput(i32::from(on)) } != 0 || !on || self.is_blocked() {
-            Ok(())
-        } else {
-            let e = io::Error::last_os_error();
-            Err(Error(format!("Windows does not block it: {e}")))
+        if on == self.guard.is_some() {
+            return Ok(());
         }
+        if !on {
+            self.guard = None;
+            // SAFETY: takes a yes or no. If it is off already, that is as good.
+            unsafe { BlockInput(0) };
+            return Ok(());
+        }
+        service::desktop::follow()
+            .map_err(|e| Error(format!("the desktop that has the input: {e}")))?;
+        let guard = Guard::new()?;
+        // SAFETY: as above.
+        if unsafe { BlockInput(1) } == 0 {
+            let e = io::Error::last_os_error();
+            return Err(Error(format!("Windows does not block it: {e}")));
+        }
+        guard.arm();
+        self.guard = Some(guard);
+        Ok(())
     }
 
     fn is_blocked(&mut self) -> bool {
-        // There is no question to ask, but blocking twice is refused.
-        // SAFETY: as above.
-        unsafe {
-            let was_not = BlockInput(1) != 0;
-            if was_not {
-                BlockInput(0);
-            }
-            !was_not
+        if self.guard.as_ref().is_some_and(Guard::is_lifted) {
+            self.guard = None;
         }
+        self.guard.is_some()
     }
 }
 

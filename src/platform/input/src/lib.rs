@@ -72,6 +72,7 @@ pub trait Input {
     /// with that thread is the block.
     fn block(&mut self, on: bool) -> Result<(), Error>;
     /// Whether they are blocked still: at the device, Ctrl+Alt+Del ends it.
+    /// Asking changes nothing.
     fn is_blocked(&mut self) -> bool;
 }
 
@@ -205,7 +206,7 @@ impl Input for Recorder {
 /// This session's mouse and keyboard.
 pub fn open() -> Box<dyn Input + Send> {
     #[cfg(windows)]
-    return Box::new(windows::Session { mark: MARK });
+    return Box::new(windows::Session::with(MARK));
     #[cfg(not(windows))]
     Box::new(Recorder::default())
 }
@@ -214,7 +215,7 @@ pub fn open() -> Box<dyn Input + Send> {
 /// program as people do.
 #[cfg(windows)]
 pub fn by_hand() -> Box<dyn Input + Send> {
-    Box::new(windows::Session { mark: 0 })
+    Box::new(windows::Session::with(0))
 }
 
 #[cfg(test)]

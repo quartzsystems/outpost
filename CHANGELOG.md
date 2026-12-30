@@ -10,6 +10,8 @@ All notable changes to Outpost are recorded here. Add entries under
 - The viewer says why while typing does nothing on the device, as when a question is open
   or its window is not in front. Its statistics count the keys that were sent and those the
   device has confirmed.
+- **Block Guest Input** also stops what Windows' own block lets through, as from some
+  laptops' touchpads. Looking whether the block still holds cannot change it any more.
 - `OUTPOST_LOG=debug` has the agents write more to their log, and `OUTPOST_LOG_FILE` has
   the viewer write one.
 - The install script says what to set when the reverse proxy is on another machine, and
