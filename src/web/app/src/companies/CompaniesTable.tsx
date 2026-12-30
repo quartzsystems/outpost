@@ -7,6 +7,7 @@ import { IconArchive, IconPencil } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useCan } from "../auth/guards";
 import { DataTable, type Column, type SortState } from "../components/DataTable";
+import { DateText } from "../components/DateText";
 import type { CompanyView } from "./queries";
 
 interface Props {
@@ -103,6 +104,20 @@ export function CompaniesTable({
       render: (company) => company.device_count,
     },
     {
+      key: "created_at",
+      header: "Created On",
+      width: "9rem",
+      sortable: true,
+      render: (company) => <DateText iso={company.created_at} />,
+    },
+    {
+      key: "updated_at",
+      header: "Updated On",
+      width: "9rem",
+      sortable: true,
+      render: (company) => <DateText iso={company.updated_at} />,
+    },
+    {
       key: "actions",
       header: "Actions",
       align: "right",
@@ -155,7 +170,7 @@ export function CompaniesTable({
       rowKey={(o) => o.id}
       sort={sort}
       onSortChange={onSortChange}
-      minWidth="40rem"
+      minWidth="58rem"
     />
   );
 }

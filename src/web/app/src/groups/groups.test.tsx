@@ -249,24 +249,4 @@ describe("Devices and groups", () => {
       { timeout: 3000 },
     );
   });
-
-  it("puts the selected ones into a static group that can hold them", async () => {
-    const user = userEvent.setup();
-    renderApp("/devices");
-    const table = within(await screen.findByRole("table", { name: "Devices" }));
-    await user.click(table.getByRole("checkbox", { name: "Select FRONT-DESK" }));
-    await user.click(screen.getByRole("button", { name: "Manage" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Add to Group" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Add to Group" }));
-    await user.click(await dialog.findByRole("combobox", { name: "Group" }));
-    const option = await screen.findByRole("option", { name: "Chosen" });
-    expect(screen.queryByRole("option", { name: "Firefox" })).toBeNull();
-    await user.click(option);
-    await user.click(dialog.getByRole("button", { name: "Add" }));
-    await waitFor(() => {
-      expect(sent).toEqual([
-        { path: "/api/v1/rmm/groups/{id}/devices", body: { device_ids: [FRONT.id] } },
-      ]);
-    });
-  });
 });

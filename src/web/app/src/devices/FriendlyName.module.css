@@ -1,0 +1,24 @@
+/*
+ * Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+ * licensed under the terms of the MIT license which can be found in the
+ * root directory of this project.
+ */
+
+/* Seen while the pointer is over the cell, or something in it has the focus. */
+.pencil {
+  flex: none;
+  opacity: 0;
+}
+
+td:hover .pencil,
+.name:hover .pencil,
+.name:focus-within .pencil {
+  opacity: 1;
+}
+
+/* Where nothing can hover it stays. */
+@media (hover: none) {
+  .pencil {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with company as (update companies set updated_at = now() where id = $1)\n           insert into company_logos (company_id, content_type, data)\n           values ($1, $2, $3)\n           on conflict (company_id) do update\n               set content_type = excluded.content_type,\n                   data = excluded.data,\n                   updated_at = greatest(now(), company_logos.updated_at + interval '1 millisecond')\n           returning updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "company_logos",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f7c6936877005bc4efe781599db8fcce558ab280284235f23a936fc27287b463"
+}

@@ -164,6 +164,9 @@ pub enum SortBy {
     Name,
     Sites,
     Devices,
+    CreatedAt,
+    /// By when its own details last changed.
+    UpdatedAt,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
@@ -322,6 +325,8 @@ pub async fn list(
             SortBy::Name => db::companies::Sort::Name,
             SortBy::Sites => db::companies::Sort::Sites,
             SortBy::Devices => db::companies::Sort::Devices,
+            SortBy::CreatedAt => db::companies::Sort::Created,
+            SortBy::UpdatedAt => db::companies::Sort::Updated,
         },
         descending: matches!(params.order, Some(SortOrder::Desc)),
         include_archived: params.include_archived.unwrap_or(false),

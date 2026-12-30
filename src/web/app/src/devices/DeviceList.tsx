@@ -21,8 +21,6 @@ import {
   IconAlertCircle,
   IconChevronDown,
   IconDownload,
-  IconFolderMinus,
-  IconFolderPlus,
   IconListCheck,
   IconPlus,
   IconRefresh,
@@ -35,7 +33,7 @@ import { useState } from "react";
 import { useCan } from "../auth/guards";
 import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
-import { AddDevices, MembersModal } from "../groups/MembersModal";
+import { AddDevices } from "../groups/AddDevices";
 import { useCanManageGroups, useChangeMembers, type DeviceGroup } from "../groups/queries";
 import { GroupFilter } from "./GroupFilter";
 import { RunModal } from "../jobs/RunModal";
@@ -70,7 +68,6 @@ export function DeviceList({
   const canManage = useCan("devices.manage");
   const canRun = useCan("scripts.run");
   const canPatch = useCan("patching.manage");
-  const canGroup = useCanManageGroups();
   const canChange = useCanManageGroups(of?.scope) && of?.kind === "static";
   const leave = useChangeMembers();
   const group = of?.id ?? filter;
@@ -83,7 +80,6 @@ export function DeviceList({
   const [show, setShow] = useState<DeviceColumns>("general");
   const [patching, setPatching] = useState<PatchAction | null>(null);
   const [running, setRunning] = useState(false);
-  const [grouping, setGrouping] = useState<"add" | "remove" | null>(null);
   const [adding, setAdding] = useState(false);
 
   const list = useQuery(
@@ -183,7 +179,7 @@ export function DeviceList({
             </Button>
           </>
         )}
-        {((of === undefined && canGroup) || canManage || canPatch) && (
+        {(canManage || canPatch) && (
           <Menu position="bottom-start">
             <Menu.Target>
               <Button variant="default" rightSection={<IconChevronDown aria-hidden size="1rem" />}>
@@ -207,28 +203,6 @@ export function DeviceList({
                 >
                   Download Agent
                 </Menu.Item>
-              )}
-              {of === undefined && canGroup && (
-                <>
-                  <Menu.Item
-                    leftSection={<IconFolderPlus aria-hidden size="1rem" stroke={1.75} />}
-                    disabled={chosen.length === 0}
-                    onClick={() => {
-                      setGrouping("add");
-                    }}
-                  >
-                    Add to Group
-                  </Menu.Item>
-                  <Menu.Item
-                    leftSection={<IconFolderMinus aria-hidden size="1rem" stroke={1.75} />}
-                    disabled={chosen.length === 0}
-                    onClick={() => {
-                      setGrouping("remove");
-                    }}
-                  >
-                    Remove from Group
-                  </Menu.Item>
-                </>
               )}
             </Menu.Dropdown>
           </Menu>
@@ -335,13 +309,6 @@ export function DeviceList({
           {leave.error.message}
         </Alert>
       )}
-      <MembersModal
-        how={grouping}
-        devices={chosen}
-        onClose={() => {
-          setGrouping(null);
-        }}
-      />
       <AddDevices
         to={adding && of !== undefined ? of : null}
         onClose={() => {

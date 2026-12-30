@@ -13,7 +13,7 @@ export type Site = Schemas["SiteBody"];
 export type CreateCompany = Schemas["CreateCompany"];
 export type UpdateCompany = Schemas["UpdateCompany"];
 
-export type SortKey = "name" | "sites" | "devices";
+export type SortKey = "name" | "sites" | "devices" | "created_at" | "updated_at";
 
 export interface ListParams {
   q: string;

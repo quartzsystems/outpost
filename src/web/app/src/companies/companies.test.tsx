@@ -14,6 +14,7 @@ const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp", {
   description: "Widgets",
   site_count: 2,
   device_count: 14,
+  updated_at: "2026-02-03T04:05:06Z",
   primary_site: {
     name: "Head Office",
     address_1: "1 Main St",
@@ -25,6 +26,8 @@ const ACME = company("0192f0c4-0000-7000-8000-0000000000a1", "Acme Corp", {
   },
 });
 const GLOBEX = company("0192f0c4-0000-7000-8000-0000000000a2", "Globex");
+
+const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 let items: ReturnType<typeof company>[];
 let queries: Record<string, unknown>[];
@@ -45,10 +48,12 @@ describe("Companies", () => {
     renderApp("/companies");
     const table = within(await screen.findByRole("table", { name: "Companies" }));
     const row = within(table.getByRole("link", { name: "Acme Corp" }).closest("tr") as HTMLElement);
-    expect(row.getAllByRole("cell").map((c) => c.textContent).slice(1, 4)).toEqual([
+    expect(row.getAllByRole("cell").map((c) => c.textContent).slice(1, 6)).toEqual([
       "Acme Corp",
       "2",
       "14",
+      DATE.format(new Date("2026-01-01T00:00:00Z")),
+      DATE.format(new Date("2026-02-03T04:05:06Z")),
     ]);
     expect(screen.getByText("2 of 2")).toBeTruthy();
     expect(screen.queryByText("Recents")).toBeNull();
@@ -70,6 +75,10 @@ describe("Companies", () => {
     await user.click(table.getByRole("button", { name: "Agents" }));
     await waitFor(() => {
       expect(queries.at(-1)).toMatchObject({ sort: "devices", order: "asc" });
+    });
+    await user.click(table.getByRole("button", { name: "Updated On" }));
+    await waitFor(() => {
+      expect(queries.at(-1)).toMatchObject({ sort: "updated_at", order: "asc" });
     });
 
     await user.type(screen.getByLabelText("Search companies"), "glob");

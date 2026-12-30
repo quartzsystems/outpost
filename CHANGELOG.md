@@ -5,6 +5,12 @@ All notable changes to Outpost are recorded here. Add entries under
 
 ## Unreleased
 
+- **Policies & Packages** is one page with the tabs Policies, Packages and Assignments. All
+  policies are in one list with their type, and packages are given to sites on Assignments,
+  to several at once if you like. The old addresses lead to the new ones.
+- Companies show when they were created and last updated.
+- A friendly name is edited with the pencil that appears beside it. **Add to Group** and
+  **Remove from Group** left the **Manage** menu: a group's own page does both.
 - What you type in the viewer reaches the device: Windows had not given the viewer any
   key at all.
 - The viewer says why while typing does nothing on the device, as when a question is open

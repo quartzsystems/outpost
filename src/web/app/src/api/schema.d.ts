@@ -6017,7 +6017,7 @@ export interface operations {
                 /** @description Words that must each appear in the name or short name. */
                 q?: string;
                 /** @description Sort column (default name). */
-                sort?: "name" | "sites" | "devices";
+                sort?: "name" | "sites" | "devices" | "created_at" | "updated_at";
                 /** @description Sort order (default asc). */
                 order?: "asc" | "desc";
                 /** @description How many to skip (default 0). */

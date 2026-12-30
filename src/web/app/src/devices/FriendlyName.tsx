@@ -2,14 +2,16 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Text, TextInput, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Group, Text, TextInput } from "@mantine/core";
+import { IconPencil } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { useCan } from "../auth/guards";
+import classes from "./FriendlyName.module.css";
 import { useUpdateDevice, type DeviceView } from "./queries";
 
 /**
- * A device's friendly name. For users who may manage devices, clicking it
- * edits it in place: Enter or leaving the field saves, Escape does not.
+ * A device's friendly name. For users who may manage devices, a pencil beside
+ * it edits it in place: Enter or leaving the field saves, Escape does not.
  */
 export function FriendlyName({ device }: { device: DeviceView }) {
   const canEdit = useCan("devices.manage") && device.archived_at === null;
@@ -17,6 +19,8 @@ export function FriendlyName({ device }: { device: DeviceView }) {
   const update = useUpdateDevice();
   // Removing the focused field blurs it, which must not save again.
   const done = useRef(true);
+  // Enter and Escape put the focus back on the pencil; leaving the field does not.
+  const [back, setBack] = useState(false);
 
   if (!canEdit) {
     return (
@@ -27,21 +31,27 @@ export function FriendlyName({ device }: { device: DeviceView }) {
   }
   if (draft === null) {
     return (
-      <UnstyledButton
-        fz="sm"
-        maw="100%"
-        display="block"
-        aria-label={`Edit friendly name of ${device.name}: ${device.friendly_name}`}
-        onClick={() => {
-          done.current = false;
-          update.reset();
-          setDraft(device.friendly_name);
-        }}
-      >
+      <Group gap={4} wrap="nowrap" maw="100%" className={classes.name}>
         <Text size="sm" truncate>
           {device.friendly_name}
         </Text>
-      </UnstyledButton>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="xs"
+          className={classes.pencil}
+          aria-label={`Edit friendly name of ${device.name}`}
+          autoFocus={back}
+          onClick={() => {
+            done.current = false;
+            update.reset();
+            setBack(false);
+            setDraft(device.friendly_name);
+          }}
+        >
+          <IconPencil aria-hidden size="0.875rem" stroke={1.75} />
+        </ActionIcon>
+      </Group>
     );
   }
 
@@ -74,8 +84,10 @@ export function FriendlyName({ device }: { device: DeviceView }) {
       }}
       onBlur={save}
       onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        setBack(true);
         if (e.key === "Enter") save();
-        if (e.key === "Escape") cancel();
+        else cancel();
       }}
     />
   );

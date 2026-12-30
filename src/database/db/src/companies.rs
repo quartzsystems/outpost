@@ -132,6 +132,8 @@ pub enum Sort {
     Name,
     Sites,
     Devices,
+    Created,
+    Updated,
 }
 
 impl Sort {
@@ -140,6 +142,8 @@ impl Sort {
             Self::Name => "name",
             Self::Sites => "sites",
             Self::Devices => "devices",
+            Self::Created => "created",
+            Self::Updated => "updated",
         }
     }
 }
@@ -221,6 +225,10 @@ pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage
                   when $4 = 'devices' then device_count end asc,
              case when not $5 then null when $4 = 'sites' then site_count
                   when $4 = 'devices' then device_count end desc,
+             case when $5 then null when $4 = 'created' then created_at
+                  when $4 = 'updated' then updated_at end asc,
+             case when not $5 then null when $4 = 'created' then created_at
+                  when $4 = 'updated' then updated_at end desc,
              case when $5 and $4 = 'name' then lower(name) end desc,
              lower(name) asc,
              id
@@ -330,14 +338,15 @@ pub async fn logo<'e>(ex: impl PgExecutor<'e>, id: CompanyId) -> Result<Option<S
 }
 
 /// Sets or replaces the logo and returns when it was set. A logo follows the
-/// rules of a profile picture.
+/// rules of a profile picture. The company counts as updated.
 pub async fn set_logo<'e>(
     ex: impl PgExecutor<'e>,
     id: CompanyId,
     logo: &Avatar,
 ) -> Result<OffsetDateTime, Error> {
     let row = sqlx::query!(
-        r#"insert into company_logos (company_id, content_type, data)
+        r#"with company as (update companies set updated_at = now() where id = $1)
+           insert into company_logos (company_id, content_type, data)
            values ($1, $2, $3)
            on conflict (company_id) do update
                set content_type = excluded.content_type,
@@ -353,10 +362,12 @@ pub async fn set_logo<'e>(
     Ok(row.updated_at)
 }
 
-/// Removes the logo. Returns whether there was one.
+/// Removes the logo. Returns whether there was one; if so, the company counts
+/// as updated.
 pub async fn remove_logo<'e>(ex: impl PgExecutor<'e>, id: CompanyId) -> Result<bool, Error> {
     let done = sqlx::query!(
-        "delete from company_logos where company_id = $1",
+        "with gone as (delete from company_logos where company_id = $1 returning company_id)
+         update companies set updated_at = now() where id = (select company_id from gone)",
         id.as_uuid()
     )
     .execute(ex)
@@ -560,6 +571,38 @@ mod tests {
             };
             assert_eq!(names(&list(conn, &by_sites).await.unwrap()), expected);
         }
+
+        let updated = |c: &CompanyRow| c.company.updated_at;
+        let before = row(&pool, globex.id).await.unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.push(1);
+        set_logo(&pool, globex.id, &Avatar::new(png).unwrap())
+            .await
+            .unwrap();
+        let with_logo = row(&pool, globex.id).await.unwrap();
+        assert!(updated(&with_logo) > updated(&before));
+        for (sort, descending, expected) in [
+            (Sort::Created, false, ["Globex", "acme", "Initech 100%"]),
+            (Sort::Created, true, ["Initech 100%", "acme", "Globex"]),
+            (Sort::Updated, false, ["acme", "Initech 100%", "Globex"]),
+            (Sort::Updated, true, ["Globex", "Initech 100%", "acme"]),
+        ] {
+            let by = ListQuery {
+                sort,
+                descending,
+                ..query()
+            };
+            assert_eq!(names(&list(conn, &by).await.unwrap()), expected);
+        }
+        assert!(remove_logo(&pool, globex.id).await.unwrap());
+        let without = row(&pool, globex.id).await.unwrap();
+        assert!(updated(&without) > updated(&with_logo));
+        // There was none to remove.
+        assert!(!remove_logo(&pool, globex.id).await.unwrap());
+        assert_eq!(
+            updated(&row(&pool, globex.id).await.unwrap()),
+            updated(&without)
+        );
 
         let page = list(
             conn,

@@ -122,6 +122,14 @@ describe("Devices", () => {
     const { user, table } = await openDevices();
     expect(screen.getByRole("button", { name: "Filters" })).toBeTruthy();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["General", "Patching"]);
+    // Membership of a group is managed on the group's own page.
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    await screen.findByRole("menuitem", { name: "Download Agent" });
+    expect(screen.queryByRole("menuitem", { name: /Group/ })).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
     await user.click(screen.getByRole("button", { name: "Run" }));
     // For the selected devices, of which there are none.
     const task = await screen.findByRole<HTMLButtonElement>("menuitem", { name: "Task" });
@@ -155,11 +163,16 @@ describe("Devices", () => {
       return result(200, { ...FRONT, ...(body as object) });
     });
     const { user, table } = await openDevices();
-    const edit = () => table.getByRole("button", { name: /Edit friendly name of FRONT-DESK/ });
+    const edit = () => table.getByRole("button", { name: "Edit friendly name of FRONT-DESK" });
 
-    await user.click(edit());
+    // The name itself is only text.
+    await user.click(table.getByText("Front desk"));
+    expect(table.queryByLabelText("Friendly name of FRONT-DESK")).toBeNull();
+    edit().focus();
+    await user.keyboard("{Enter}");
     await user.type(table.getByLabelText("Friendly name of FRONT-DESK"), "nothing{Escape}");
     expect(sent).toEqual([]);
+    expect(document.activeElement).toBe(edit());
 
     await user.click(edit());
     const field = table.getByLabelText("Friendly name of FRONT-DESK");
