@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_storage as s (device_id, at, volumes, total_bytes, free_bytes)\n         select * from unnest($1::uuid[], $2::timestamptz[], $3::jsonb[], $4::bigint[],\n                              $5::bigint[])\n         on conflict (device_id) do update\n             set at = excluded.at, volumes = excluded.volumes,\n                 total_bytes = excluded.total_bytes, free_bytes = excluded.free_bytes\n             where excluded.at >= s.at + interval '5 minutes'\n                or (excluded.at > s.at and excluded.total_bytes <> s.total_bytes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "JsonbArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f5683deb053a26fd5d4b0d974c703c1c2f5308b46ea2becf34ac4d7017e7146"
+}

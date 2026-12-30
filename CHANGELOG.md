@@ -9,6 +9,9 @@ All notable changes to Outpost are recorded here. Add entries under
   policies are in one list with their type, and packages are given to sites on Assignments,
   to several at once if you like. The old addresses lead to the new ones.
 - Companies show when they were created and last updated.
+- A device's Overview has what the device is on the left, now with its hardware, addresses and
+  volumes, and its alerts and charts on the right. Its package and policies are on the new
+  **Settings** tab.
 - A friendly name is edited with the pencil that appears beside it. **Add to Group** and
   **Remove from Group** left the **Manage** menu: a group's own page does both.
 - What you type in the viewer reaches the device: Windows had not given the viewer any

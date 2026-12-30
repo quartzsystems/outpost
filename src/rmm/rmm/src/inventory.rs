@@ -194,6 +194,9 @@ pub struct VolumeView {
     pub name: String,
     pub file_system: String,
     pub size_bytes: i64,
+    /// When the device last measured it; null until it has.
+    #[schema(required = true)]
+    pub used_bytes: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -252,6 +255,7 @@ pub async fn hardware(
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
     let device = readable(&mut conn, &current, &id).await?;
     let found = db::inventory::hardware(&mut *conn, device.id).await?;
+    let measured = db::metrics::last_volumes(&mut *conn, device.id).await?;
     Ok(axum::Json(DeviceHardware {
         hardware: found.map(|(h, reported_at)| HardwareView {
             manufacturer: h.manufacturer,
@@ -278,6 +282,10 @@ pub async fn hardware(
                 .volumes
                 .into_iter()
                 .map(|v| VolumeView {
+                    used_bytes: measured
+                        .iter()
+                        .find(|m| m.name == v.name)
+                        .map(|m| m.used_bytes),
                     name: v.name,
                     file_system: v.file_system,
                     size_bytes: v.size_bytes,

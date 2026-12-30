@@ -5562,6 +5562,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             size_bytes: number;
+            /**
+             * Format: int64
+             * @description When the device last measured it; null until it has.
+             */
+            used_bytes: number | null;
         };
         WatchDevice: {
             /** @description Samples every second instead of every five, without the volumes. */

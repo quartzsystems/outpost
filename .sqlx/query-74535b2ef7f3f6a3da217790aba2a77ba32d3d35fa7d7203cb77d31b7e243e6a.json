@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select volumes from rmm_device_storage where device_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "volumes",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_storage",
+            "name": "volumes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "74535b2ef7f3f6a3da217790aba2a77ba32d3d35fa7d7203cb77d31b7e243e6a"
+}

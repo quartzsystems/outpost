@@ -242,7 +242,7 @@ describe("a device's page", () => {
       "FRONT-DESK",
     ]);
     const facts = within(screen.getByRole("region", { name: "Device" }));
-    for (const text of ["Desktop", "Windows 11 Pro 10.0.26100", "x86_64", "grace", "203.0.113.7"]) {
+    for (const text of ["Desktop", "Windows 11 Pro 10.0.26100", "grace"]) {
       expect(facts.getByText(text)).toBeTruthy();
     }
     expect(
@@ -253,6 +253,22 @@ describe("a device's page", () => {
         "Offline, never seen",
       ),
     ).toBeTruthy();
+
+    // Nothing was reported of these yet.
+    for (const part of ["Hardware", "Network Addresses", "Storage"]) {
+      expect(within(screen.getByRole("region", { name: part })).getAllByText("—")).toBeTruthy();
+    }
+    expect(screen.queryByRole("region", { name: "Package and Policies" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Overview",
+      "Inventory",
+      "Software",
+      "Alerts",
+      "Patching",
+      "Tasks",
+      "Remote Sessions",
+      "Settings",
+    ]);
 
     const place = within(screen.getByRole("region", { name: "Company, Site and Groups" }));
     expect((await place.findByRole("link", { name: "Front office" })).getAttribute("href")).toBe(

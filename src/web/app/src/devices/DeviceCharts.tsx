@@ -2,10 +2,9 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Group, Progress, SegmentedControl, SimpleGrid, Stack, Switch, Text } from "@mantine/core";
+import { Group, SegmentedControl, SimpleGrid, Stack, Switch } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { CHART_COLORS } from "../theme";
 import { ChartCard, TimeChart } from "./MetricChart";
 import {
   historyQueryOptions,
@@ -21,6 +20,7 @@ import {
 } from "./metrics";
 import type { DeviceView } from "./queries";
 import { bytes, byteTicks, percent, rate } from "./units";
+import { lastVolumes, Volumes } from "./Volumes";
 
 const RANGES: { value: Range; label: string }[] = [
   { value: "live", label: "Live" },
@@ -64,44 +64,6 @@ export function DeviceCharts({ device, started }: { device: DeviceView; started:
       </SimpleGrid>
     </Stack>
   );
-}
-
-interface Volume {
-  name: string;
-  used: number;
-  total: number;
-}
-
-function Volumes({ volumes }: { volumes: Volume[] }) {
-  return (
-    <Stack gap="md">
-      {volumes.map((v) => {
-        const share = v.total === 0 ? 0 : (v.used / v.total) * 100;
-        return (
-          <Stack key={v.name} gap={4}>
-            <Group justify="space-between" gap="sm" wrap="nowrap">
-              <Text size="sm" fw={500} truncate>
-                {v.name}
-              </Text>
-              <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-                {bytes(v.total - v.used)} free of {bytes(v.total)}, {percent(share)} used
-              </Text>
-            </Group>
-            <Progress
-              value={share}
-              color={CHART_COLORS[0]}
-              aria-label={`${v.name}, ${percent(share)} used`}
-            />
-          </Stack>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** What a sample's volumes were last: those taken every second have none. */
-function lastVolumes(samples: Sample[]): Volume[] {
-  return samples.filter((s) => s.volumes.length > 0).at(-1)?.volumes ?? [];
 }
 
 function Live({ device }: { device: DeviceView }) {

@@ -105,7 +105,13 @@ describe("a device's measurements", () => {
     expect(watched.at(-1)).toEqual([WEB.id, { fast: true, replay: true }]);
     const facts = within(screen.getByRole("region", { name: "Device" }));
     expect(facts.getByText("5 minutes behind; its times are corrected")).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "Package and Policies" })).getByText("As the default"));
+    // The Device column has the volumes as they are now, too.
+    expect(card("Storage").getByText("40.0 GB free of 100 GB, 60% used")).toBeTruthy();
+
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    const policies = card("Package and Policies");
+    expect(policies.getByText("As the default")).toBeTruthy();
+    expect(policies.getAllByRole("link").length).toBeGreaterThanOrEqual(2);
   });
 
   it("have a history, and say when there is none", async () => {
@@ -133,6 +139,41 @@ describe("a device's measurements", () => {
     expect(await card("Disk").findByText("90.0 GB free of 120 GB, 25% used")).toBeTruthy();
     expect(asked).toContainEqual({ metric: "cpu", range: "24h" });
     expect(asked).toHaveLength(4);
+  });
+
+  it("leave what the device is made of beside them, also while it is offline", async () => {
+    respond("GET", "/api/v1/rmm/devices/{id}/hardware", 200, {
+      hardware: {
+        manufacturer: "Dell Inc.",
+        model: "R650",
+        serial_number: "ABC123",
+        firmware_version: "1.2",
+        cpu_model: "Xeon",
+        cpu_cores: 8,
+        cpu_threads: 16,
+        memory_bytes: 16 * GB,
+        disks: [],
+        volumes: [
+          { name: "C:", file_system: "NTFS", size_bytes: 100 * GB, used_bytes: 25 * GB },
+          { name: "D:", file_system: "NTFS", size_bytes: 50 * GB, used_bytes: null },
+        ],
+        adapters: [
+          { name: "eth0", hardware_address: "00:11", ip_addresses: ["10.0.0.2", "fd00::1"] },
+        ],
+        reported_at: "2026-03-04T05:06:00Z",
+      },
+    });
+    renderApp(`/devices/${String(WEB.short_id)}`);
+    expect(await screen.findByText("Dell Inc. R650")).toBeTruthy();
+    for (const text of ["Xeon", "16.0 GB", "ABC123"]) {
+      expect(card("Hardware").getByText(text)).toBeTruthy();
+    }
+    for (const text of ["10.0.0.2", "fd00::1", "00:11"]) {
+      expect(card("Network Addresses").getByText(text)).toBeTruthy();
+    }
+    expect(card("Storage").getByText("75.0 GB free of 100 GB, 25% used")).toBeTruthy();
+    expect(card("Storage").getByText("50.0 GB")).toBeTruthy();
+    expect(card("Storage").getAllByRole("progressbar")).toHaveLength(1);
   });
 
   it("come with an inventory and searchable software", async () => {

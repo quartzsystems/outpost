@@ -7,6 +7,7 @@
 use std::collections::{HashMap, hash_map::Entry};
 
 use model::{DeviceId, OffsetDateTime};
+use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, PgConnection, PgExecutor};
 use time::{Date, Duration, format_description::BorrowedFormatItem, macros::format_description};
 use uuid::Uuid;
@@ -186,8 +187,109 @@ pub async fn store(conn: &mut PgConnection, batches: &[Batch], days: u16) -> Res
     )
     .execute(&mut *conn)
     .await?;
+    note_volumes(conn, batches, now).await?;
     note_progress(conn, MINUTES, &have).await?;
     Ok(done.rows_affected())
+}
+
+/// How full a volume was when last measured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VolumeUse {
+    pub name: String,
+    pub used_bytes: i64,
+    pub total_bytes: i64,
+}
+
+/// What a device's volumes were in one minute's rows.
+#[allow(clippy::cast_possible_truncation)]
+fn volumes(rows: &[Row]) -> Vec<VolumeUse> {
+    let of = |m: Metric| rows.iter().filter(move |r| r.metric == m);
+    of(Metric::VolumeTotal)
+        .filter_map(|total| {
+            let used = of(Metric::VolumeUsed).find(|u| u.label == total.label)?;
+            Some(VolumeUse {
+                name: total.label.clone(),
+                used_bytes: used.average.min(total.average).max(0.0) as i64,
+                total_bytes: total.average.max(0.0) as i64,
+            })
+        })
+        .collect()
+}
+
+/// Notes how full the volumes are now, unless that was done in the last five
+/// minutes and the volumes are the same size.
+async fn note_volumes(
+    conn: &mut PgConnection,
+    batches: &[Batch],
+    now: OffsetDateTime,
+) -> Result<(), Error> {
+    let mut latest: HashMap<Uuid, (OffsetDateTime, Vec<VolumeUse>)> = HashMap::new();
+    for b in batches {
+        for (_, rows) in &b.records {
+            let Some(at) = rows.first().map(|r| r.at) else {
+                continue;
+            };
+            let device = b.device.as_uuid();
+            if at > now + Duration::HOUR || latest.get(&device).is_some_and(|(have, _)| *have >= at)
+            {
+                continue;
+            }
+            let volumes = volumes(rows);
+            if !volumes.is_empty() {
+                latest.insert(device, (at, volumes));
+            }
+        }
+    }
+    if latest.is_empty() {
+        return Ok(());
+    }
+    // Always in the same order, so that no two writers wait for each other.
+    let mut latest: Vec<_> = latest.into_iter().collect();
+    latest.sort_unstable_by_key(|(device, _)| *device);
+    let (mut devices, mut at, mut all) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut total, mut free) = (Vec::new(), Vec::new());
+    for (device, (when, volumes)) in latest {
+        let sum = |f: fn(&VolumeUse) -> i64| volumes.iter().map(f).fold(0, i64::saturating_add);
+        devices.push(device);
+        at.push(when);
+        total.push(sum(|v| v.total_bytes));
+        free.push(sum(|v| v.total_bytes - v.used_bytes));
+        all.push(serde_json::to_value(&volumes).map_err(|e| Error::Corrupt(e.to_string()))?);
+    }
+    sqlx::query!(
+        "insert into rmm_device_storage as s (device_id, at, volumes, total_bytes, free_bytes)
+         select * from unnest($1::uuid[], $2::timestamptz[], $3::jsonb[], $4::bigint[],
+                              $5::bigint[])
+         on conflict (device_id) do update
+             set at = excluded.at, volumes = excluded.volumes,
+                 total_bytes = excluded.total_bytes, free_bytes = excluded.free_bytes
+             where excluded.at >= s.at + interval '5 minutes'
+                or (excluded.at > s.at and excluded.total_bytes <> s.total_bytes)",
+        &devices,
+        &at,
+        &all,
+        &total,
+        &free,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// How full a device's volumes were when it last measured them.
+pub async fn last_volumes<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+) -> Result<Vec<VolumeUse>, Error> {
+    sqlx::query_scalar!(
+        "select volumes from rmm_device_storage where device_id = $1",
+        device.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?
+    .map_or(Ok(Vec::new()), |v| {
+        serde_json::from_value(v).map_err(|e| Error::Corrupt(e.to_string()))
+    })
 }
 
 /// Which of these numbers of a device's alert queue are new, noting them all.
@@ -374,6 +476,50 @@ mod tests {
             .unwrap();
         assert!(hours.len() <= 2);
         assert!(hours.iter().all(|r| r.at.minute() == 0));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn the_last_volumes_are_kept(pool: PgPool) {
+        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+        let (acme, hq) = site(conn, "Acme", "HQ").await;
+        let device = enroll(conn, acme, hq, 1, &facts("a")).await;
+        keep_partitions(conn, 30).await.unwrap();
+        assert!(last_volumes(&mut *conn, device).await.unwrap().is_empty());
+        let start = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - Duration::HOUR;
+        let batch = |n: i64, used: f64, total: f64| Batch {
+            device,
+            queue_id: 1,
+            records: vec![(
+                n,
+                [(Metric::VolumeUsed, used), (Metric::VolumeTotal, total)]
+                    .map(|(metric, average)| Row {
+                        metric,
+                        label: "C:".into(),
+                        maximum: None,
+                        ..row(start + Duration::minutes(n), average)
+                    })
+                    .to_vec(),
+            )],
+        };
+        for (n, used, total, kept) in [
+            (1, 10.0, 100.0, (10, 100)),
+            // Too soon after that, unless a volume is larger now.
+            (2, 20.0, 100.0, (10, 100)),
+            (3, 30.0, 200.0, (30, 200)),
+            (9, 40.0, 200.0, (40, 200)),
+            // Delivered late.
+            (4, 50.0, 300.0, (40, 200)),
+        ] {
+            store(conn, &[batch(n, used, total)], 30).await.unwrap();
+            let last = last_volumes(&mut *conn, device).await.unwrap();
+            assert_eq!((last[0].used_bytes, last[0].total_bytes), kept, "{n}");
+        }
+        let (total, free): (i64, i64) =
+            sqlx::query_as("select total_bytes, free_bytes from rmm_device_storage")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert_eq!((total, free), (200, 160));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
