@@ -275,6 +275,11 @@ impl Agents {
         self.remote_users().get(&device).cloned()
     }
 
+    /// The devices with a remote desktop session now.
+    pub fn in_session(&self) -> Vec<DeviceId> {
+        self.remote_users().keys().copied().collect()
+    }
+
     /// Notes who has a remote desktop session with a device, or that nobody
     /// has, and tells whoever is watching.
     pub fn set_remote_user(&self, device: DeviceId, company: CompanyId, user: Option<RemoteUser>) {

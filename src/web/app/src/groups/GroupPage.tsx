@@ -5,7 +5,7 @@
 import { Anchor, Badge, Button, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { IconPencil, IconTrash } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { Pending } from "../components/States";
@@ -28,6 +28,8 @@ import { draftRules, rulesOf } from "./rules";
 import { RulesEditor } from "./RulesEditor";
 import { GROUP_KIND, scopeText } from "./words";
 
+const route = getRouteApi("/_app/groups/$shortId");
+
 /** One group: its devices, its rules, and what uses it. */
 export function GroupPage() {
   useDeviceEvents();
@@ -42,6 +44,8 @@ export function GroupPage() {
 
 function Page({ group }: { group: DeviceGroupDetail }) {
   const navigate = useNavigate();
+  const search = route.useSearch();
+  const goHere = route.useNavigate();
   const canManage = useCanManageGroups(group.scope);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -92,7 +96,13 @@ function Page({ group }: { group: DeviceGroupDetail }) {
           <Tabs.Tab value="used-by">Used By</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="devices" pt="md">
-          <DeviceList of={group} />
+          <DeviceList
+            of={group}
+            search={search}
+            onSearch={(next) => {
+              void goHere({ search: next, replace: true });
+            }}
+          />
         </Tabs.Panel>
         {group.rules !== null && (
           <Tabs.Panel value="rules" pt="md">

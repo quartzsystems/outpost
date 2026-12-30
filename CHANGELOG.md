@@ -12,6 +12,9 @@ All notable changes to Outpost are recorded here. Add entries under
 - A device's Overview has what the device is on the left, now with its hardware, addresses and
   volumes, and its alerts and charts on the right. Its package and policies are on the new
   **Settings** tab.
+- Devices are searched by company, site, last user, serial number, address, system and model,
+  not only by name. The search box suggests what it finds; what you choose stays beside it
+  until you take it off.
 - A friendly name is edited with the pencil that appears beside it. **Add to Group** and
   **Remove from Group** left the **Manage** menu: a group's own page does both.
 - What you type in the viewer reaches the device: Windows had not given the viewer any

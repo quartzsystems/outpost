@@ -15,15 +15,15 @@ export const Route = createFileRoute("/_app/companies/$shortId/agents")({
 
 function CompanyAgentsPage() {
   useCompanyPageTitle("Agents");
-  const { group } = Route.useSearch();
+  const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const company = useCurrentCompany().data;
   return company === undefined ? null : (
     <DeviceList
       companyId={company.id}
-      filter={group}
-      onFilter={(next) => {
-        void navigate({ search: { group: next }, replace: true });
+      search={search}
+      onSearch={(next) => {
+        void navigate({ search: next, replace: true });
       }}
     />
   );

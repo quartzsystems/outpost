@@ -9,6 +9,7 @@ mod avatar;
 mod company;
 mod device;
 mod device_group;
+mod device_view;
 mod error;
 mod exclusion;
 mod id;
@@ -36,6 +37,7 @@ pub use device_group::{
     HasOp, IsOp, MAX_CONDITIONS, Match, NameOp, RULES_FORMAT, Rules, SeenOp, SoftwareVersion,
     TextOp, VersionOp, VersionTextOp,
 };
+pub use device_view::{ColumnKind, ColumnTest, DeviceColumn, ViewCondition, ViewOperator};
 pub use error::ValidationError;
 pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
 pub use id::{

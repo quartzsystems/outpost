@@ -14,13 +14,13 @@ export const Route = createFileRoute("/_app/devices/")({
 
 function DevicesPage() {
   usePageTitle("Devices");
-  const { group } = Route.useSearch();
+  const search = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
     <DeviceList
-      filter={group}
-      onFilter={(next) => {
-        void navigate({ search: { group: next }, replace: true });
+      search={search}
+      onSearch={(next) => {
+        void navigate({ search: next, replace: true });
       }}
     />
   );

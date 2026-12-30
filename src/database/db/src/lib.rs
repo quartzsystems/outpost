@@ -15,6 +15,7 @@ pub mod avatars;
 pub mod command_keys;
 pub mod companies;
 pub mod device_groups;
+pub mod device_list;
 pub mod devices;
 pub mod enrollment;
 mod error;

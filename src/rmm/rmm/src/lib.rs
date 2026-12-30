@@ -213,6 +213,7 @@ where
     OpenApiRouter::new()
         .routes(routes!(status::status))
         .routes(routes!(devices::list))
+        .routes(routes!(devices::search))
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
         .routes(routes!(metrics::history))

@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id as \"id!\", coalesce(h.manufacturer, '') as \"manufacturer!\",\n                  coalesce(h.model, '') as \"model!\", coalesce(h.serial_number, '') as \"serial!\",\n                  coalesce(h.cpu_model, '') as \"processor!\",\n                  coalesce(h.memory_bytes, 0) as \"memory!\",\n                  coalesce(h.ip_addresses, '') as \"ips!\", coalesce(h.mac_addresses, '') as \"macs!\",\n                  v.total_bytes as \"total?\", v.free_bytes as \"free?\",\n                  array(select g.short_id from rmm_group_members m\n                        join rmm_groups g on g.id = m.group_id\n                        where m.device_id = d.id order by lower(g.name), g.id) as \"group_ids!\",\n                  array(select g.name from rmm_group_members m\n                        join rmm_groups g on g.id = m.group_id\n                        where m.device_id = d.id order by lower(g.name), g.id) as \"group_names!\"\n           from rmm_devices d\n           left join rmm_device_hardware h on h.device_id = d.id\n           left join rmm_device_storage v on v.device_id = d.id\n           where d.id = any($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "manufacturer!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "model!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "serial!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "processor!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "memory!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ips!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "macs!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "total?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_storage",
+            "name": "total_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "free?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_storage",
+            "name": "free_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "group_ids!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "group_names!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b7b1faffdc51da9d797dbd4f46f666e84e89ee53f2c3d83ae589d6f69b6f09b5"
+}

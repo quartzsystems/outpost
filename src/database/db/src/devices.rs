@@ -7,13 +7,13 @@
 use std::net::IpAddr;
 
 use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceGroupId, DeviceId, DevicePatching,
-    DevicePolicy, Named, PackageId, PolicyId, SiteId,
+    AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePatching, DevicePolicy,
+    Named, PackageId, PolicyId, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use crate::{Error, companies::patterns};
+use crate::Error;
 
 /// Devices with everything about them, for a `where` clause and what follows.
 macro_rules! devices {
@@ -177,150 +177,6 @@ pub async fn id_for_short_id<'e>(
         .await?
         .map(DeviceId::from_uuid)
         .ok_or(Error::NotFound)
-}
-
-/// The column a list is sorted by. Ties go by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Sort {
-    #[default]
-    Name,
-    FriendlyName,
-    DeviceType,
-    Company,
-    Site,
-    LastUser,
-    LastRestart,
-    Os,
-    /// By the worst severity, then how many.
-    Alerts,
-    Compliance,
-    /// How many updates are pending.
-    Pending,
-    Missing,
-    RestartPending,
-    Assessed,
-    UpdatePolicy,
-}
-
-impl Sort {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::FriendlyName => "friendly_name",
-            Self::DeviceType => "device_type",
-            Self::Company => "company",
-            Self::Site => "site",
-            Self::LastUser => "last_user",
-            Self::LastRestart => "last_restart",
-            Self::Os => "os",
-            Self::Alerts => "alerts",
-            Self::Compliance => "compliance",
-            Self::Pending => "pending",
-            Self::Missing => "missing",
-            Self::RestartPending => "restart_pending",
-            Self::Assessed => "assessed",
-            Self::UpdatePolicy => "update_policy",
-        }
-    }
-}
-
-/// A page of devices that are not archived.
-#[derive(Debug, Clone)]
-pub struct ListQuery<'a> {
-    /// Only devices of these companies; `None` for every company.
-    pub only: Option<&'a [CompanyId]>,
-    /// Only devices of this company.
-    pub company: Option<CompanyId>,
-    /// Only devices in this group.
-    pub group: Option<DeviceGroupId>,
-    /// Words that must each appear in the name or friendly name.
-    pub search: &'a str,
-    pub sort: Sort,
-    pub descending: bool,
-    pub offset: i64,
-    pub limit: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct ListPage {
-    pub devices: Vec<Device>,
-    /// How many match the search.
-    pub matching: i64,
-    /// How many there are without it.
-    pub total: i64,
-}
-
-pub async fn list(conn: &mut PgConnection, q: &ListQuery<'_>) -> Result<ListPage, Error> {
-    let only: Option<Vec<Uuid>> = q.only.map(|o| o.iter().map(|id| id.as_uuid()).collect());
-    let company = q.company.map(|c| c.as_uuid());
-    let group = q.group.map(|g| g.as_uuid());
-    let words = patterns(q.search);
-    let devices = devices!(
-        &mut *conn,
-        r#"cross join lateral (select case $4::text
-                   when 'name' then lower(d.name)
-                   when 'friendly_name' then lower(d.friendly_name)
-                   when 'device_type' then d.device_type || case when d.is_virtual then ' v' else '' end
-                   when 'company' then lower(c.name)
-                   when 'site' then lower(s.name)
-                   when 'last_user' then lower(d.last_user)
-                   when 'os' then lower(d.os_name || ' ' || d.os_version)
-                   when 'alerts' then case n.worst when 'critical' then '2' when 'warning' then '1'
-                                      else '0' end || to_char(n.open, 'FM000000')
-                   when 'compliance' then to_char(h.installed * 100.0
-                       / nullif(h.installed + h.pending + h.missing, 0), 'FM000.0000')
-                   when 'pending' then to_char(coalesce(h.pending, 0), 'FM000000')
-                   when 'missing' then to_char(coalesce(h.missing, 0), 'FM000000')
-                   when 'update_policy' then lower(w.name)
-               end as word,
-               case $4::text when 'last_restart' then d.last_restart_at
-                             when 'restart_pending' then h.restart_pending_since
-                             when 'assessed' then h.assessed_at end as moment) k
-           where d.archived_at is null
-             and ($1::uuid[] is null or d.company_id = any($1))
-             and ($2::uuid is null or d.company_id = $2)
-             and ($8::uuid is null or exists (
-                 select 1 from rmm_group_members m where m.group_id = $8 and m.device_id = d.id))
-             and not exists (select 1 from unnest($3::text[]) w
-                             where not (d.name ilike w or d.friendly_name ilike w))
-           order by case when not $5 then k.word end asc nulls last,
-                    case when $5 then k.word end desc nulls last,
-                    case when not $5 then k.moment end asc nulls last,
-                    case when $5 then k.moment end desc nulls last,
-                    lower(d.name), d.id
-           offset $6 limit $7"#,
-        only.as_deref(),
-        company,
-        &words,
-        q.sort.as_str(),
-        q.descending,
-        q.offset,
-        q.limit,
-        group,
-    )?;
-    let counts = sqlx::query!(
-        r#"select count(*) as "total!",
-                  count(*) filter (where not exists (
-                      select 1 from unnest($3::text[]) w
-                      where not (d.name ilike w or d.friendly_name ilike w))) as "matching!"
-           from rmm_devices d
-           where d.archived_at is null
-             and ($1::uuid[] is null or d.company_id = any($1))
-             and ($2::uuid is null or d.company_id = $2)
-             and ($4::uuid is null or exists (
-                 select 1 from rmm_group_members m where m.group_id = $4 and m.device_id = d.id))"#,
-        only.as_deref(),
-        company,
-        &words,
-        group,
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    Ok(ListPage {
-        devices,
-        matching: counts.matching,
-        total: counts.total,
-    })
 }
 
 /// Changes the friendly name, which must already be checked.
@@ -520,71 +376,6 @@ mod tests {
 
     use super::*;
     use crate::enrollment::tests::{enroll, facts, site};
-
-    #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn lists_search_sort_and_count(pool: PgPool) {
-        let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
-        let (acme, hq) = site(conn, "Acme", "HQ").await;
-        let (globex, main) = site(conn, "Globex", "Main").await;
-        let a = enroll(conn, acme, hq, 1, &facts("alpha")).await;
-        let b = enroll(conn, acme, hq, 2, &facts("bravo")).await;
-        let c = enroll(conn, globex, main, 3, &facts("charlie")).await;
-        set_friendly_name(&mut *conn, a, "Zulu 100%").await.unwrap();
-
-        let all = ListQuery {
-            only: None,
-            company: None,
-            group: None,
-            search: "",
-            sort: Sort::Name,
-            descending: false,
-            offset: 0,
-            limit: 50,
-        };
-        let ids = |p: &ListPage| p.devices.iter().map(|d| d.id).collect::<Vec<_>>();
-        let page = list(conn, &all).await.unwrap();
-        assert_eq!(ids(&page), [a, b, c]);
-        assert_eq!((page.total, page.matching), (3, 3));
-        for (sort, descending, expected) in [
-            (Sort::Name, true, [c, b, a]),
-            (Sort::FriendlyName, false, [b, c, a]),
-            (Sort::Company, true, [c, a, b]),
-            (Sort::LastRestart, false, [a, b, c]),
-        ] {
-            let q = ListQuery {
-                sort,
-                descending,
-                ..all.clone()
-            };
-            assert_eq!(ids(&list(conn, &q).await.unwrap()), expected, "{sort:?}");
-        }
-
-        let q = ListQuery {
-            search: "100% zu",
-            ..all.clone()
-        };
-        let page = list(conn, &q).await.unwrap();
-        assert_eq!((ids(&page), page.total, page.matching), (vec![a], 3, 1));
-
-        let only = [acme];
-        let q = ListQuery {
-            only: Some(&only),
-            ..all.clone()
-        };
-        assert_eq!(list(conn, &q).await.unwrap().total, 2);
-        let q = ListQuery {
-            company: Some(globex),
-            ..q
-        };
-        assert_eq!(list(conn, &q).await.unwrap().total, 0);
-
-        archive(&mut *conn, b).await.unwrap();
-        assert!(matches!(
-            archive(&mut *conn, b).await,
-            Err(Error::Conflict(_))
-        ));
-        assert_eq!(ids(&list(conn, &all).await.unwrap()), [a, c]);
-    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn agents_are_seen_separately_and_facts_change_the_name_only(pool: PgPool) {

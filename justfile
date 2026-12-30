@@ -122,6 +122,11 @@ load-test *arguments: db-up
     cargo build --release --locked -p outpost -p sim
     DATABASE_URL="$(sed 's|/[^/]*$|/outpost_load|' <<< "$DATABASE_URL")" ci/load-test.sh "${CARGO_TARGET_DIR:-target}/release" {{arguments}}
 
+# How long the table of devices and its search take with 10,000 devices, about
+# a minute.
+measure-tables: db-up
+    cargo nextest run --locked -p api --test device_table --run-ignored only --no-capture
+
 # Shows this computer (Windows) in the viewer, through a server and a device of
 # its own, and says how long every stage took once the window is closed. More
 # for the viewer, such as `--seconds 60 --software` or `--pattern 2560x1440`;

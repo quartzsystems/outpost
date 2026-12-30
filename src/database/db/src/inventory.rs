@@ -88,6 +88,31 @@ fn read<T: DeserializeOwned>(items: serde_json::Value) -> Result<Vec<T>, Error> 
     serde_json::from_value(items).map_err(|e| Error::Corrupt(e.to_string()))
 }
 
+/// Each once, with a space between two.
+fn joined(addresses: impl Iterator<Item = String>) -> String {
+    let mut all: Vec<String> = Vec::new();
+    for a in addresses {
+        if !a.is_empty() && !all.contains(&a) {
+            all.push(a);
+        }
+    }
+    all.join(" ")
+}
+
+/// Those that are valid, as the database reads them.
+fn ip_addresses(adapters: &[Adapter]) -> String {
+    let all = adapters.iter().flat_map(|a| &a.ip_addresses);
+    joined(all.filter_map(|ip| Some(ip.parse::<std::net::IpAddr>().ok()?.to_string())))
+}
+
+fn mac_addresses(adapters: &[Adapter]) -> String {
+    joined(
+        adapters
+            .iter()
+            .map(|a| a.hardware_address.split_whitespace().collect()),
+    )
+}
+
 /// Replaces a device's inventory. Call it in a transaction.
 pub async fn replace(
     conn: &mut PgConnection,
@@ -99,8 +124,9 @@ pub async fn replace(
     sqlx::query!(
         "insert into rmm_device_hardware
            (device_id, sha256, manufacturer, model, serial_number, firmware_version, cpu_model,
-            cpu_cores, cpu_threads, memory_bytes, disks, volumes, adapters)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            cpu_cores, cpu_threads, memory_bytes, disks, volumes, adapters, ip_addresses,
+            mac_addresses)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          on conflict (device_id) do update set
             sha256 = excluded.sha256, manufacturer = excluded.manufacturer,
             model = excluded.model, serial_number = excluded.serial_number,
@@ -108,6 +134,7 @@ pub async fn replace(
             cpu_cores = excluded.cpu_cores, cpu_threads = excluded.cpu_threads,
             memory_bytes = excluded.memory_bytes, disks = excluded.disks,
             volumes = excluded.volumes, adapters = excluded.adapters,
+            ip_addresses = excluded.ip_addresses, mac_addresses = excluded.mac_addresses,
             reported_at = now(), changed_at = now()",
         device.as_uuid(),
         sha256,
@@ -122,6 +149,8 @@ pub async fn replace(
         json(&h.disks)?,
         json(&h.volumes)?,
         json(&h.adapters)?,
+        ip_addresses(&h.adapters),
+        mac_addresses(&h.adapters),
     )
     .execute(&mut *conn)
     .await?;

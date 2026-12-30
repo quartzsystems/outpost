@@ -6,12 +6,15 @@
 
 use authz::{Action, Resource};
 use axum::extract::State;
+use db::device_list::{Filter, ListQuery, Presence, Scope, SearchField};
 use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     agents::{Agents, DeviceChange, DeviceEvent, RemoteUser},
     extract::{Json, Path, Query},
 };
-use model::{AgentKind, AgentSeen, CompanyId, Device, DeviceId, OffsetDateTime, SiteId};
+use model::{
+    AgentKind, AgentSeen, CompanyId, Device, DeviceColumn, DeviceId, OffsetDateTime, SiteId,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -300,39 +303,65 @@ impl DeviceView {
     }
 }
 
+/// What a table can show of a device beside what [`DeviceView`] has.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceExtra {
+    pub device_id: Uuid,
+    /// Empty or 0 where it is not known.
+    pub manufacturer: String,
+    pub model: String,
+    pub serial_number: String,
+    pub processor: String,
+    pub memory_bytes: i64,
+    pub ip_addresses: Vec<String>,
+    pub mac_addresses: Vec<String>,
+    /// Of all volumes; null until the device has measured them.
+    #[schema(required = true)]
+    pub storage_bytes: Option<i64>,
+    #[schema(required = true)]
+    pub free_bytes: Option<i64>,
+    /// The groups it is in, by name.
+    pub groups: Vec<DeviceInGroup>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceInGroup {
+    pub short_id: i64,
+    pub name: String,
+}
+
+impl From<db::device_list::Extra> for DeviceExtra {
+    fn from(e: db::device_list::Extra) -> Self {
+        Self {
+            device_id: e.device.as_uuid(),
+            manufacturer: e.manufacturer,
+            model: e.model,
+            serial_number: e.serial_number,
+            processor: e.processor,
+            memory_bytes: e.memory_bytes,
+            ip_addresses: e.ip_addresses,
+            mac_addresses: e.mac_addresses,
+            storage_bytes: e.storage_bytes,
+            free_bytes: e.free_bytes,
+            groups: e
+                .groups
+                .into_iter()
+                .map(|(short_id, name)| DeviceInGroup { short_id, name })
+                .collect(),
+        }
+    }
+}
+
 /// One page of devices.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DevicePage {
     pub items: Vec<DeviceView>,
+    /// More about the same devices, when `extras` asked for it.
+    pub extras: Vec<DeviceExtra>,
     /// How many devices match the search.
     pub matching: i64,
     /// How many there are without it.
     pub total: i64,
-}
-
-/// The column to sort by.
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DeviceSortBy {
-    #[default]
-    Name,
-    FriendlyName,
-    DeviceType,
-    Company,
-    Site,
-    LastUser,
-    LastRestart,
-    Os,
-    /// By the worst severity, then how many are open.
-    Alerts,
-    Compliance,
-    /// By how many updates are pending.
-    Pending,
-    Missing,
-    /// By since when.
-    RestartPending,
-    LastAssessed,
-    UpdatePolicy,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
@@ -350,18 +379,141 @@ pub struct DeviceListParams {
     pub company_id: Option<Uuid>,
     /// Only devices in this group.
     pub group_id: Option<Uuid>,
-    /// Words that must each appear in the name or friendly name.
+    /// Words that must each appear in one of: company, site, last user, name,
+    /// friendly name, serial number, IP or MAC address, operating system,
+    /// manufacturer and model.
     pub q: Option<String>,
+    /// Only devices with the text of `found` in this field.
+    #[param(inline)]
+    pub found_in: Option<DeviceSearchField>,
+    pub found: Option<String>,
+    /// These five as `searchDevices` suggests them. Unlike `company_id`, they
+    /// leave `total` as it is.
+    pub in_company: Option<Uuid>,
+    pub site_id: Option<Uuid>,
+    pub last_user: Option<String>,
+    pub os: Option<String>,
+    pub model: Option<String>,
     /// Sort column (default name).
     #[param(inline)]
-    pub sort: Option<DeviceSortBy>,
+    pub sort: Option<DeviceColumn>,
     /// Sort order (default asc).
     #[param(inline)]
     pub order: Option<DeviceSortOrder>,
+    /// Say more about each device, in `extras` (default false).
+    pub extras: Option<bool>,
     /// How many to skip (default 0).
     pub offset: Option<u32>,
     /// Page size, 1 to 200 (default 50).
     pub limit: Option<u32>,
+}
+
+/// The most of each field that a search suggests.
+const SUGGESTED: i64 = 5;
+/// Shorter texts suggest nothing.
+const SHORTEST_SEARCH: usize = 2;
+const LONGEST_SEARCH: usize = 200;
+
+/// What devices are searched by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceSearchField {
+    Company,
+    Site,
+    LastUser,
+    /// Its name or friendly name.
+    Device,
+    SerialNumber,
+    /// An IP or MAC address.
+    Address,
+    /// The operating system's name and version.
+    Os,
+    /// Manufacturer and model.
+    Model,
+}
+
+impl From<DeviceSearchField> for SearchField {
+    fn from(f: DeviceSearchField) -> Self {
+        match f {
+            DeviceSearchField::Company => Self::Company,
+            DeviceSearchField::Site => Self::Site,
+            DeviceSearchField::LastUser => Self::LastUser,
+            DeviceSearchField::Device => Self::Device,
+            DeviceSearchField::SerialNumber => Self::SerialNumber,
+            DeviceSearchField::Address => Self::Address,
+            DeviceSearchField::Os => Self::Os,
+            DeviceSearchField::Model => Self::Model,
+        }
+    }
+}
+
+impl From<SearchField> for DeviceSearchField {
+    fn from(f: SearchField) -> Self {
+        match f {
+            SearchField::Company => Self::Company,
+            SearchField::Site => Self::Site,
+            SearchField::LastUser => Self::LastUser,
+            SearchField::Device => Self::Device,
+            SearchField::SerialNumber => Self::SerialNumber,
+            SearchField::Address => Self::Address,
+            SearchField::Os => Self::Os,
+            SearchField::Model => Self::Model,
+        }
+    }
+}
+
+/// Text as a search takes it.
+fn searched(text: Option<String>) -> String {
+    text.unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(LONGEST_SEARCH)
+        .collect()
+}
+
+/// Which devices a table is about: the company must be one the user can
+/// access, and the group one they can see.
+async fn scoped<'a>(
+    conn: &mut db::PgConnection,
+    current: &CurrentSession,
+    only: Option<&'a [CompanyId]>,
+    company: Option<Uuid>,
+    group: Option<Uuid>,
+) -> ApiResult<Scope<'a>> {
+    let company = company.map(CompanyId::from_uuid);
+    if let Some(company) = company {
+        authorize_in(current, Action::DeviceRead, company, || {
+            ApiError::not_found("No such company.")
+        })?;
+    }
+    let group = match group {
+        Some(id) => Some(
+            crate::groups::visible(conn, current, &id.to_string())
+                .await?
+                .id,
+        ),
+        None => None,
+    };
+    Ok(Scope {
+        only,
+        company,
+        group,
+    })
+}
+
+impl Rmm {
+    fn presence(&self) -> Presence {
+        let mut now = Presence::default();
+        for (device, agent) in self.agents.online() {
+            match agent {
+                AgentKind::Rmm => now.online.push(device),
+                AgentKind::Remote => now.remote.push(device),
+            }
+        }
+        now.in_session = self.agents.in_session();
+        now
+    }
 }
 
 /// List devices across every company you can access, a page at a time.
@@ -395,62 +547,165 @@ pub async fn list(
             "limit must be between 1 and {MAX_LIMIT}"
         )));
     }
-    let company = params.company_id.map(CompanyId::from_uuid);
-    if let Some(company) = company {
-        authorize_in(&current, Action::DeviceRead, company, || {
-            ApiError::not_found("No such company.")
-        })?;
-    }
-    use db::devices::Sort;
     let only = current.companies();
-    let search = params.q.unwrap_or_default();
+    let search = searched(params.q);
+    let found = searched(params.found);
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
-    let group = match params.group_id {
-        Some(id) => Some(
-            crate::groups::visible(&mut conn, &current, &id.to_string())
-                .await?
-                .id,
-        ),
-        None => None,
-    };
-    let page = db::devices::list(
+    let scope = scoped(
         &mut conn,
-        &db::devices::ListQuery {
-            only: only.as_deref(),
-            company,
-            group,
-            search: &search,
-            sort: match params.sort.unwrap_or_default() {
-                DeviceSortBy::Name => Sort::Name,
-                DeviceSortBy::FriendlyName => Sort::FriendlyName,
-                DeviceSortBy::DeviceType => Sort::DeviceType,
-                DeviceSortBy::Company => Sort::Company,
-                DeviceSortBy::Site => Sort::Site,
-                DeviceSortBy::LastUser => Sort::LastUser,
-                DeviceSortBy::LastRestart => Sort::LastRestart,
-                DeviceSortBy::Os => Sort::Os,
-                DeviceSortBy::Alerts => Sort::Alerts,
-                DeviceSortBy::Compliance => Sort::Compliance,
-                DeviceSortBy::Pending => Sort::Pending,
-                DeviceSortBy::Missing => Sort::Missing,
-                DeviceSortBy::RestartPending => Sort::RestartPending,
-                DeviceSortBy::LastAssessed => Sort::Assessed,
-                DeviceSortBy::UpdatePolicy => Sort::UpdatePolicy,
+        &current,
+        only.as_deref(),
+        params.company_id,
+        params.group_id,
+    )
+    .await?;
+    let page = db::device_list::list(
+        &mut conn,
+        &ListQuery {
+            scope,
+            filter: Filter {
+                conditions: &[],
+                search: &search,
+                found: params
+                    .found_in
+                    .filter(|_| !found.is_empty())
+                    .map(|f| (f.into(), found.as_str())),
+                in_company: params.in_company.map(CompanyId::from_uuid),
+                site: params.site_id.map(SiteId::from_uuid),
+                last_user: params.last_user.as_deref(),
+                os: params.os.as_deref(),
+                model: params.model.as_deref(),
             },
+            sort: params.sort.unwrap_or_default(),
             descending: matches!(params.order, Some(DeviceSortOrder::Desc)),
             offset: i64::from(params.offset.unwrap_or(0)),
             limit: i64::from(limit),
         },
+        &rmm.presence(),
     )
     .await?;
+    let extras = if params.extras == Some(true) {
+        let ids: Vec<DeviceId> = page.devices.iter().map(|d| d.id).collect();
+        db::device_list::extras(&mut conn, &ids).await?
+    } else {
+        Vec::new()
+    };
     Ok(axum::Json(DevicePage {
         items: page
             .devices
             .into_iter()
             .map(|d| DeviceView::new(d, &rmm.agents))
             .collect(),
+        extras: extras.into_iter().map(Into::into).collect(),
         matching: page.matching,
         total: page.total,
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeviceSearchParams {
+    /// What to look for; nothing is found for less than two characters.
+    pub q: String,
+    /// Only among this company's devices.
+    pub company_id: Option<Uuid>,
+    /// Only among the devices in this group.
+    pub group_id: Option<Uuid>,
+}
+
+/// Something a search could be for.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceSuggestion {
+    /// What was found. For the last user, operating system and model it is
+    /// also what `listDevices` takes to show those devices.
+    pub text: String,
+    /// A site's company, a device's friendly name, or the name of the device
+    /// that has the serial number or address.
+    #[schema(required = true)]
+    pub of: Option<String>,
+    /// The company's or site's id.
+    #[schema(required = true)]
+    pub id: Option<Uuid>,
+    /// The short id of the device this is about.
+    #[schema(required = true)]
+    pub device_short_id: Option<i64>,
+    /// How many devices it is about, when it is not one.
+    #[schema(required = true)]
+    pub devices: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceSuggestions {
+    pub field: DeviceSearchField,
+    /// Five at most; those that begin with the text come first.
+    pub items: Vec<DeviceSuggestion>,
+    /// How many there are.
+    pub total: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceSearchResult {
+    /// The fields in which something was found.
+    pub groups: Vec<DeviceSuggestions>,
+}
+
+/// Suggest what a text could mean among the devices you can access: a
+/// company, a site, a user, a device, a serial number and so on.
+#[utoipa::path(
+    get,
+    path = "/rmm/device-search",
+    tag = "rmm",
+    operation_id = "searchDevices",
+    params(DeviceSearchParams),
+    security(("session" = [])),
+    responses(
+        (status = OK, description = "What was found", body = DeviceSearchResult),
+        (status = NOT_FOUND, description = "No such company or group",
+            body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub async fn search(
+    State(rmm): State<Rmm>,
+    current: CurrentSession,
+    Query(params): Query<DeviceSearchParams>,
+) -> ApiResult<axum::Json<DeviceSearchResult>> {
+    current.authorize(Action::DeviceList, Resource::Instance)?;
+    let only = current.companies();
+    let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
+    let scope = scoped(
+        &mut conn,
+        &current,
+        only.as_deref(),
+        params.company_id,
+        params.group_id,
+    )
+    .await?;
+    let text = searched(Some(params.q));
+    let found = if text.chars().count() < SHORTEST_SEARCH {
+        Vec::new()
+    } else {
+        let now = rmm.presence();
+        db::device_list::suggest(&mut conn, &scope, &[], &text, SUGGESTED, &now).await?
+    };
+    Ok(axum::Json(DeviceSearchResult {
+        groups: found
+            .into_iter()
+            .map(|g| DeviceSuggestions {
+                field: g.field.into(),
+                items: g
+                    .items
+                    .into_iter()
+                    .map(|i| DeviceSuggestion {
+                        text: i.text,
+                        of: i.of,
+                        id: i.id,
+                        device_short_id: i.short_id,
+                        devices: i.devices,
+                    })
+                    .collect(),
+                total: g.total,
+            })
+            .collect(),
     }))
 }
 

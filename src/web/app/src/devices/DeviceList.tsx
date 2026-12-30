@@ -13,10 +13,8 @@ import {
   Stack,
   Tabs,
   Text,
-  TextInput,
   Title,
 } from "@mantine/core";
-import { useDebouncedValue } from "@mantine/hooks";
 import {
   IconAlertCircle,
   IconChevronDown,
@@ -26,7 +24,6 @@ import {
   IconRefresh,
   IconRefreshDot,
   IconRotateClockwise,
-  IconSearch,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -35,14 +32,18 @@ import { Counts } from "../components/Counts";
 import type { SortState } from "../components/DataTable";
 import { AddDevices } from "../groups/AddDevices";
 import { useCanManageGroups, useChangeMembers, type DeviceGroup } from "../groups/queries";
+import { FilterChips } from "./FilterChips";
 import { GroupFilter } from "./GroupFilter";
 import { RunModal } from "../jobs/RunModal";
 import { PatchJobModal } from "../patching/PatchJobModal";
 import type { PatchAction } from "../patching/queries";
 import { ACTION } from "../patching/words";
 import { DevicesTable, type DeviceColumns } from "./DevicesTable";
+import { DeviceSearchBox } from "./DeviceSearchBox";
+import type { DeviceSearch } from "./deviceSearch";
 import { DownloadAgentModal } from "./DownloadAgentModal";
 import { devicePageQueryOptions, type DeviceSort } from "./queries";
+import { filterParams } from "./search";
 import { useDeviceEvents } from "./useDeviceEvents";
 
 const PAGE_SIZE = 50;
@@ -53,14 +54,14 @@ const PAGE_SIZE = 50;
  */
 export function DeviceList({
   companyId,
-  filter,
-  onFilter,
+  search,
+  onSearch,
   of,
 }: {
   companyId?: string;
-  /** The group the devices are filtered by; the address has it. */
-  filter?: string;
-  onFilter?: (group: string | undefined) => void;
+  /** Which devices are shown; the address has it. */
+  search: DeviceSearch;
+  onSearch: (search: DeviceSearch) => void;
   /** The group whose own page this is on. */
   of?: DeviceGroup;
 }) {
@@ -70,9 +71,9 @@ export function DeviceList({
   const canPatch = useCan("patching.manage");
   const canChange = useCanManageGroups(of?.scope) && of?.kind === "static";
   const leave = useChangeMembers();
-  const group = of?.id ?? filter;
-  const [search, setSearch] = useState("");
-  const [q] = useDebouncedValue(search.trim(), 250);
+  const group = of?.id ?? search.group;
+  // Names of the companies and sites that were searched for.
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [sort, setSort] = useState<SortState>({ key: "name", direction: "asc" });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -82,11 +83,12 @@ export function DeviceList({
   const [running, setRunning] = useState(false);
   const [adding, setAdding] = useState(false);
 
+  const filters = filterParams(search);
   const list = useQuery(
     devicePageQueryOptions({
       ...(companyId === undefined ? {} : { company_id: companyId }),
       ...(group === undefined ? {} : { group_id: group }),
-      q,
+      ...filters,
       sort: sort.key as DeviceSort,
       order: sort.direction,
       offset: (page - 1) * PAGE_SIZE,
@@ -101,6 +103,12 @@ export function DeviceList({
   /** A new search, sort or page starts with nothing selected. */
   const reset = () => {
     setSelected(new Set());
+  };
+  const narrowed = Object.keys(filters).length > 0;
+  const change = (next: DeviceSearch) => {
+    onSearch({ ...search, ...next });
+    setPage(1);
+    reset();
   };
 
   const patch = (action: PatchAction, Icon: typeof IconRefresh) => (
@@ -128,7 +136,7 @@ export function DeviceList({
         )}
         <Counts
           total={list.data?.total ?? 0}
-          filtered={q === "" ? 0 : (list.data?.matching ?? 0)}
+          filtered={narrowed ? (list.data?.matching ?? 0) : 0}
           selected={chosen.length}
         />
       </Group>
@@ -210,27 +218,31 @@ export function DeviceList({
       </Group>
 
       <Group gap="sm" wrap="nowrap">
-        <TextInput
-          aria-label="Search devices"
-          placeholder="Search by name or friendly name"
-          leftSection={<IconSearch aria-hidden size="1rem" stroke={1.75} />}
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value);
-            setPage(1);
-            reset();
+        <DeviceSearchBox
+          scope={{
+            ...(companyId === undefined ? {} : { company_id: companyId }),
+            ...(group === undefined ? {} : { group_id: group }),
           }}
-          maw="30rem"
-          style={{ flex: 1 }}
+          onFilter={(next, name) => {
+            const id = next.company ?? next.site;
+            if (id !== undefined && name !== undefined) setNames(new Map(names).set(id, name));
+            change(next);
+          }}
         />
-        {onFilter !== undefined && (
+        <FilterChips
+          search={search}
+          names={names}
+          devices={items}
+          onRemove={(keys) => {
+            change(Object.fromEntries(keys.map((k) => [k, undefined])));
+          }}
+        />
+        {of === undefined && (
           <GroupFilter
             companyId={companyId}
-            value={filter}
+            value={search.group}
             onChange={(next) => {
-              onFilter(next);
-              setPage(1);
-              reset();
+              change({ group: next });
             }}
           />
         )}
@@ -273,7 +285,7 @@ export function DeviceList({
       )}
       {list.data !== undefined && list.data.total > 0 && list.data.matching === 0 && (
         <Text size="sm" c="dimmed">
-          No devices match &ldquo;{q}&rdquo;.
+          No devices match.
         </Text>
       )}
       {items.length > 0 && (

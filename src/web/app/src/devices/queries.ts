@@ -12,6 +12,7 @@ import {
 import { api, type Schemas } from "../api/client";
 import { ApiProblem } from "../api/problem";
 import { queryKeys } from "../api/queryKeys";
+import type { operations } from "../api/schema";
 
 export type DeviceView = Schemas["DeviceView"];
 export type DevicePage = Schemas["DevicePage"];
@@ -20,28 +21,25 @@ export type CreateEnrollmentToken = Schemas["CreateEnrollmentToken"];
 export type CreatedEnrollmentToken = Schemas["CreatedEnrollmentToken"];
 export type EnrollmentTokenView = Schemas["EnrollmentTokenView"];
 
-export type DeviceSort =
-  | "name"
-  | "friendly_name"
-  | "device_type"
-  | "company"
-  | "site"
-  | "last_user"
-  | "last_restart"
-  | "os"
-  | "compliance"
-  | "pending"
-  | "missing"
-  | "restart_pending"
-  | "last_assessed"
-  | "update_policy";
+export type DeviceSort = NonNullable<
+  NonNullable<operations["listDevices"]["parameters"]["query"]>["sort"]
+>;
 
 export interface DeviceListParams {
   /** Only this company's devices. */
   company_id?: string;
   /** Only devices in this group. */
   group_id?: string;
-  q: string;
+  /** Words that any of the searched fields has. */
+  q?: string;
+  /** What else narrows the list down; see `filterParams`. */
+  found_in?: Schemas["DeviceSearchField"];
+  found?: string;
+  in_company?: string;
+  site_id?: string;
+  last_user?: string;
+  os?: string;
+  model?: string;
   sort: DeviceSort;
   order: "asc" | "desc";
   offset: number;

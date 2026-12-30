@@ -44,6 +44,9 @@ sets up PostgreSQL on this machine before it installs the package:
    (`postgresql` on Debian and Ubuntu, `postgresql-server` on RHEL and its rebuilds,
    enabling the `postgresql:16` module stream on RHEL 8 and 9, whose default is older),
    initializes it where needed and starts it. A server older than 15 is refused.
+   Where the system has it, `pg_trgm` (on RHEL in `postgresql-contrib`) makes searching
+   thousands of devices faster; Outpost turns it on by itself when it is there at the
+   update that brings the search, and does without it otherwise.
 2. It creates a `outpost` role with a random password and a `outpost` database owned
    by it, and lets that role sign in with its password over `127.0.0.1` and `::1`
    (three lines at the top of `pg_hba.conf`, marked `# outpost: added by install.sh`).

@@ -3,10 +3,12 @@
 // root directory of this project.
 
 import { createFileRoute } from "@tanstack/react-router";
+import { deviceSearch } from "../../../devices/deviceSearch";
 import { GroupCrumb } from "../../../groups/currentGroup";
 import { GroupPage } from "../../../groups/GroupPage";
 
 export const Route = createFileRoute("/_app/groups/$shortId")({
   staticData: { crumb: GroupCrumb },
+  validateSearch: deviceSearch,
   component: GroupPage,
 });

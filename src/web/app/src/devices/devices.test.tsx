@@ -9,6 +9,7 @@ import { respond, respondWith, resetApi, result } from "../test/apiMock";
 import { ACME, DEPOT, device, OFFICE, site, type Device } from "../test/devices";
 import { sendEvent } from "../test/events";
 import { ADA, GRACE, companyPage, renderApp, signIn } from "../test/render";
+import type { DeviceSuggestions } from "./search";
 
 // Its charts and terminal take long to load on a busy machine; the tests wait
 // for what the page does, not for that.
@@ -43,12 +44,13 @@ beforeEach(() => {
     const items = devices.filter(
       (d) => q === undefined || d.name.toLowerCase().includes(q.toLowerCase()),
     );
-    return result(200, { items, matching: items.length, total: devices.length });
+    return result(200, { items, extras: [], matching: items.length, total: devices.length });
   });
   respondWith("GET", "/api/v1/rmm/devices/{id}", (_body, request) => {
     const found = devices.find((d) => String(d.short_id) === request.params?.path?.id);
     return found === undefined ? result(404) : result(200, found);
   });
+  respond("GET", "/api/v1/rmm/device-search", 200, { groups: [] });
   respond("GET", "/api/v1/rmm/groups", 200, { items: [] });
   respond("GET", "/api/v1/rmm/devices/{id}/groups", 200, {
     items: [{ id: "g", short_id: 700000001, name: "Front office", kind: "static" }],
@@ -107,7 +109,7 @@ describe("Devices", () => {
     await user.click(table.getByRole("checkbox", { name: "Select web-1" }));
     expect(counts()).toBe("Total 2Filtered 0Selected 1");
 
-    await user.type(screen.getByLabelText("Search devices"), "web");
+    await user.type(screen.getByLabelText("Search devices"), "web{Enter}");
     await waitFor(() => {
       expect(counts()).toBe("Total 2Filtered 1Selected 0");
     });
@@ -116,6 +118,93 @@ describe("Devices", () => {
     await waitFor(() => {
       expect(queries.at(-1)).toMatchObject({ sort: "last_restart", order: "asc" });
     });
+  });
+
+  it("suggests what a text could mean, and filters by it or opens the device", async () => {
+    const asked: unknown[] = [];
+    const none = { of: null, id: null, device_short_id: null, devices: null };
+    respondWith("GET", "/api/v1/rmm/device-search", (_body, request) => {
+      asked.push(request.params?.query);
+      const groups: DeviceSuggestions[] = [
+        {
+          field: "company",
+          total: 1,
+          items: [{ ...none, text: "Acme Corp", id: ACME.id, devices: 2 }],
+        },
+        {
+          field: "last_user",
+          total: 7,
+          items: [{ ...none, text: "grace", devices: 1 }],
+        },
+        {
+          field: "serial_number",
+          total: 1,
+          items: [{ ...none, text: "SN-AC-1", of: "web-1", device_short_id: WEB.short_id }],
+        },
+      ];
+      return result(200, { groups });
+    });
+    const { user, table, router } = await openDevices();
+    const box = screen.getByLabelText("Search devices");
+    await user.type(box, "a");
+    await user.type(box, "c");
+    const options = await screen.findAllByRole("option");
+    expect(asked).toEqual([{ q: "ac" }]);
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Acme Corp2 devices",
+      "grace1 device",
+      "View all 7 matches",
+      "SN-AC-1 · web-1",
+    ]);
+    // The part that matches is in bold.
+    expect(within(options[0] as HTMLElement).getByText("Ac")).toBeTruthy();
+    for (const heading of ["Company", "Last User", "Serial Number"]) {
+      expect(screen.getAllByText(heading).length).toBeGreaterThan(0);
+    }
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("option")).toBeNull();
+    });
+
+    await user.type(box, "m");
+    await screen.findAllByRole("option");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => {
+      expect(queries.at(-1)).toMatchObject({ in_company: ACME.id });
+    });
+    expect(router.state.location.search).toEqual({ company: ACME.id });
+    expect(counts()).toBe("Total 2Filtered 2Selected 0");
+
+    await user.type(box, "ac");
+    await user.click(await screen.findByRole("option", { name: "View all 7 matches" }));
+    await waitFor(() => {
+      expect(queries.at(-1)).toMatchObject({
+        in_company: ACME.id,
+        found_in: "last_user",
+        found: "ac",
+      });
+    });
+    await user.click(screen.getByRole("button", { name: "Remove Company: Acme Corp" }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ in: "last_user", found: "ac" });
+    });
+    expect(table.getAllByRole("row")).toHaveLength(3);
+
+    await user.type(box, "ac");
+    const last = (await screen.findAllByRole("option")).at(-1) as HTMLElement;
+    expect(last.textContent).toBe("SN-AC-1 · web-1");
+    await user.click(last);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/devices/${String(WEB.short_id)}`);
+    });
+  });
+
+  it("opens with the filters of the address", async () => {
+    await openDevices("/devices?user=grace&q=web");
+    expect(queries.at(-1)).toMatchObject({ q: "web", last_user: "grace" });
+    const chips = within(screen.getByRole("group", { name: "Filters set" }));
+    expect(chips.getByText("Last User: grace")).toBeTruthy();
+    expect(chips.getByText("Search: web")).toBeTruthy();
   });
 
   it("offers Run, Manage and the filters, and says why there is no terminal", async () => {

@@ -959,6 +959,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/device-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest what a text could mean among the devices you can access: a
+         *     company, a site, a user, a device, a serial number and so on.
+         */
+        get: operations["searchDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices": {
         parameters: {
             query?: never;
@@ -2897,6 +2917,29 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
+        /** @description What a table can show of a device beside what [`DeviceView`] has. */
+        DeviceExtra: {
+            /** Format: uuid */
+            device_id: string;
+            /** Format: int64 */
+            free_bytes: number | null;
+            /** @description The groups it is in, by name. */
+            groups: components["schemas"]["DeviceInGroup"][];
+            ip_addresses: string[];
+            mac_addresses: string[];
+            /** @description Empty or 0 where it is not known. */
+            manufacturer: string;
+            /** Format: int64 */
+            memory_bytes: number;
+            model: string;
+            processor: string;
+            serial_number: string;
+            /**
+             * Format: int64
+             * @description Of all volumes; null until the device has measured them.
+             */
+            storage_bytes: number | null;
+        };
         /** @description A group with its rules. */
         DeviceGroupDetail: components["schemas"]["DeviceGroupView"] & {
             /** @description What the rules name, as far as it still exists and you can access it. */
@@ -2964,8 +3007,15 @@ export interface components {
         DeviceHardware: {
             hardware: components["schemas"]["HardwareView"] | null;
         };
+        DeviceInGroup: {
+            name: string;
+            /** Format: int64 */
+            short_id: number;
+        };
         /** @description One page of devices. */
         DevicePage: {
+            /** @description More about the same devices, when `extras` asked for it. */
+            extras: components["schemas"]["DeviceExtra"][];
             items: components["schemas"]["DeviceView"][];
             /**
              * Format: int64
@@ -3038,6 +3088,15 @@ export interface components {
             updates: components["schemas"]["NamedView"] | null;
             /** Format: int64 */
             version: number;
+        };
+        /**
+         * @description What devices are searched by.
+         * @enum {string}
+         */
+        DeviceSearchField: "company" | "site" | "last_user" | "device" | "serial_number" | "address" | "os" | "model";
+        DeviceSearchResult: {
+            /** @description The fields in which something was found. */
+            groups: components["schemas"]["DeviceSuggestions"][];
         };
         /** @description The site a device belongs to. */
         DeviceSite: {
@@ -3124,6 +3183,44 @@ export interface components {
             run_id: string;
             /** @enum {string} */
             type: "run_output";
+        };
+        /** @description Something a search could be for. */
+        DeviceSuggestion: {
+            /**
+             * Format: int64
+             * @description The short id of the device this is about.
+             */
+            device_short_id: number | null;
+            /**
+             * Format: int64
+             * @description How many devices it is about, when it is not one.
+             */
+            devices: number | null;
+            /**
+             * Format: uuid
+             * @description The company's or site's id.
+             */
+            id: string | null;
+            /**
+             * @description A site's company, a device's friendly name, or the name of the device
+             *     that has the serial number or address.
+             */
+            of: string | null;
+            /**
+             * @description What was found. For the last user, operating system and model it is
+             *     also what `listDevices` takes to show those devices.
+             */
+            text: string;
+        };
+        DeviceSuggestions: {
+            field: components["schemas"]["DeviceSearchField"];
+            /** @description Five at most; those that begin with the text come first. */
+            items: components["schemas"]["DeviceSuggestion"][];
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            total: number;
         };
         /** @enum {string} */
         DeviceType: "desktop" | "server";
@@ -8117,6 +8214,42 @@ export interface operations {
             };
         };
     };
+    searchDevices: {
+        parameters: {
+            query: {
+                /** @description What to look for; nothing is found for less than two characters. */
+                q: string;
+                /** @description Only among this company's devices. */
+                company_id?: string;
+                /** @description Only among the devices in this group. */
+                group_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSearchResult"];
+                };
+            };
+            /** @description No such company or group */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listDevices: {
         parameters: {
             query?: {
@@ -8124,12 +8257,30 @@ export interface operations {
                 company_id?: string;
                 /** @description Only devices in this group. */
                 group_id?: string;
-                /** @description Words that must each appear in the name or friendly name. */
+                /**
+                 * @description Words that must each appear in one of: company, site, last user, name,
+                 *     friendly name, serial number, IP or MAC address, operating system,
+                 *     manufacturer and model.
+                 */
                 q?: string;
+                /** @description Only devices with the text of `found` in this field. */
+                found_in?: "company" | "site" | "last_user" | "device" | "serial_number" | "address" | "os" | "model";
+                found?: string;
+                /**
+                 * @description These five as `searchDevices` suggests them. Unlike `company_id`, they
+                 *     leave `total` as it is.
+                 */
+                in_company?: string;
+                site_id?: string;
+                last_user?: string;
+                os?: string;
+                model?: string;
                 /** @description Sort column (default name). */
-                sort?: "name" | "friendly_name" | "device_type" | "company" | "site" | "last_user" | "last_restart" | "os" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "update_policy";
+                sort?: "status" | "name" | "friendly_name" | "remote" | "device_type" | "os" | "os_version" | "last_user" | "last_restart" | "last_seen" | "agent_version" | "enrolled_on" | "company" | "site" | "groups" | "manufacturer" | "model" | "serial_number" | "processor" | "memory" | "storage" | "free_storage" | "ip_addresses" | "mac_addresses" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "package" | "endpoint_policy" | "update_policy";
                 /** @description Sort order (default asc). */
                 order?: "asc" | "desc";
+                /** @description Say more about each device, in `extras` (default false). */
+                extras?: boolean;
                 /** @description How many to skip (default 0). */
                 offset?: number;
                 /** @description Page size, 1 to 200 (default 50). */
