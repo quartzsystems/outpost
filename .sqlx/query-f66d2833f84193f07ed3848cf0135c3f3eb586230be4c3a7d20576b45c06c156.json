@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select tpm, graphics_cards, peripherals, user_accounts, shares, not_available, leases\n         from rmm_device_sections where device_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tpm",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "tpm"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "graphics_cards",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "graphics_cards"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "peripherals",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "peripherals"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "user_accounts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "user_accounts"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "shares",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "shares"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "not_available",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "not_available"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "leases",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_sections",
+            "name": "leases"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "f66d2833f84193f07ed3848cf0135c3f3eb586230be4c3a7d20576b45c06c156"
+}

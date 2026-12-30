@@ -18,7 +18,10 @@ mod platform;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sysinfo::{CpuRefreshKind, Disks, Networks, System};
-use wire::{Adapter, Hardware, Software, Volume};
+use wire::{
+    Adapter, GraphicsCard, GraphicsCards, Hardware, Lease, MAX_PART_BYTES, Message, Peripheral,
+    Peripherals, Section, Share, Shares, Software, Tpm, UserAccount, UserAccounts, Volume,
+};
 
 use crate::measure;
 
@@ -32,6 +35,26 @@ struct Machine {
     /// 0: what the system can use will do.
     memory_bytes: u64,
     disks: Vec<wire::Disk>,
+}
+
+/// What only some systems have or tell. `None` for what this one does not.
+#[derive(Default)]
+struct Sections {
+    tpm: Option<Tpm>,
+    graphics_cards: Option<Vec<GraphicsCard>>,
+    peripherals: Option<Vec<Peripheral>>,
+    user_accounts: Option<Vec<UserAccount>>,
+    shares: Option<Vec<Share>>,
+}
+
+/// How an adapter got onto its network.
+#[derive(Default)]
+struct Link {
+    gateways: Vec<String>,
+    dhcp_enabled: Option<bool>,
+    dhcp_server: String,
+    /// Of the address: from when and until when, in seconds since 1970.
+    lease: Option<(i64, i64)>,
 }
 
 /// Looks at everything, which takes a moment.
@@ -60,6 +83,7 @@ pub fn inventory() -> (Hardware, Vec<Software>) {
 
 fn hardware() -> Hardware {
     let machine = platform::machine();
+    let (adapters, leases) = adapters();
     let mut hardware = Hardware {
         manufacturer: known(&machine.manufacturer),
         model: known(&machine.model),
@@ -68,7 +92,8 @@ fn hardware() -> Hardware {
         memory_bytes: machine.memory_bytes,
         disks: machine.disks,
         volumes: volumes(),
-        adapters: adapters(),
+        adapters,
+        leases,
         ..Hardware::default()
     };
     let virtual_machine = crate::platform::is_virtual();
@@ -96,7 +121,124 @@ fn hardware() -> Hardware {
             hardware.memory_bytes = system.total_memory();
         }
     }
+    add(&mut hardware, platform::sections());
+    fit(&mut hardware);
     hardware
+}
+
+/// In the same order every time, with nothing but text in the texts.
+fn add(hardware: &mut Hardware, found: Sections) {
+    let mut missing = |section: Section| hardware.not_available.push(section.into());
+    match found.tpm {
+        Some(tpm) => {
+            hardware.tpm = Some(Tpm {
+                manufacturer: tidy(maker(&tpm.manufacturer)),
+                manufacturer_version: tidy(&tpm.manufacturer_version),
+                specification: tidy(&tpm.specification),
+                ..tpm
+            });
+        }
+        None => missing(Section::Tpm),
+    }
+    match found.graphics_cards {
+        Some(mut items) => {
+            for i in &mut items {
+                i.name = tidy(&i.name);
+                i.video_processor = tidy(&i.video_processor);
+            }
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            hardware.graphics_cards = Some(GraphicsCards { items });
+        }
+        None => missing(Section::GraphicsCards),
+    }
+    match found.peripherals {
+        Some(mut items) => {
+            for i in &mut items {
+                i.name = tidy(&i.name);
+                i.description = tidy(&i.description);
+            }
+            items.retain(|i| !i.name.is_empty());
+            items.sort_by(|a, b| {
+                (a.kind, &a.name, &a.description).cmp(&(b.kind, &b.name, &b.description))
+            });
+            hardware.peripherals = Some(Peripherals { items });
+        }
+        None => missing(Section::Peripherals),
+    }
+    match found.user_accounts {
+        Some(mut items) => {
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            hardware.user_accounts = Some(UserAccounts { items });
+        }
+        None => missing(Section::UserAccounts),
+    }
+    match found.shares {
+        Some(mut items) => {
+            for i in &mut items {
+                i.caption = tidy(&i.caption);
+            }
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            hardware.shares = Some(Shares { items });
+        }
+        None => missing(Section::Shares),
+    }
+}
+
+/// Leaves out the end of what is far longer than anywhere, so that all of it
+/// goes in one message.
+fn fit(hardware: &mut Hardware) {
+    while hardware.encoded_len() > MAX_PART_BYTES {
+        let mut lists: Vec<(usize, Box<dyn FnMut() + '_>)> = Vec::new();
+        macro_rules! list {
+            ($section:ident) => {
+                if let Some(s) = &mut hardware.$section {
+                    let halved = s.items.len() / 2;
+                    lists.push((s.encoded_len(), Box::new(move || s.items.truncate(halved))));
+                }
+            };
+        }
+        list!(peripherals);
+        list!(user_accounts);
+        list!(shares);
+        match lists.iter_mut().max_by_key(|(bytes, _)| *bytes) {
+            // The rest was never this long.
+            None | Some((0..=2, _)) => return,
+            Some((_, halve)) => halve(),
+        }
+    }
+}
+
+/// Who a TPM's four letters stand for.
+fn maker(id: &str) -> &str {
+    match id.trim_matches(['\0', ' ']) {
+        "AMD" => "AMD",
+        "ATML" => "Atmel",
+        "BRCM" => "Broadcom",
+        "GOOG" => "Google",
+        "IBM" => "IBM",
+        "IFX" => "Infineon",
+        "INTC" => "Intel",
+        "MSFT" => "Microsoft",
+        "NTC" => "Nuvoton",
+        "QCOM" => "Qualcomm",
+        "STM" => "STMicroelectronics",
+        "VMW" => "VMware",
+        other => other,
+    }
+}
+
+/// The name in what a monitor says of itself (its EDID).
+#[cfg(not(target_os = "macos"))]
+fn monitor_name(edid: &[u8]) -> Option<String> {
+    const NAME: [u8; 5] = [0, 0, 0, 0xfc, 0];
+    let name = edid
+        .get(54..126)?
+        .as_chunks::<18>()
+        .0
+        .iter()
+        .find_map(|d| d.strip_prefix(&NAME))?;
+    let end = name.iter().position(|b| *b == b'\n').unwrap_or(name.len());
+    Some(tidy(&String::from_utf8_lossy(&name[..end]))).filter(|n| !n.is_empty())
 }
 
 fn volumes() -> Vec<Volume> {
@@ -115,7 +257,7 @@ fn volumes() -> Vec<Volume> {
 
 /// The physical adapters, connected or not. IP addresses that only reach the
 /// next device are left out.
-fn adapters() -> Vec<Adapter> {
+fn adapters() -> (Vec<Adapter>, Vec<Lease>) {
     let networks = Networks::new_with_refreshed_list().ok();
     let addresses = |name: &str| {
         let mut found: Vec<_> = networks
@@ -123,26 +265,62 @@ fn adapters() -> Vec<Adapter> {
             .flat_map(|all| all.iter())
             .filter(|(n, _)| *n == name)
             .flat_map(|(_, n)| n.ip_networks())
-            .map(|ip| ip.addr)
-            .filter(|ip| match ip {
+            .map(|ip| (ip.addr, ip.prefix))
+            .filter(|(ip, _)| match ip {
                 std::net::IpAddr::V4(ip) => !ip.is_link_local(),
                 std::net::IpAddr::V6(ip) => !ip.is_unicast_link_local(),
             })
             .collect();
         found.sort_unstable();
         found.dedup();
-        found.iter().map(ToString::to_string).collect()
+        found
     };
+    let mut links = platform::links();
+    let mut leases = Vec::new();
     let mut adapters: Vec<Adapter> = platform::adapters()
         .into_iter()
-        .map(|(name, hardware_address)| Adapter {
-            ip_addresses: addresses(&name),
-            name,
-            hardware_address,
+        .map(|(name, hardware_address)| {
+            let addresses = addresses(&name);
+            let mut link = links.remove(&name).unwrap_or_default();
+            if addresses.is_empty() {
+                // What is kept from the last time it was connected.
+                link = Link {
+                    dhcp_enabled: link.dhcp_enabled,
+                    ..Link::default()
+                };
+            }
+            if let Some((obtained, expires)) = link.lease {
+                leases.push(Lease {
+                    adapter: name.clone(),
+                    obtained,
+                    expires,
+                });
+            }
+            Adapter {
+                ip_addresses: addresses.iter().map(|(ip, _)| ip.to_string()).collect(),
+                subnets: addresses.iter().map(|(ip, n)| subnet(ip, *n)).collect(),
+                name,
+                hardware_address,
+                gateways: link.gateways,
+                dhcp_enabled: link.dhcp_enabled,
+                dhcp_server: link.dhcp_server,
+            }
         })
         .collect();
     adapters.sort_by(|a, b| a.name.cmp(&b.name));
-    adapters
+    leases.sort_by(|a, b| a.adapter.cmp(&b.adapter));
+    (adapters, leases)
+}
+
+/// As people write it: "255.255.255.0", or "/64".
+fn subnet(ip: &std::net::IpAddr, prefix: u8) -> String {
+    match ip {
+        std::net::IpAddr::V4(_) => {
+            let bits = u32::MAX.checked_shl(32 - u32::from(prefix.min(32)));
+            std::net::Ipv4Addr::from(bits.unwrap_or(0)).to_string()
+        }
+        std::net::IpAddr::V6(_) => format!("/{prefix}"),
+    }
 }
 
 /// Without control characters and with single spaces.
@@ -235,6 +413,19 @@ mod tests {
                 "{s:?}"
             );
         }
+        // Everything is either there or said not to be.
+        let there = [
+            hardware.tpm.is_some(),
+            hardware.graphics_cards.is_some(),
+            hardware.peripherals.is_some(),
+            hardware.user_accounts.is_some(),
+            hardware.shares.is_some(),
+        ];
+        let there = there.iter().filter(|t| **t).count();
+        assert_eq!(there + hardware.not_available.len(), 5);
+        for a in &hardware.adapters {
+            assert_eq!(a.ip_addresses.len(), a.subnets.len(), "{a:?}");
+        }
         // The same again, or it would be sent every time.
         let again = inventory();
         assert_eq!(again.0, hardware);
@@ -245,6 +436,53 @@ mod tests {
     fn placeholders_are_no_names() {
         assert_eq!(known(" To be filled by  O.E.M. "), "");
         assert_eq!(known("PowerEdge\0 R650 "), "PowerEdge R650");
+    }
+
+    #[test]
+    fn subnets_are_as_people_write_them() {
+        let mask = |ip: &str, n| subnet(&ip.parse().unwrap(), n);
+        assert_eq!(mask("192.0.2.1", 24), "255.255.255.0");
+        assert_eq!(mask("192.0.2.1", 32), "255.255.255.255");
+        assert_eq!(mask("192.0.2.1", 0), "0.0.0.0");
+        assert_eq!(mask("2001:db8::1", 64), "/64");
+    }
+
+    #[test]
+    fn far_too_much_is_cut_to_one_message() {
+        let mut hardware = Hardware {
+            model: "R650".into(),
+            shares: Some(Shares {
+                items: vec![
+                    Share {
+                        name: "x".repeat(80),
+                        path: "y".repeat(200),
+                        ..Share::default()
+                    };
+                    5000
+                ],
+            }),
+            peripherals: Some(Peripherals {
+                items: vec![Peripheral {
+                    name: "Keyboard".into(),
+                    ..Peripheral::default()
+                }],
+            }),
+            ..Hardware::default()
+        };
+        fit(&mut hardware);
+        assert!(hardware.encoded_len() <= MAX_PART_BYTES);
+        assert!(hardware.shares.is_some_and(|s| s.items.len() > 30));
+        assert!(hardware.peripherals.is_some_and(|p| p.items.len() == 1));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn monitors_say_their_name() {
+        let mut edid = [0u8; 128];
+        edid[72..90].copy_from_slice(b"\0\0\0\xfc\0U2723QE\n     ");
+        assert_eq!(monitor_name(&edid).as_deref(), Some("U2723QE"));
+        assert_eq!(monitor_name(&edid[..60]), None);
+        assert_eq!(monitor_name(&[0; 128]), None);
     }
 
     #[cfg(unix)]

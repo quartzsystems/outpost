@@ -70,6 +70,28 @@ beforeEach(() => {
 
 const card = (name: string) => within(screen.getByRole("region", { name }));
 
+/** A network adapter as an older agent tells of it. */
+const ADAPTER = {
+  name: "eth0",
+  hardware_address: "00:11",
+  ip_addresses: [] as string[],
+  subnets: [] as string[],
+  gateways: [] as string[],
+  dhcp_enabled: null,
+  dhcp_server: "",
+  lease_obtained: null,
+  lease_expires: null,
+};
+/** What older agents do not tell. */
+const UNTOLD = {
+  tpm: null,
+  graphics_cards: null,
+  peripherals: null,
+  user_accounts: null,
+  shares: null,
+  not_available: [] as string[],
+};
+
 describe("a device's measurements", () => {
   it("are watched once the stream has started, and shown as they come", async () => {
     const user = userEvent.setup();
@@ -158,8 +180,9 @@ describe("a device's measurements", () => {
           { name: "D:", file_system: "NTFS", size_bytes: 50 * GB, used_bytes: null },
         ],
         adapters: [
-          { name: "eth0", hardware_address: "00:11", ip_addresses: ["10.0.0.2", "fd00::1"] },
+          { ...ADAPTER, ip_addresses: ["10.0.0.2", "fd00::1"] },
         ],
+        ...UNTOLD,
         reported_at: "2026-03-04T05:06:00Z",
       },
     });
@@ -174,6 +197,37 @@ describe("a device's measurements", () => {
     expect(card("Storage").getByText("75.0 GB free of 100 GB, 25% used")).toBeTruthy();
     expect(card("Storage").getByText("50.0 GB")).toBeTruthy();
     expect(card("Storage").getAllByRole("progressbar")).toHaveLength(1);
+  });
+
+  it("say why a part of the inventory is missing", async () => {
+    respond("GET", "/api/v1/rmm/devices/{id}/hardware", 200, {
+      hardware: {
+        manufacturer: "Apple Inc.",
+        model: "Mac",
+        serial_number: "",
+        firmware_version: "",
+        cpu_model: "M3",
+        cpu_cores: 8,
+        cpu_threads: 8,
+        memory_bytes: 16 * GB,
+        disks: [],
+        volumes: [],
+        adapters: [ADAPTER, { ...ADAPTER, name: "eth1" }],
+        ...UNTOLD,
+        shares: [],
+        not_available: ["tpm"],
+        reported_at: "2026-03-04T05:06:00Z",
+      },
+    });
+    renderApp(`/devices/${String(WEB.short_id)}`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Inventory" }));
+    const part = async (name: string) => within(await screen.findByRole("region", { name }));
+    expect((await part("TPM Details")).getByText("Not available on this system")).toBeTruthy();
+    for (const name of ["Graphics Cards", "Peripherals", "User Accounts"]) {
+      expect((await part(name)).getByText("Needs a newer agent")).toBeTruthy();
+    }
+    expect((await part("Shares")).getByText("None")).toBeTruthy();
+    expect((await part("Network: eth1")).getByText("eth1")).toBeTruthy();
   });
 
   it("come with an inventory and searchable software", async () => {
@@ -192,11 +246,57 @@ describe("a device's measurements", () => {
         volumes: [],
         adapters: [
           {
-            name: "eth0",
-            hardware_address: "00:11",
-            ip_addresses: ["10.0.0.2", "::1"],
+            ...ADAPTER,
+            ip_addresses: ["10.0.0.2", "fd00::1"],
+            subnets: ["255.255.255.0", "/64"],
+            gateways: ["10.0.0.1"],
+            dhcp_enabled: true,
+            dhcp_server: "10.0.0.3",
+            lease_obtained: "2026-03-04T05:06:00Z",
           },
         ],
+        tpm: {
+          present: true,
+          enabled: true,
+          activated: true,
+          owned: false,
+          manufacturer: "Infineon",
+          manufacturer_version: "7.85",
+          specification: "2.0",
+        },
+        graphics_cards: [
+          {
+            name: "UHD 770",
+            width: 1920,
+            height: 1080,
+            video_processor: "UHD Family",
+            availability: "Running",
+          },
+        ],
+        peripherals: [{ kind: "usb", name: "Security Key", description: "" }],
+        user_accounts: [
+          { name: "ada", kind: "administrator", enabled: true, locked: false },
+          { name: "Guest", kind: "guest", enabled: false, locked: null },
+        ],
+        shares: [
+          {
+            name: "C$",
+            caption: "Default share",
+            kind: "folder",
+            administrative: true,
+            access: "Administrators",
+            path: "C:\\",
+          },
+          {
+            name: "data",
+            caption: "",
+            kind: "folder",
+            administrative: false,
+            access: "Everyone: Read; Staff: Change",
+            path: "D:\\data",
+          },
+        ],
+        not_available: [],
         reported_at: "2026-03-04T05:06:00Z",
       },
     });
@@ -214,8 +314,19 @@ describe("a device's measurements", () => {
     await user.click(await screen.findByRole("tab", { name: "Inventory" }));
     expect(await screen.findByText("Dell Inc.")).toBeTruthy();
     expect(screen.getByText("8, 16 threads")).toBeTruthy();
-    expect(screen.getByText("10.0.0.2, ::1")).toBeTruthy();
-    expect(screen.getByText("None reported.")).toBeTruthy();
+    const part = (name: string) => within(screen.getByRole("region", { name }));
+    expect(part("Volumes").getByText("None")).toBeTruthy();
+    expect(part("TPM Details").getByText("Present: enabled, activated, not owned")).toBeTruthy();
+    expect(part("Graphics Cards").getByText("1920 × 1080")).toBeTruthy();
+    expect(part("Peripherals").getByText("USB device")).toBeTruthy();
+    const network = within(screen.getAllByRole("region", { name: "Network" })[1] ?? document.body);
+    for (const text of ["255.255.255.0", "/64", "10.0.0.1", "Yes", "10.0.0.3"]) {
+      expect(network.getByText(text)).toBeTruthy();
+    }
+    expect(part("User Accounts").getByText("Not locked")).toBeTruthy();
+    expect(part("User Accounts").getByText("Disabled")).toBeTruthy();
+    expect(part("Shares").getByText("Folder (administrative)")).toBeTruthy();
+    expect(part("Shares").getByText("Staff: Change")).toBeTruthy();
 
     await user.click(screen.getByRole("tab", { name: "Software" }));
     const table = within(await screen.findByRole("table", { name: "Software" }));

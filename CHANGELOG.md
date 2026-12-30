@@ -15,6 +15,9 @@ All notable changes to Outpost are recorded here. Add entries under
 - Devices are searched by company, site, last user, serial number, address, system and model,
   not only by name. The search box suggests what it finds; what you choose stays beside it
   until you take it off.
+- A device's inventory also has its TPM, graphics cards, what is attached, its own user accounts and
+  what it shares, and for each network adapter its subnet, gateway and DHCP lease. Windows tells
+  all of it, macOS and Linux what they have an equivalent for.
 - **Views** of the device tables: choose and order the columns, put conditions on any of them,
   and set the density, the rows, the order and how often it loads again. A star makes a view a
   tab, and one can open first. They are yours alone.

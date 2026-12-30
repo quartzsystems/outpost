@@ -353,6 +353,18 @@ compare_inventory() {
     and (.manufacturer | length > 0) and (.volumes | length > 0) and (.disks | length > 0)
     and (.adapters | length > 0)' "$work/hardware.json" > /dev/null ||
     fail "the system has $memory bytes of memory and $threads threads"
+  # Each section is there, or said not to be.
+  local expected
+  case "$system" in
+    windows) expected='.not_available == [] and any(.shares[]; .kind == "ipc")
+      and any(.user_accounts[]; .kind == "administrator" and .enabled != null)' ;;
+    linux) expected='.not_available == [] and any(.user_accounts[]; .name == "root")' ;;
+    macos) expected='(.not_available | index("tpm")) and (.user_accounts | length > 0)' ;;
+  esac
+  jq -e "$expected"' and ([.tpm, .graphics_cards, .peripherals, .user_accounts, .shares]
+      | map(select(. != null)) | length) + (.not_available | length) == 5
+    and any(.adapters[]; (.gateways | length > 0) and (.subnets | length) == (.ip_addresses | length))' \
+    "$work/hardware.json" > /dev/null || fail "not everything of the inventory is there"
   installed_software > "$work/installed"
   call GET "/rmm/devices/$id/software" | jq -r '.items[] | "\(.name)|\(.version)"' | tr -d '\r' |
     LC_ALL=C sort -u > "$work/reported"

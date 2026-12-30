@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use tokio::time::Instant;
-use wire::{Hardware, InventoryHash, InventoryPart, MAX_PART_BYTES, Message, Software};
+use wire::{Hardware, InventoryHash, InventoryPart, Lease, MAX_PART_BYTES, Message, Software};
 
 /// While connected it is looked at this often.
 pub const LOOK_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -17,15 +17,21 @@ const FRESH: Duration = Duration::from_secs(10 * 60);
 /// An inventory as it is sent.
 pub struct Inventory {
     sha256: Vec<u8>,
+    leases: Vec<Lease>,
     parts: Vec<InventoryPart>,
     taken: Instant,
 }
 
 impl Inventory {
     pub fn new(hardware: Hardware, software: Vec<Software>) -> Self {
+        // A lease that was renewed makes it no other inventory.
+        let lasting = Hardware {
+            leases: Vec::new(),
+            ..hardware.clone()
+        };
         let sha256 = signing::sha256(
             &InventoryPart {
-                hardware: Some(hardware.clone()),
+                hardware: Some(lasting),
                 software: software.clone(),
                 ..InventoryPart::default()
             }
@@ -33,6 +39,7 @@ impl Inventory {
         )
         .to_vec();
         Self {
+            leases: hardware.leases.clone(),
             parts: parts(&sha256, hardware, software),
             sha256,
             taken: Instant::now(),
@@ -46,6 +53,7 @@ impl Inventory {
     pub fn hash(&self) -> InventoryHash {
         InventoryHash {
             sha256: self.sha256.clone(),
+            leases: self.leases.clone(),
         }
     }
 
@@ -110,6 +118,19 @@ mod tests {
         // Another hash as soon as anything differs.
         let other = Inventory::new(Hardware::default(), software[1..].to_vec());
         assert_ne!(other.hash(), inventory.hash());
+        // But for a lease, which comes along with the same one.
+        let leases = vec![Lease {
+            adapter: "eth0".into(),
+            obtained: 1,
+            expires: 2,
+        }];
+        let hardware = Hardware {
+            leases: leases.clone(),
+            ..Hardware::default()
+        };
+        let renewed = Inventory::new(hardware, software);
+        assert_eq!(renewed.hash().sha256, inventory.hash().sha256);
+        assert_eq!(renewed.hash().leases, leases);
         let empty = Inventory::new(Hardware::default(), Vec::new());
         assert!(empty.parts().len() == 1 && empty.parts()[0].last);
     }

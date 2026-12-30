@@ -10,7 +10,8 @@ use std::time::Duration;
 
 pub use prost::Message;
 
-#[allow(clippy::unwrap_used, clippy::expect_used)]
+// An inventory is larger than the other messages, but few are alive at once.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::large_enum_variant)]
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/outpost.agent.v1.rs"));
 }

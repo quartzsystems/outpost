@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_sections\n           (device_id, tpm, graphics_cards, peripherals, user_accounts, shares, not_available,\n            leases)\n         values ($1, $2, $3, $4, $5, $6, $7, $8)\n         on conflict (device_id) do update set\n            tpm = excluded.tpm, graphics_cards = excluded.graphics_cards,\n            peripherals = excluded.peripherals, user_accounts = excluded.user_accounts,\n            shares = excluded.shares, not_available = excluded.not_available,\n            leases = excluded.leases",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "TextArray",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9439bec38373d322bd362515730632a709ac6487075f2e0f67fdc119ae292804"
+}

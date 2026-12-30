@@ -105,7 +105,7 @@ impl Rmm {
                 self.live_samples(peer, l.samples);
                 Ok(())
             }
-            Body::InventoryHash(h) => self.inventory_hash(peer, &h.sha256).await,
+            Body::InventoryHash(h) => self.inventory_hash(peer, &h).await,
             Body::InventoryPart(p) => self.inventory_part(peer, p).await,
             Body::CommandKeyTrusted(t) => self.command_key_trusted(peer, &t.public_key).await,
             Body::CommandRefused(r) => self.command_refused(peer, &r).await,

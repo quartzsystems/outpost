@@ -11,7 +11,7 @@ use super::*;
 use crate::{
     devices::{Connected, archive, connected, set_friendly_name},
     enrollment::tests::{enroll, facts, second_site, site},
-    inventory::{Adapter, Hardware},
+    inventory::{Adapter, Hardware, Sections},
 };
 
 struct Bed {
@@ -63,6 +63,10 @@ async fn bed(conn: &mut PgConnection) -> Bed {
         name: "eth0".into(),
         hardware_address: mac.into(),
         ip_addresses: ips.iter().map(|&ip| ip.to_owned()).collect(),
+        subnets: Vec::new(),
+        gateways: Vec::new(),
+        dhcp_enabled: None,
+        dhcp_server: String::new(),
     };
     for (device, model, serial, gb, adapters) in [
         (
@@ -92,7 +96,7 @@ async fn bed(conn: &mut PgConnection) -> Bed {
             adapters,
             ..Hardware::default()
         };
-        crate::inventory::replace(conn, device, &[1; 32], &h, &[])
+        crate::inventory::replace(conn, device, &[1; 32], &h, &Sections::default(), &[])
             .await
             .unwrap();
     }

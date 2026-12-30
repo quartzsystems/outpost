@@ -24,6 +24,8 @@ pub mod os;
 mod unix;
 
 #[cfg(windows)]
+pub mod accounts;
+#[cfg(windows)]
 pub mod attention;
 #[cfg(windows)]
 pub mod awake;
@@ -31,12 +33,16 @@ pub mod contained;
 #[cfg(windows)]
 pub mod desktop;
 #[cfg(windows)]
+pub mod pnp;
+#[cfg(windows)]
 pub mod printer;
 #[cfg(windows)]
 pub mod protect;
 #[cfg(windows)]
 pub mod restart;
 pub mod usage;
+#[cfg(windows)]
+pub mod wmi;
 
 use std::path::{Path, PathBuf};
 

@@ -376,6 +376,18 @@ message AlertEvent {
 // with InventoryWanted if it has another one.
 message InventoryHash {
   bytes sha256 = 1;
+  // Renewed all the time, so the hash leaves them out: here they come even
+  // when the inventory itself need not.
+  repeated Lease leases = 2;
+}
+
+// An address that a DHCP server lent. By the device's clock, in seconds since
+// 1970, or 0.
+message Lease {
+  // The adapter's name.
+  string adapter = 1;
+  int64 obtained = 2;
+  int64 expires = 3;
 }
 
 message InventoryWanted {}
@@ -404,6 +416,115 @@ message Hardware {
   repeated Disk disks = 9;
   repeated Volume volumes = 10;
   repeated Adapter adapters = 11;
+  // Older agents send none of these. One that `not_available` names is
+  // something this system does not have or tell.
+  Tpm tpm = 12;
+  GraphicsCards graphics_cards = 13;
+  Peripherals peripherals = 14;
+  UserAccounts user_accounts = 15;
+  Shares shares = 16;
+  repeated Section not_available = 17;
+  // Not in the hash.
+  repeated Lease leases = 18;
+}
+
+enum Section {
+  SECTION_UNSPECIFIED = 0;
+  SECTION_TPM = 1;
+  SECTION_GRAPHICS_CARDS = 2;
+  SECTION_PERIPHERALS = 3;
+  SECTION_USER_ACCOUNTS = 4;
+  SECTION_SHARES = 5;
+}
+
+message Tpm {
+  bool present = 1;
+  // Absent where the system does not tell.
+  optional bool enabled = 2;
+  optional bool activated = 3;
+  optional bool owned = 4;
+  string manufacturer = 5;
+  string manufacturer_version = 6;
+  // Such as "2.0".
+  string specification = 7;
+}
+
+message GraphicsCards {
+  repeated GraphicsCard items = 1;
+}
+
+message GraphicsCard {
+  string name = 1;
+  // 0 while it shows nothing.
+  uint32 width = 2;
+  uint32 height = 3;
+  string video_processor = 4;
+  // In words.
+  string availability = 5;
+}
+
+message Peripherals {
+  repeated Peripheral items = 1;
+}
+
+// Something attached to the device, not a part of it.
+message Peripheral {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MONITOR = 1;
+    KIND_PRINTER = 2;
+    KIND_KEYBOARD = 3;
+    KIND_MOUSE = 4;
+    KIND_CAMERA = 5;
+    KIND_AUDIO = 6;
+    // Any other.
+    KIND_USB = 7;
+  }
+  Kind kind = 1;
+  string name = 2;
+  string description = 3;
+}
+
+message UserAccounts {
+  repeated UserAccount items = 1;
+}
+
+// One that is the device's own, not a domain's. Never anything of its
+// password.
+message UserAccount {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_ADMINISTRATOR = 1;
+    KIND_STANDARD = 2;
+    KIND_GUEST = 3;
+  }
+  string name = 1;
+  Kind kind = 2;
+  // Absent where the system does not tell.
+  optional bool enabled = 3;
+  optional bool locked = 4;
+}
+
+message Shares {
+  repeated Share items = 1;
+}
+
+message Share {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_FOLDER = 1;
+    KIND_PRINTER = 2;
+    KIND_DEVICE = 3;
+    KIND_IPC = 4;
+  }
+  string name = 1;
+  string caption = 2;
+  Kind kind = 3;
+  // Made by the system, for administrators.
+  bool administrative = 4;
+  // Who may use it and how, in short.
+  string access = 5;
+  string path = 6;
 }
 
 message Disk {
@@ -427,6 +548,12 @@ message Adapter {
   string name = 1;
   string hardware_address = 2;
   repeated string ip_addresses = 3;
+  // One for each of `ip_addresses`: "255.255.255.0" or "/64".
+  repeated string subnets = 4;
+  repeated string gateways = 5;
+  // Absent where the system does not tell.
+  optional bool dhcp_enabled = 6;
+  string dhcp_server = 7;
 }
 
 message Software {

@@ -38,6 +38,116 @@ pub struct Adapter {
     pub name: String,
     pub hardware_address: String,
     pub ip_addresses: Vec<String>,
+    // Not from every agent and system.
+    #[serde(default)]
+    pub subnets: Vec<String>,
+    #[serde(default)]
+    pub gateways: Vec<String>,
+    #[serde(default)]
+    pub dhcp_enabled: Option<bool>,
+    #[serde(default)]
+    pub dhcp_server: String,
+}
+
+/// An address that a DHCP server lent, by the device's clock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lease {
+    /// The adapter's name.
+    pub adapter: String,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub obtained: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Tpm {
+    pub present: bool,
+    /// `None` where the system does not tell, as elsewhere here.
+    pub enabled: Option<bool>,
+    pub activated: Option<bool>,
+    pub owned: Option<bool>,
+    pub manufacturer: String,
+    pub manufacturer_version: String,
+    pub specification: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphicsCard {
+    pub name: String,
+    /// 0 while it shows nothing.
+    pub width: i32,
+    pub height: i32,
+    pub video_processor: String,
+    pub availability: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeripheralKind {
+    Monitor,
+    Printer,
+    Keyboard,
+    Mouse,
+    Camera,
+    Audio,
+    Usb,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peripheral {
+    pub kind: PeripheralKind,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    Administrator,
+    Standard,
+    Guest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserAccount {
+    pub name: String,
+    pub kind: AccountKind,
+    pub enabled: Option<bool>,
+    pub locked: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareKind {
+    Folder,
+    Printer,
+    Device,
+    Ipc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Share {
+    pub name: String,
+    pub caption: String,
+    pub kind: ShareKind,
+    pub administrative: bool,
+    pub access: String,
+    pub path: String,
+}
+
+/// What only some devices have or tell. `None` for what has not been
+/// reported, which is so for all of it with older agents.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Sections {
+    pub tpm: Option<Tpm>,
+    pub graphics_cards: Option<Vec<GraphicsCard>>,
+    pub peripherals: Option<Vec<Peripheral>>,
+    pub user_accounts: Option<Vec<UserAccount>>,
+    pub shares: Option<Vec<Share>>,
+    /// The names of the fields that the system does not have or tell.
+    pub not_available: Vec<String>,
+    pub leases: Vec<Lease>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -63,28 +173,39 @@ pub struct Software {
     pub installed_on: Option<Date>,
 }
 
-/// Notes that the device still has the inventory with this hash. False if the
-/// server has another one, or none.
+/// Notes that the device still has the inventory with this hash, and until
+/// when its addresses are lent. False if the server has another one, or none,
+/// or has it from before it knew of the sections.
 pub async fn confirm<'e>(
     ex: impl PgExecutor<'e>,
     device: DeviceId,
     sha256: &[u8],
+    leases: &[Lease],
 ) -> Result<bool, Error> {
-    let done = sqlx::query!(
-        "update rmm_device_hardware set reported_at = now() where device_id = $1 and sha256 = $2",
+    Ok(sqlx::query_scalar!(
+        r#"with known as (
+             update rmm_device_hardware h set reported_at = now()
+             from rmm_device_sections s
+             where h.device_id = $1 and h.sha256 = $2 and s.device_id = h.device_id
+             returning h.device_id
+           ), renewed as (
+             update rmm_device_sections s set leases = $3
+             from known k where s.device_id = k.device_id and s.leases <> $3
+           )
+           select exists (select 1 from known) as "known!""#,
         device.as_uuid(),
         sha256,
+        json(leases)?,
     )
-    .execute(ex)
-    .await?;
-    Ok(done.rows_affected() > 0)
+    .fetch_one(ex)
+    .await?)
 }
 
-fn json<T: Serialize>(items: &[T]) -> Result<serde_json::Value, Error> {
+fn json<T: Serialize + ?Sized>(items: &T) -> Result<serde_json::Value, Error> {
     serde_json::to_value(items).map_err(|e| Error::Corrupt(e.to_string()))
 }
 
-fn read<T: DeserializeOwned>(items: serde_json::Value) -> Result<Vec<T>, Error> {
+fn read<T: DeserializeOwned>(items: serde_json::Value) -> Result<T, Error> {
     serde_json::from_value(items).map_err(|e| Error::Corrupt(e.to_string()))
 }
 
@@ -119,6 +240,7 @@ pub async fn replace(
     device: DeviceId,
     sha256: &[u8],
     h: &Hardware,
+    sections: &Sections,
     software: &[Software],
 ) -> Result<(), Error> {
     sqlx::query!(
@@ -151,6 +273,29 @@ pub async fn replace(
         json(&h.adapters)?,
         ip_addresses(&h.adapters),
         mac_addresses(&h.adapters),
+    )
+    .execute(&mut *conn)
+    .await?;
+    let known = |part: Option<Result<serde_json::Value, Error>>| part.transpose();
+    let s = sections;
+    sqlx::query!(
+        "insert into rmm_device_sections
+           (device_id, tpm, graphics_cards, peripherals, user_accounts, shares, not_available,
+            leases)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (device_id) do update set
+            tpm = excluded.tpm, graphics_cards = excluded.graphics_cards,
+            peripherals = excluded.peripherals, user_accounts = excluded.user_accounts,
+            shares = excluded.shares, not_available = excluded.not_available,
+            leases = excluded.leases",
+        device.as_uuid(),
+        known(s.tpm.as_ref().map(json))?,
+        known(s.graphics_cards.as_ref().map(json))?,
+        known(s.peripherals.as_ref().map(json))?,
+        known(s.user_accounts.as_ref().map(json))?,
+        known(s.shares.as_ref().map(json))?,
+        &s.not_available,
+        json(&s.leases)?,
     )
     .execute(&mut *conn)
     .await?;
@@ -210,6 +355,29 @@ pub async fn hardware<'e>(
     .transpose()
 }
 
+/// What else a device has told; nothing if it has not.
+pub async fn sections<'e>(ex: impl PgExecutor<'e>, device: DeviceId) -> Result<Sections, Error> {
+    let found = sqlx::query!(
+        "select tpm, graphics_cards, peripherals, user_accounts, shares, not_available, leases
+         from rmm_device_sections where device_id = $1",
+        device.as_uuid()
+    )
+    .fetch_optional(ex)
+    .await?;
+    let Some(r) = found else {
+        return Ok(Sections::default());
+    };
+    Ok(Sections {
+        tpm: r.tpm.map(read).transpose()?,
+        graphics_cards: r.graphics_cards.map(read).transpose()?,
+        peripherals: r.peripherals.map(read).transpose()?,
+        user_accounts: r.user_accounts.map(read).transpose()?,
+        shares: r.shares.map(read).transpose()?,
+        not_available: r.not_available,
+        leases: read(r.leases)?,
+    })
+}
+
 /// A device's software by name.
 pub async fn software<'e>(
     ex: impl PgExecutor<'e>,
@@ -247,7 +415,7 @@ mod tests {
         let (acme, hq) = site(conn, "Acme", "HQ").await;
         let device = enroll(conn, acme, hq, 1, &facts("a")).await;
         assert!(hardware(&mut *conn, device).await.unwrap().is_none());
-        assert!(!confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+        assert!(!confirm(&mut *conn, device, &[1; 32], &[]).await.unwrap());
 
         let h = Hardware {
             model: "R650".into(),
@@ -266,18 +434,58 @@ mod tests {
             installed_on: Date::from_ordinal_date(2026, 40).ok(),
         };
         let two = [program("b"), program("A")];
-        replace(conn, device, &[1; 32], &h, &two).await.unwrap();
-        assert!(confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+        let some = Sections {
+            peripherals: Some(vec![Peripheral {
+                kind: PeripheralKind::Monitor,
+                name: "U2723QE".into(),
+                description: String::new(),
+            }]),
+            shares: Some(Vec::new()),
+            not_available: vec!["tpm".into()],
+            ..Sections::default()
+        };
+        replace(conn, device, &[1; 32], &h, &some, &two)
+            .await
+            .unwrap();
+        assert_eq!(sections(&mut *conn, device).await.unwrap(), some);
+        assert!(confirm(&mut *conn, device, &[1; 32], &[]).await.unwrap());
         assert_eq!(hardware(&mut *conn, device).await.unwrap().unwrap().0, h);
+        // A renewed lease is noted, and is no change.
+        let changed = "select changed_at from rmm_device_hardware";
+        let before: OffsetDateTime = sqlx::query_scalar(changed)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        let lease = Lease {
+            adapter: "eth0".into(),
+            obtained: OffsetDateTime::from_unix_timestamp(1_700_000_000).ok(),
+            expires: None,
+        };
+        let leases = std::slice::from_ref(&lease);
+        assert!(confirm(&mut *conn, device, &[1; 32], leases).await.unwrap());
+        assert_eq!(sections(&mut *conn, device).await.unwrap().leases, leases);
+        let after: OffsetDateTime = sqlx::query_scalar(changed)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(after, before);
         let names = |s: Vec<Software>| s.into_iter().map(|s| s.name).collect::<Vec<_>>();
         assert_eq!(
             names(software(&mut *conn, device).await.unwrap()),
             ["A", "b"]
         );
-        replace(conn, device, &[2; 32], &h, &two[..1])
+        replace(conn, device, &[2; 32], &h, &Sections::default(), &two[..1])
             .await
             .unwrap();
+        let old = sections(&mut *conn, device).await.unwrap();
+        assert_eq!(old, Sections::default());
         assert_eq!(names(software(&mut *conn, device).await.unwrap()), ["b"]);
-        assert!(!confirm(&mut *conn, device, &[1; 32]).await.unwrap());
+        assert!(!confirm(&mut *conn, device, &[1; 32], &[]).await.unwrap());
+        // From before there were sections: it is asked for once more.
+        sqlx::query("delete from rmm_device_sections")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert!(!confirm(&mut *conn, device, &[2; 32], &[]).await.unwrap());
     }
 }

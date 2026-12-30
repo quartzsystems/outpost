@@ -225,6 +225,8 @@ pub fn uptime() -> Duration {
 pub struct Adapter {
     /// Such as "Ethernet".
     pub name: String,
+    /// "{" and "}" around its GUID.
+    pub id: String,
     pub hardware_address: Vec<u8>,
     /// Bytes since it was started.
     pub received: u64,
@@ -268,12 +270,27 @@ fn physical<T>(read: impl Fn(&MIB_IF_ROW2) -> T) -> Vec<T> {
     adapters
 }
 
+/// The adapter's id, as the registry and the file system have it.
+fn guid(r: &MIB_IF_ROW2) -> String {
+    let g = r.InterfaceGuid;
+    let last = u64::from_be_bytes(g.data4);
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}",
+        g.data1,
+        g.data2,
+        g.data3,
+        last >> 48,
+        last & 0xffff_ffff_ffff
+    )
+}
+
 /// The physical network adapters.
 pub fn adapters() -> Vec<Adapter> {
     physical(|r| {
         let length = (r.PhysicalAddressLength as usize).min(r.PhysicalAddress.len());
         Adapter {
             name: text(&r.Alias),
+            id: guid(r),
             hardware_address: r.PhysicalAddress[..length].to_vec(),
             received: r.InOctets,
             sent: r.OutOctets,
@@ -292,16 +309,7 @@ pub fn has_lasting_network(wireless: bool) -> bool {
     const UP: i32 = 1;
 
     let connected = physical(|r| {
-        let g = r.InterfaceGuid;
-        let last = u64::from_be_bytes(g.data4);
-        let id = format!(
-            "{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}",
-            g.data1,
-            g.data2,
-            g.data3,
-            last >> 48,
-            last & 0xffff_ffff_ffff
-        );
+        let id = guid(r);
         (r.OperStatus == UP).then_some((r.Type, id))
     });
     connected

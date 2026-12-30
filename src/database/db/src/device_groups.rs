@@ -968,7 +968,7 @@ mod tests {
     use super::*;
     use crate::{
         enrollment::tests::{enroll, facts, second_site, site},
-        inventory::{Hardware, Software},
+        inventory::{Hardware, Sections, Software},
     };
 
     fn rules(matching: &str, conditions: Value, groups: Value) -> Rules {
@@ -1006,9 +1006,16 @@ mod tests {
             memory_bytes: memory_gb << 30,
             ..Hardware::default()
         };
-        crate::inventory::replace(conn, device, &[hash; 32], &hardware, software)
-            .await
-            .unwrap();
+        crate::inventory::replace(
+            conn,
+            device,
+            &[hash; 32],
+            &hardware,
+            &Sections::default(),
+            software,
+        )
+        .await
+        .unwrap();
     }
 
     async fn user(conn: &mut PgConnection) -> UserId {

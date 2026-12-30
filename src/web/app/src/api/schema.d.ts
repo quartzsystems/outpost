@@ -2531,10 +2531,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        AccountKindView: "administrator" | "standard" | "guest";
         AdapterView: {
+            /** @description Null where the system does not tell. */
+            dhcp_enabled: boolean | null;
+            dhcp_server: string;
+            gateways: string[];
             hardware_address: string;
             ip_addresses: string[];
+            /** Format: date-time */
+            lease_expires: string | null;
+            /**
+             * Format: date-time
+             * @description By the device's clock.
+             */
+            lease_obtained: string | null;
             name: string;
+            /** @description One for each address: "255.255.255.0" or "/64". None from older agents. */
+            subnets: string[];
         };
         /** @description One of a device's two agents. */
         AgentState: {
@@ -3647,6 +3662,18 @@ export interface components {
             /** Format: int64 */
             short_id: number;
         };
+        GraphicsCardView: {
+            availability: string;
+            /** Format: int32 */
+            height: number;
+            name: string;
+            video_processor: string;
+            /**
+             * Format: int32
+             * @description 0 while it shows nothing.
+             */
+            width: number;
+        };
         /** @enum {string} */
         GroupAgentVersionOp: "is" | "below";
         /** @enum {string} */
@@ -3870,6 +3897,7 @@ export interface components {
             cpu_threads: number;
             disks: components["schemas"]["DiskView"][];
             firmware_version: string;
+            graphics_cards: components["schemas"]["GraphicsCardView"][] | null;
             manufacturer: string;
             /**
              * Format: int64
@@ -3877,12 +3905,18 @@ export interface components {
              */
             memory_bytes: number;
             model: string;
+            /** @description What the device's system does not have or tell. */
+            not_available: components["schemas"]["InventorySection"][];
+            peripherals: components["schemas"]["PeripheralView"][] | null;
             /**
              * Format: date-time
              * @description When the device last said so.
              */
             reported_at: string;
             serial_number: string;
+            shares: components["schemas"]["ShareView"][] | null;
+            tpm: components["schemas"]["TpmView"] | null;
+            user_accounts: components["schemas"]["UserAccountView"][] | null;
             volumes: components["schemas"]["VolumeView"][];
         };
         /**
@@ -3914,6 +3948,11 @@ export interface components {
         };
         /** @enum {string} */
         IntervalUnit: "minutes" | "hours";
+        /**
+         * @description A part of the inventory that not every system has or tells.
+         * @enum {string}
+         */
+        InventorySection: "tpm" | "graphics_cards" | "peripherals" | "user_accounts" | "shares";
         JobPage: {
             items: components["schemas"]["JobView"][];
             /** Format: int64 */
@@ -4293,6 +4332,13 @@ export interface components {
             /** Format: uuid */
             device_id: string;
             patching: components["schemas"]["DevicePatchingView"];
+        };
+        /** @enum {string} */
+        PeripheralKindView: "monitor" | "printer" | "keyboard" | "mouse" | "camera" | "audio" | "usb";
+        PeripheralView: {
+            description: string;
+            kind: components["schemas"]["PeripheralKindView"];
+            name: string;
         };
         /**
          * @description One permission a role may have.
@@ -5027,6 +5073,18 @@ export interface components {
          * @enum {string}
          */
         SeverityView: "warning" | "critical";
+        /** @enum {string} */
+        ShareKindView: "folder" | "printer" | "device" | "ipc";
+        ShareView: {
+            /** @description Who may use it and how. */
+            access: string;
+            /** @description Made by the system, for administrators. */
+            administrative: boolean;
+            caption: string;
+            kind: components["schemas"]["ShareKindView"];
+            name: string;
+            path: string;
+        };
         /** @description A site's name and postal address. Blank optional fields are empty. */
         SiteBody: {
             address_1: string;
@@ -5441,6 +5499,16 @@ export interface components {
             /** @description Base32, for typing into the app. */
             secret: string;
         };
+        TpmView: {
+            activated: boolean | null;
+            /** @description Null where the system does not tell. */
+            enabled: boolean | null;
+            manufacturer: string;
+            manufacturer_version: string;
+            owned: boolean | null;
+            present: boolean;
+            specification: string;
+        };
         /** @description New branding settings. The logo is set apart. */
         UpdateBranding: {
             /** @description `#rrggbb`, or null for the Outpost green. */
@@ -5690,6 +5758,14 @@ export interface components {
          * @enum {string}
          */
         UpdateWhichWeek: "first" | "second" | "third" | "fourth" | "last";
+        /** @description An account that is the device's own, not a domain's. */
+        UserAccountView: {
+            /** @description Null where the system does not tell. */
+            enabled: boolean | null;
+            kind: components["schemas"]["AccountKindView"];
+            locked: boolean | null;
+            name: string;
+        };
         /**
          * @description A user account. The full name is `first_name` and `last_name` joined by a
          *     space; it is derived by clients, never stored.

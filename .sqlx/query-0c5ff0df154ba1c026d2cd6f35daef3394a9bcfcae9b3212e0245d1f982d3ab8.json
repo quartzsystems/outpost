@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with known as (\n             update rmm_device_hardware h set reported_at = now()\n             from rmm_device_sections s\n             where h.device_id = $1 and h.sha256 = $2 and s.device_id = h.device_id\n             returning h.device_id\n           ), renewed as (\n             update rmm_device_sections s set leases = $3\n             from known k where s.device_id = k.device_id and s.leases <> $3\n           )\n           select exists (select 1 from known) as \"known!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "known!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0c5ff0df154ba1c026d2cd6f35daef3394a9bcfcae9b3212e0245d1f982d3ab8"
+}

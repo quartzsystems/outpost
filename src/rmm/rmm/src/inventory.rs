@@ -11,7 +11,10 @@ use std::{
 };
 
 use axum::extract::State;
-use db::inventory::{Adapter, Disk, DiskKind, Hardware, Software, Volume};
+use db::inventory::{
+    AccountKind, Adapter, Disk, DiskKind, GraphicsCard, Hardware, Lease, Peripheral,
+    PeripheralKind, Sections, Share, ShareKind, Software, Tpm, UserAccount, Volume,
+};
 use http::{ApiError, ApiResult, CurrentSession, Problem, agents::Peer, extract::Path};
 use model::{AgentKind, DeviceId, OffsetDateTime};
 use serde::Serialize;
@@ -70,6 +73,116 @@ fn size(bytes: u64) -> i64 {
     i64::try_from(bytes).unwrap_or(0)
 }
 
+fn few(texts: &[String]) -> Vec<String> {
+    let texts = texts.iter().take(MOST_OF_A_KIND);
+    texts.map(|t| clean(t)).collect()
+}
+
+fn read_leases(leases: &[wire::Lease]) -> Vec<Lease> {
+    let time = |t: i64| {
+        (t > 0)
+            .then(|| OffsetDateTime::from_unix_timestamp(t).ok())
+            .flatten()
+    };
+    leases
+        .iter()
+        .take(MOST_OF_A_KIND)
+        .map(|l| Lease {
+            adapter: clean(&l.adapter),
+            obtained: time(l.obtained),
+            expires: time(l.expires),
+        })
+        .collect()
+}
+
+fn some_of<W, T>(items: Vec<W>, read: impl Fn(W) -> T) -> Vec<T> {
+    items.into_iter().take(MOST_OF_A_KIND).map(read).collect()
+}
+
+/// What the device says beside its hardware, taken out of it.
+fn read_sections(h: &mut wire::Hardware) -> Sections {
+    let pixels = |n: u32| i32::try_from(n).unwrap_or(0);
+    let not_available = h.not_available().filter_map(|s| {
+        Some(match s {
+            wire::Section::Tpm => InventorySection::Tpm,
+            wire::Section::GraphicsCards => InventorySection::GraphicsCards,
+            wire::Section::Peripherals => InventorySection::Peripherals,
+            wire::Section::UserAccounts => InventorySection::UserAccounts,
+            wire::Section::Shares => InventorySection::Shares,
+            wire::Section::Unspecified => return None,
+        })
+    });
+    let mut not_available: Vec<String> = not_available.map(|s| s.name().to_owned()).collect();
+    not_available.sort_unstable();
+    not_available.dedup();
+    Sections {
+        not_available,
+        leases: read_leases(&h.leases),
+        tpm: h.tpm.take().map(|t| Tpm {
+            present: t.present,
+            enabled: t.enabled,
+            activated: t.activated,
+            owned: t.owned,
+            manufacturer: clean(&t.manufacturer),
+            manufacturer_version: clean(&t.manufacturer_version),
+            specification: clean(&t.specification),
+        }),
+        graphics_cards: h.graphics_cards.take().map(|all| {
+            some_of(all.items, |c| GraphicsCard {
+                name: clean(&c.name),
+                width: pixels(c.width),
+                height: pixels(c.height),
+                video_processor: clean(&c.video_processor),
+                availability: clean(&c.availability),
+            })
+        }),
+        peripherals: h.peripherals.take().map(|all| {
+            some_of(all.items, |p| Peripheral {
+                kind: match p.kind() {
+                    wire::peripheral::Kind::Monitor => PeripheralKind::Monitor,
+                    wire::peripheral::Kind::Printer => PeripheralKind::Printer,
+                    wire::peripheral::Kind::Keyboard => PeripheralKind::Keyboard,
+                    wire::peripheral::Kind::Mouse => PeripheralKind::Mouse,
+                    wire::peripheral::Kind::Camera => PeripheralKind::Camera,
+                    wire::peripheral::Kind::Audio => PeripheralKind::Audio,
+                    wire::peripheral::Kind::Usb | wire::peripheral::Kind::Unspecified => {
+                        PeripheralKind::Usb
+                    }
+                },
+                name: clean(&p.name),
+                description: clean(&p.description),
+            })
+        }),
+        user_accounts: h.user_accounts.take().map(|all| {
+            some_of(all.items, |a| UserAccount {
+                kind: match a.kind() {
+                    wire::user_account::Kind::Administrator => AccountKind::Administrator,
+                    wire::user_account::Kind::Guest => AccountKind::Guest,
+                    _ => AccountKind::Standard,
+                },
+                name: clean(&a.name),
+                enabled: a.enabled,
+                locked: a.locked,
+            })
+        }),
+        shares: h.shares.take().map(|all| {
+            some_of(all.items, |s| Share {
+                kind: match s.kind() {
+                    wire::share::Kind::Printer => ShareKind::Printer,
+                    wire::share::Kind::Device => ShareKind::Device,
+                    wire::share::Kind::Ipc => ShareKind::Ipc,
+                    _ => ShareKind::Folder,
+                },
+                name: clean(&s.name),
+                caption: clean(&s.caption),
+                administrative: s.administrative,
+                access: clean(&s.access),
+                path: clean(&s.path),
+            })
+        }),
+    }
+}
+
 fn read_hardware(h: wire::Hardware) -> Hardware {
     let count = |n: u32| i32::try_from(n).unwrap_or(0);
     Hardware {
@@ -118,6 +231,10 @@ fn read_hardware(h: wire::Hardware) -> Hardware {
                     .take(MOST_OF_A_KIND)
                     .map(|ip| clean(ip))
                     .collect(),
+                subnets: few(&a.subnets),
+                gateways: few(&a.gateways),
+                dhcp_enabled: a.dhcp_enabled,
+                dhcp_server: clean(&a.dhcp_server),
             })
             .collect(),
     }
@@ -139,8 +256,15 @@ fn read_software(s: Vec<wire::Software>) -> Vec<Software> {
 }
 
 impl Rmm {
-    pub(crate) async fn inventory_hash(&self, peer: Peer, sha256: &[u8]) -> Result<(), db::Error> {
-        if sha256.len() == 32 && !db::inventory::confirm(&self.pool, peer.device, sha256).await? {
+    pub(crate) async fn inventory_hash(
+        &self,
+        peer: Peer,
+        hash: &wire::InventoryHash,
+    ) -> Result<(), db::Error> {
+        let leases = read_leases(&hash.leases);
+        if hash.sha256.len() == 32
+            && !db::inventory::confirm(&self.pool, peer.device, &hash.sha256, &leases).await?
+        {
             self.agents
                 .say(peer.device, AgentKind::Rmm, InventoryWanted {});
         }
@@ -155,15 +279,17 @@ impl Rmm {
         if part.sha256.len() != 32 {
             return Ok(());
         }
-        let Some(whole) = self.arriving.add(peer.device, part) else {
+        let Some(mut whole) = self.arriving.add(peer.device, part) else {
             return Ok(());
         };
+        let sections = read_sections(&mut whole.hardware);
         let mut tx = self.pool.begin().await?;
         db::inventory::replace(
             &mut tx,
             peer.device,
             &whole.sha256,
             &read_hardware(whole.hardware),
+            &sections,
             &read_software(whole.software),
         )
         .await?;
@@ -204,6 +330,137 @@ pub struct AdapterView {
     pub name: String,
     pub hardware_address: String,
     pub ip_addresses: Vec<String>,
+    /// One for each address: "255.255.255.0" or "/64". None from older agents.
+    pub subnets: Vec<String>,
+    pub gateways: Vec<String>,
+    /// Null where the system does not tell.
+    #[schema(required = true)]
+    pub dhcp_enabled: Option<bool>,
+    pub dhcp_server: String,
+    /// By the device's clock.
+    #[schema(required = true)]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub lease_obtained: Option<OffsetDateTime>,
+    #[schema(required = true)]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub lease_expires: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TpmView {
+    pub present: bool,
+    /// Null where the system does not tell.
+    #[schema(required = true)]
+    pub enabled: Option<bool>,
+    #[schema(required = true)]
+    pub activated: Option<bool>,
+    #[schema(required = true)]
+    pub owned: Option<bool>,
+    pub manufacturer: String,
+    pub manufacturer_version: String,
+    pub specification: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GraphicsCardView {
+    pub name: String,
+    /// 0 while it shows nothing.
+    pub width: i32,
+    pub height: i32,
+    pub video_processor: String,
+    pub availability: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PeripheralKindView {
+    Monitor,
+    Printer,
+    Keyboard,
+    Mouse,
+    Camera,
+    Audio,
+    Usb,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PeripheralView {
+    pub kind: PeripheralKindView,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKindView {
+    Administrator,
+    Standard,
+    Guest,
+}
+
+/// An account that is the device's own, not a domain's.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UserAccountView {
+    pub name: String,
+    pub kind: AccountKindView,
+    /// Null where the system does not tell.
+    #[schema(required = true)]
+    pub enabled: Option<bool>,
+    #[schema(required = true)]
+    pub locked: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareKindView {
+    Folder,
+    Printer,
+    Device,
+    Ipc,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareView {
+    pub name: String,
+    pub caption: String,
+    pub kind: ShareKindView,
+    /// Made by the system, for administrators.
+    pub administrative: bool,
+    /// Who may use it and how.
+    pub access: String,
+    pub path: String,
+}
+
+/// A part of the inventory that not every system has or tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InventorySection {
+    Tpm,
+    GraphicsCards,
+    Peripherals,
+    UserAccounts,
+    Shares,
+}
+
+impl InventorySection {
+    const ALL: [Self; 5] = [
+        Self::Tpm,
+        Self::GraphicsCards,
+        Self::Peripherals,
+        Self::UserAccounts,
+        Self::Shares,
+    ];
+
+    /// As it is stored.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Tpm => "tpm",
+            Self::GraphicsCards => "graphics_cards",
+            Self::Peripherals => "peripherals",
+            Self::UserAccounts => "user_accounts",
+            Self::Shares => "shares",
+        }
+    }
 }
 
 /// What a device is made of. What its system does not tell is empty or 0.
@@ -221,6 +478,20 @@ pub struct HardwareView {
     pub disks: Vec<DiskView>,
     pub volumes: Vec<VolumeView>,
     pub adapters: Vec<AdapterView>,
+    /// Null, as the four after it, where `not_available` names it, and from
+    /// agents that are too old to report it.
+    #[schema(required = true)]
+    pub tpm: Option<TpmView>,
+    #[schema(required = true)]
+    pub graphics_cards: Option<Vec<GraphicsCardView>>,
+    #[schema(required = true)]
+    pub peripherals: Option<Vec<PeripheralView>>,
+    #[schema(required = true)]
+    pub user_accounts: Option<Vec<UserAccountView>>,
+    #[schema(required = true)]
+    pub shares: Option<Vec<ShareView>>,
+    /// What the device's system does not have or tell.
+    pub not_available: Vec<InventorySection>,
     /// When the device last said so.
     #[serde(with = "time::serde::rfc3339")]
     pub reported_at: OffsetDateTime,
@@ -255,54 +526,144 @@ pub async fn hardware(
     let mut conn = rmm.pool.acquire().await.map_err(ApiError::internal)?;
     let device = readable(&mut conn, &current, &id).await?;
     let found = db::inventory::hardware(&mut *conn, device.id).await?;
+    let sections = db::inventory::sections(&mut *conn, device.id).await?;
     let measured = db::metrics::last_volumes(&mut *conn, device.id).await?;
     Ok(axum::Json(DeviceHardware {
-        hardware: found.map(|(h, reported_at)| HardwareView {
-            manufacturer: h.manufacturer,
-            model: h.model,
-            serial_number: h.serial_number,
-            firmware_version: h.firmware_version,
-            cpu_model: h.cpu_model,
-            cpu_cores: h.cpu_cores,
-            cpu_threads: h.cpu_threads,
-            memory_bytes: h.memory_bytes,
-            disks: h
-                .disks
-                .into_iter()
-                .map(|d| DiskView {
-                    model: d.model,
-                    size_bytes: d.size_bytes,
-                    kind: d.kind.map(|k| match k {
-                        DiskKind::Ssd => DiskKindView::Ssd,
-                        DiskKind::HardDisk => DiskKindView::HardDisk,
-                    }),
-                })
-                .collect(),
-            volumes: h
-                .volumes
-                .into_iter()
-                .map(|v| VolumeView {
-                    used_bytes: measured
-                        .iter()
-                        .find(|m| m.name == v.name)
-                        .map(|m| m.used_bytes),
-                    name: v.name,
-                    file_system: v.file_system,
-                    size_bytes: v.size_bytes,
-                })
-                .collect(),
-            adapters: h
-                .adapters
-                .into_iter()
-                .map(|a| AdapterView {
-                    name: a.name,
-                    hardware_address: a.hardware_address,
-                    ip_addresses: a.ip_addresses,
-                })
-                .collect(),
-            reported_at,
-        }),
+        hardware: found.map(|(h, at)| hardware_view(h, at, sections, &measured)),
     }))
+}
+
+fn hardware_view(
+    h: Hardware,
+    reported_at: OffsetDateTime,
+    sections: Sections,
+    measured: &[db::metrics::VolumeUse],
+) -> HardwareView {
+    let leases = sections.leases;
+    let lease = |adapter: &str| leases.iter().find(|l| l.adapter == adapter);
+    HardwareView {
+        manufacturer: h.manufacturer,
+        model: h.model,
+        serial_number: h.serial_number,
+        firmware_version: h.firmware_version,
+        cpu_model: h.cpu_model,
+        cpu_cores: h.cpu_cores,
+        cpu_threads: h.cpu_threads,
+        memory_bytes: h.memory_bytes,
+        disks: h
+            .disks
+            .into_iter()
+            .map(|d| DiskView {
+                model: d.model,
+                size_bytes: d.size_bytes,
+                kind: d.kind.map(|k| match k {
+                    DiskKind::Ssd => DiskKindView::Ssd,
+                    DiskKind::HardDisk => DiskKindView::HardDisk,
+                }),
+            })
+            .collect(),
+        volumes: h
+            .volumes
+            .into_iter()
+            .map(|v| VolumeView {
+                used_bytes: measured
+                    .iter()
+                    .find(|m| m.name == v.name)
+                    .map(|m| m.used_bytes),
+                name: v.name,
+                file_system: v.file_system,
+                size_bytes: v.size_bytes,
+            })
+            .collect(),
+        adapters: h
+            .adapters
+            .into_iter()
+            .map(|a| AdapterView {
+                lease_obtained: lease(&a.name).and_then(|l| l.obtained),
+                lease_expires: lease(&a.name).and_then(|l| l.expires),
+                subnets: a.subnets,
+                gateways: a.gateways,
+                dhcp_enabled: a.dhcp_enabled,
+                dhcp_server: a.dhcp_server,
+                name: a.name,
+                hardware_address: a.hardware_address,
+                ip_addresses: a.ip_addresses,
+            })
+            .collect(),
+        tpm: sections.tpm.map(|t| TpmView {
+            present: t.present,
+            enabled: t.enabled,
+            activated: t.activated,
+            owned: t.owned,
+            manufacturer: t.manufacturer,
+            manufacturer_version: t.manufacturer_version,
+            specification: t.specification,
+        }),
+        graphics_cards: sections.graphics_cards.map(|all| {
+            all.into_iter()
+                .map(|c| GraphicsCardView {
+                    name: c.name,
+                    width: c.width,
+                    height: c.height,
+                    video_processor: c.video_processor,
+                    availability: c.availability,
+                })
+                .collect()
+        }),
+        peripherals: sections.peripherals.map(|all| {
+            all.into_iter()
+                .map(|p| PeripheralView {
+                    kind: match p.kind {
+                        PeripheralKind::Monitor => PeripheralKindView::Monitor,
+                        PeripheralKind::Printer => PeripheralKindView::Printer,
+                        PeripheralKind::Keyboard => PeripheralKindView::Keyboard,
+                        PeripheralKind::Mouse => PeripheralKindView::Mouse,
+                        PeripheralKind::Camera => PeripheralKindView::Camera,
+                        PeripheralKind::Audio => PeripheralKindView::Audio,
+                        PeripheralKind::Usb => PeripheralKindView::Usb,
+                    },
+                    name: p.name,
+                    description: p.description,
+                })
+                .collect()
+        }),
+        user_accounts: sections.user_accounts.map(|all| {
+            all.into_iter()
+                .map(|a| UserAccountView {
+                    name: a.name,
+                    kind: match a.kind {
+                        AccountKind::Administrator => AccountKindView::Administrator,
+                        AccountKind::Standard => AccountKindView::Standard,
+                        AccountKind::Guest => AccountKindView::Guest,
+                    },
+                    enabled: a.enabled,
+                    locked: a.locked,
+                })
+                .collect()
+        }),
+        shares: sections.shares.map(|all| {
+            all.into_iter()
+                .map(|s| ShareView {
+                    name: s.name,
+                    caption: s.caption,
+                    kind: match s.kind {
+                        ShareKind::Folder => ShareKindView::Folder,
+                        ShareKind::Printer => ShareKindView::Printer,
+                        ShareKind::Device => ShareKindView::Device,
+                        ShareKind::Ipc => ShareKindView::Ipc,
+                    },
+                    administrative: s.administrative,
+                    access: s.access,
+                    path: s.path,
+                })
+                .collect()
+        }),
+        not_available: InventorySection::ALL
+            .into_iter()
+            .filter(|s| sections.not_available.iter().any(|n| n == s.name()))
+            .collect(),
+        reported_at,
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]

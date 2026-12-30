@@ -23,3 +23,6 @@ windows-registry = "0.101.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = { version = "1.11.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27.0"

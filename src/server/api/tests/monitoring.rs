@@ -274,6 +274,11 @@ async fn an_inventory_is_fetched_when_it_differs(pool: PgPool) {
     let sha256 = vec![7; 32];
     let hash = wire::InventoryHash {
         sha256: sha256.clone(),
+        leases: vec![wire::Lease {
+            adapter: "eth0".into(),
+            obtained: 1_700_000_000,
+            expires: 1_700_086_400,
+        }],
     };
     c.send(hash.clone()).await.unwrap();
     let wanted = c.next_within(SOON).await.unwrap();
@@ -298,6 +303,32 @@ async fn an_inventory_is_fetched_when_it_differs(pool: PgPool) {
             size_bytes: 1 << 40,
             kind: wire::disk::Kind::Ssd.into(),
         }],
+        adapters: vec![wire::Adapter {
+            name: "eth0".into(),
+            ip_addresses: vec!["192.0.2.7".into()],
+            subnets: vec!["255.255.255.0".into()],
+            gateways: vec!["192.0.2.1".into()],
+            dhcp_enabled: Some(true),
+            dhcp_server: "192.0.2.1".into(),
+            ..wire::Adapter::default()
+        }],
+        peripherals: Some(wire::Peripherals {
+            items: vec![wire::Peripheral {
+                kind: wire::peripheral::Kind::Keyboard.into(),
+                name: "K120".into(),
+                ..wire::Peripheral::default()
+            }],
+        }),
+        user_accounts: Some(wire::UserAccounts {
+            items: vec![wire::UserAccount {
+                name: "ada".into(),
+                kind: wire::user_account::Kind::Administrator.into(),
+                enabled: Some(true),
+                locked: None,
+            }],
+        }),
+        shares: Some(wire::Shares::default()),
+        not_available: vec![wire::Section::Tpm.into(), 99],
         ..wire::Hardware::default()
     };
     // Begun and broken off, then as a whole.
@@ -311,6 +342,7 @@ async fn an_inventory_is_fetched_when_it_differs(pool: PgPool) {
     c.send(hash).await.unwrap();
     c.send(wire::InventoryHash {
         sha256: vec![8; 32],
+        leases: Vec::new(),
     })
     .await
     .unwrap();
@@ -319,7 +351,17 @@ async fn an_inventory_is_fetched_when_it_differs(pool: PgPool) {
 
     let shown = bed.ok(Method::GET, &uri, None).await;
     assert_eq!(shown["hardware"]["model"], "R650");
-    assert_eq!(shown["hardware"]["disks"][0]["kind"], "ssd");
+    let h = &shown["hardware"];
+    assert_eq!(h["disks"][0]["kind"], "ssd");
+    assert_eq!(h["adapters"][0]["subnets"][0], "255.255.255.0");
+    // It came with the hash alone.
+    assert_eq!(h["adapters"][0]["lease_expires"], "2023-11-15T22:13:20Z");
+    assert_eq!(h["peripherals"][0]["kind"], "keyboard");
+    assert_eq!(h["user_accounts"][0]["locked"], Value::Null);
+    assert_eq!(h["shares"], json!([]));
+    // Neither there nor said to be missing: an older agent's.
+    assert_eq!(h["graphics_cards"], Value::Null);
+    assert_eq!(h["not_available"], json!(["tpm"]));
     let uri = format!("/devices/{}/software", device.id);
     let shown = bed.ok(Method::GET, &uri, None).await;
     let names: Vec<_> = shown["items"].as_array().unwrap().iter().collect();
