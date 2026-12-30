@@ -946,7 +946,10 @@ drop_on_explorer() {
     $height = [Outpost.Windows]::GetSystemMetrics(1)
     foreach ($i in 1..40) {
       Start-Sleep -Milliseconds 500
-      $window = $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $env:OUTPOST_SHOWN }
+      # By its name: a runner calls the folder it is in by a short one, Explorer by its own.
+      $window = $shell.Windows() | Where-Object {
+        (Split-Path -Leaf $_.Document.Folder.Self.Path) -eq (Split-Path -Leaf $env:OUTPOST_SHOWN)
+      } | Select-Object -First 1
       if ($window) { break }
     }
     if (-not $window) { throw "File Explorer shows no such window" }
