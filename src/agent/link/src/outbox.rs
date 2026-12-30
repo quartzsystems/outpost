@@ -51,6 +51,7 @@ impl Outbox {
                     | Body::InventoryHash(_)
                     | Body::CommandKeyTrusted(_)
                     | Body::PatchingState(_)
+                    | Body::CredentialsKept(_)
                     | Body::UpdateReportHash(_)
             )
         ) {

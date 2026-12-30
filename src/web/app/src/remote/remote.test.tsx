@@ -48,6 +48,20 @@ function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
   };
 }
 
+const used = (
+  id: number,
+  what: string,
+  over: Partial<RemoteSessionEvent> = {},
+): RemoteSessionEvent => ({
+  id,
+  at: "2026-03-03T05:06:10Z",
+  what,
+  on: null,
+  pages: null,
+  transfer: null,
+  ...over,
+});
+
 let shown: Device;
 let latest: RemoteSessionView;
 let started: number;
@@ -75,9 +89,7 @@ beforeEach(() => {
       expires_at: "2099-01-01T00:00:00Z",
     });
   });
-  respondWith("GET", "/api/v1/remote/sessions/{id}", () =>
-    result(200, { ...latest, events: [] }),
-  );
+  respondWith("GET", "/api/v1/remote/sessions/{id}", () => result(200, { ...latest, events: [] }));
 });
 
 afterEach(() => {
@@ -201,6 +213,7 @@ describe("Remote Sessions", () => {
   beforeEach(() => {
     all = [session({ started_at: "2026-03-04T05:06:00Z" }), OVER];
     respondWith("GET", "/api/v1/remote/devices/{id}/sessions", () => result(200, { items: all }));
+    respond("GET", "/api/v1/remote/devices/{id}/credentials", 200, { items: [] });
   });
 
   async function openTab() {
@@ -260,10 +273,11 @@ describe("Remote Sessions", () => {
   });
 
   it("has a page for each, with what was used in it", async () => {
-    const used: RemoteSessionEvent[] = [
-      { at: "2026-03-03T05:06:10Z", what: "blank_screens", on: true },
-      { at: "2026-03-03T05:07:00Z", what: "secure_attention", on: null },
-      { at: "2026-03-03T05:08:00Z", what: "blank_screens", on: false },
+    const events: RemoteSessionEvent[] = [
+      used(1, "blank_screens", { on: true }),
+      used(2, "secure_attention"),
+      used(3, "printed", { pages: 3 }),
+      used(4, "blank_screens", { on: false }),
     ];
     respondWith("GET", "/api/v1/remote/sessions/{id}", (_body, request) => {
       expect(request.params?.path?.id).toBe(OVER.id);
@@ -273,7 +287,7 @@ describe("Remote Sessions", () => {
         encoder: "Outpost Tiles",
         capture: "GDI",
         bytes_to_viewer: 5_000_000,
-        events: used,
+        events,
       });
     });
     const { user, table } = await openTab();
@@ -286,8 +300,94 @@ describe("Remote Sessions", () => {
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([
       expect.stringMatching(/Blank Guest MonitorOn$/),
       expect.stringMatching(/Send Ctrl\+Alt\+Del$/),
+      expect.stringMatching(/Printed3 pages$/),
       expect.stringMatching(/Blank Guest MonitorOff$/),
     ]);
+  });
+
+  it("shows which files went where, page by page", async () => {
+    const transfer = {
+      to_device: true,
+      folder: "C:\\Setup",
+      files: 201,
+      bytes: 4_000_000,
+      failed: 1,
+      ended: "done",
+    };
+    respondWith("GET", "/api/v1/remote/sessions/{id}", () =>
+      result(200, { ...OVER, events: [used(7, "transfer", { transfer })] }),
+    );
+    const file = (path: string) => ({
+      at: "2026-03-03T05:06:10Z",
+      path,
+      size: 1000,
+      sha256: "ab".repeat(32),
+    });
+    respondWith("GET", "/api/v1/remote/sessions/{id}/transfers/{event}/files", (_body, request) => {
+      expect(request.params?.path?.event).toBe(7);
+      return request.params?.query?.after === 0
+        ? result(200, { items: [file("C:\\Setup\\one.txt")], next: 40 })
+        : result(200, { items: [file("C:\\Setup\\two.txt")], next: null });
+    });
+    const { user, table } = await openTab();
+    await user.click(table.getByRole("link", { name: "Ada Lovelace" }));
+    const files = within(await screen.findByRole("table", { name: "File Transfer" }));
+    expect(files.getByText("To the device")).toBeTruthy();
+    expect(files.getByText("201, 1 failed")).toBeTruthy();
+    expect(files.getByText("Done")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "What was used" })).toBeNull();
+    await user.click(files.getByRole("button", { name: "Show Files" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Files" }));
+    expect(await dialog.findByText("C:\\Setup\\one.txt")).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Show More" }));
+    expect(await dialog.findByText("C:\\Setup\\two.txt")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Show More" })).toBeNull();
+  });
+
+  it("says whose credentials are stored, and has the device forget them", async () => {
+    let forgetting = false;
+    const asked: unknown[] = [];
+    respondWith("GET", "/api/v1/remote/devices/{id}/credentials", () =>
+      result(200, {
+        items: [
+          {
+            user: { id: GRACE.id, name: "Grace Hopper" },
+            stored_at: "2026-03-03T05:06:10Z",
+            forgetting,
+          },
+        ],
+      }),
+    );
+    respondWith("DELETE", "/api/v1/remote/devices/{id}/credentials/{user}", (_body, request) => {
+      asked.push(request.params?.path?.user);
+      forgetting = true;
+      return result(204);
+    });
+    const { user } = await openTab();
+    const stored = within(await screen.findByRole("table", { name: "Stored Credentials" }));
+    await user.click(
+      stored.getByRole("button", { name: "Forget the credentials of Grace Hopper" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Forget Credentials" }));
+    await user.click(dialog.getByRole("button", { name: "Forget" }));
+    expect(await stored.findByText("Forgotten once it is online")).toBeTruthy();
+    expect(asked).toEqual([GRACE.id]);
+  });
+
+  it("offers no Forget to who may not manage devices", async () => {
+    signIn(ADA, ["remote.connect"]);
+    respond("GET", "/api/v1/remote/devices/{id}/credentials", 200, {
+      items: [
+        {
+          user: { id: GRACE.id, name: "Grace Hopper" },
+          stored_at: "2026-03-03T05:06:10Z",
+          forgetting: false,
+        },
+      ],
+    });
+    await openTab();
+    const stored = within(await screen.findByRole("table", { name: "Stored Credentials" }));
+    expect(stored.queryByRole("button")).toBeNull();
   });
 
   it("offers no End Session to who may not connect", async () => {

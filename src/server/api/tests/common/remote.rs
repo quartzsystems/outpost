@@ -236,9 +236,10 @@ impl Real {
     /// The device has started: its agent does, and connects.
     pub async fn comes_up(&self) {
         let (say, messages) = mpsc::unbounded_channel();
+        let outbox = link::Outbox::default();
         let agent = tokio::spawn(sessions_on(
             agent::Sessions {
-                outbox: link::Outbox::default(),
+                outbox: outbox.clone(),
                 state: self.dir.path().to_owned(),
                 identity: self.dir.path().join("device.toml"),
                 version: "1.0.0".into(),
@@ -257,9 +258,25 @@ impl Real {
             .execute(&self.bed.app.pool)
             .await
             .unwrap();
+        // As a real one does, once it has its policy.
+        standing.send(wire::PolicyApplied::default()).await.unwrap();
         let standing = tokio::spawn(async move {
-            while let Ok(body) = standing.next().await {
-                let _ = say.send(body);
+            let mut said = Vec::new();
+            let mut soon = tokio::time::interval(Duration::from_millis(5));
+            loop {
+                tokio::select! {
+                    body = standing.next() => match body {
+                        Ok(body) => drop(say.send(body)),
+                        Err(_) => break,
+                    },
+                    _ = soon.tick() => {
+                        let all = outbox.messages();
+                        for new in all.iter().filter(|m| !said.contains(*m)) {
+                            standing.send(new.clone()).await.unwrap();
+                        }
+                        said = all;
+                    }
+                }
             }
         });
         self.is_online(true).await;
@@ -302,6 +319,19 @@ impl Real {
             .fetch_all(&self.bed.app.pool)
             .await
             .unwrap()
+    }
+
+    /// The latest session, as the web UI has it.
+    pub async fn session(&self) -> serde_json::Value {
+        let id: uuid::Uuid =
+            sqlx::query_scalar("select id from remote_sessions order by created_at desc limit 1")
+                .fetch_one(&self.bed.app.pool)
+                .await
+                .unwrap();
+        let uri = format!("/api/v1/remote/sessions/{id}");
+        let (status, session) = self.bed.app.get_as(&uri, &self.bed.admin).await;
+        assert_eq!(status, StatusCode::OK, "{session}");
+        session
     }
 
     /// Whether the server's record comes to say, soon, that the device is

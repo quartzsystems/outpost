@@ -26,10 +26,10 @@ use http::{
     ApiError, ApiResult, ClientIp, CurrentSession, Problem,
     agents::agent_url,
     devices::{authorize_in, no_such_device, readable},
-    extract::Path,
+    extract::{Path, Query},
 };
 use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, OsFamily, RemoteSessionId, UserId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use signing::{
     Role,
@@ -39,7 +39,7 @@ use tokio::{
     sync::mpsc,
     time::{Instant, sleep, timeout},
 };
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 use wire::{
     AgentMessage, HANDSHAKE_LIMIT, agent_message,
@@ -266,19 +266,93 @@ impl From<db::remote_sessions::Session> for RemoteSessionView {
     }
 }
 
-/// Something that was used in a session.
+/// Something that was used in a session, or a transfer of files.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RemoteSessionEvent {
+    pub id: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     /// `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
     /// `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
-    /// `restart_safe_mode` or `returned`: the device, after a restart.
+    /// `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
+    /// `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
+    /// `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
     pub what: String,
     /// On or off, for what can be switched.
     #[schema(required = true)]
     pub on: Option<bool>,
+    /// How much was printed.
+    #[schema(required = true)]
+    pub pages: Option<i32>,
+    /// Of `transfer`; else null.
+    #[schema(required = true)]
+    pub transfer: Option<RemoteTransfer>,
 }
+
+/// Files that went from one side of a session to the other.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteTransfer {
+    pub to_device: bool,
+    /// On the device: where they went, or came from.
+    pub folder: String,
+    /// Those that arrived.
+    pub files: i64,
+    pub bytes: i64,
+    /// Those that did not.
+    pub failed: i64,
+    /// `done`, `cancelled`, or why it could not go on.
+    pub ended: String,
+}
+
+impl From<db::remote_sessions::Event> for RemoteSessionEvent {
+    fn from(e: db::remote_sessions::Event) -> Self {
+        let transfer = (e.what == "transfer").then(|| RemoteTransfer {
+            to_device: e.to_device.unwrap_or_default(),
+            folder: e.path.unwrap_or_default(),
+            files: e.files.unwrap_or_default(),
+            bytes: e.size.unwrap_or_default(),
+            failed: e.failed.unwrap_or_default(),
+            ended: e.ended.unwrap_or_default(),
+        });
+        Self {
+            id: e.id,
+            at: e.at,
+            what: e.what,
+            on: e.on,
+            pages: e.pages,
+            transfer,
+        }
+    }
+}
+
+/// A file that arrived whole.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteFile {
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// On the device.
+    pub path: String,
+    pub size: i64,
+    /// SHA-256 of what arrived, in hexadecimal digits.
+    pub sha256: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteFileList {
+    pub items: Vec<RemoteFile>,
+    /// For the ones after these; null if there are none.
+    #[schema(required = true)]
+    pub next: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct RemoteFilesQuery {
+    /// What the page before said as `next`.
+    #[serde(default)]
+    pub after: i64,
+}
+
+const FILES_PER_PAGE: usize = 200;
 
 /// A session, with what was used in it.
 #[derive(Debug, Serialize, ToSchema)]
@@ -441,7 +515,7 @@ pub async fn create(
         },
     );
     // From here on the task takes it off the list, whatever happens.
-    let session = Session::new(&remote, id, &device, current.user());
+    let session = Session::new(&remote, id, &device, current.user(), ip);
     tx.commit().await.map_err(ApiError::internal)?;
     tokio::spawn(session.run(inbox));
     Ok((
@@ -571,14 +645,58 @@ pub async fn get(
     let events = db::remote_sessions::events(&remote.pool, session.id).await?;
     Ok(axum::Json(RemoteSessionDetail {
         session: session.into(),
-        events: events
-            .into_iter()
-            .map(|e| RemoteSessionEvent {
-                at: e.at,
-                what: e.what,
-                on: e.on,
-            })
-            .collect(),
+        events: events.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// List the files of a transfer, which is one of a session's events, 200 at a
+/// time.
+#[utoipa::path(
+    get,
+    path = "/remote/sessions/{id}/transfers/{event}/files",
+    tag = "remote",
+    operation_id = "listRemoteTransferFiles",
+    params(
+        ("id" = Uuid, Path, description = "Remote session id"),
+        ("event" = i64, Path, description = "The id of the event"),
+        RemoteFilesQuery,
+    ),
+    security(("session" = [])),
+    responses(
+        (status = OK, description = "The files", body = RemoteFileList),
+        (status = NOT_FOUND, description = "No such session",
+            body = Problem, content_type = "application/problem+json"),
+    )
+)]
+pub async fn files(
+    State(remote): State<Remote>,
+    current: CurrentSession,
+    Path((id, event)): Path<(Uuid, i64)>,
+    Query(query): Query<RemoteFilesQuery>,
+) -> ApiResult<axum::Json<RemoteFileList>> {
+    let session = stored(&remote, id).await?;
+    authorize_in(
+        &current,
+        Action::RemoteSessionRead,
+        session.company_id,
+        no_such_session,
+    )?;
+    let limit = FILES_PER_PAGE as i64 + 1;
+    let mut found =
+        db::remote_sessions::files(&remote.pool, session.id, event, query.after, limit).await?;
+    let more = found.len() > FILES_PER_PAGE;
+    found.truncate(FILES_PER_PAGE);
+    let next = found.last().filter(|_| more).map(|f| f.id);
+    let hex = |hash: Vec<u8>| hash.iter().map(|b| format!("{b:02x}")).collect();
+    let items = found.into_iter().map(|f| RemoteFile {
+        at: f.at,
+        path: f.path,
+        size: f.size,
+        sha256: f.sha256.map(hex).unwrap_or_default(),
+    });
+    Ok(axum::Json(RemoteFileList {
+        items: items.collect(),
+        next,
     }))
 }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_credentials set forget_since = coalesce(forget_since, now())\n         where device_id = $1 and user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3deb0e9f2a391874d1b9d7d234e483f3faf0d1c9d1adba01a548caee4781bf43"
+}

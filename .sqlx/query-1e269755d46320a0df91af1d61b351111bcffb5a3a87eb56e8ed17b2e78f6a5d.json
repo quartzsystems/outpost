@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select coalesce(to_device, false) as \"to_device!\", coalesce(path, '') as \"folder!\",\n                  coalesce(files, 0) as \"files!\", coalesce(size, 0) as \"size!\",\n                  coalesce(failed, 0) as \"failed!\", coalesce(ended, '') as \"ended!\"\n           from remote_session_events\n           where session_id = $1 and what = 'transfer' and transfer = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "to_device!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "files!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ended!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1e269755d46320a0df91af1d61b351111bcffb5a3a87eb56e8ed17b2e78f6a5d"
+}

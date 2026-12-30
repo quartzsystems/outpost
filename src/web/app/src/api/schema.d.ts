@@ -674,6 +674,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote/devices/{id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List who has credentials stored on a device. */
+        get: operations["listRemoteCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/devices/{id}/credentials/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Have a device forget a user's credentials. One that is offline does so when
+         *     it is back.
+         */
+        delete: operations["forgetRemoteCredentials"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/remote/devices/{id}/sessions": {
         parameters: {
             query?: never;
@@ -711,6 +748,26 @@ export interface paths {
         post?: never;
         /** End a remote desktop session, one's own or somebody else's. */
         delete: operations["endRemoteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/sessions/{id}/transfers/{event}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the files of a transfer, which is one of a session's events, 200 at a
+         *     time.
+         */
+        get: operations["listRemoteTransferFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4159,21 +4216,64 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        /**
+         * @description A technician's credentials on a device: that they are there, and never what
+         *     they are.
+         */
+        RemoteCredentials: {
+            /** @description The device is to forget them, and does so when it is online. */
+            forgetting: boolean;
+            /** Format: date-time */
+            stored_at: string;
+            user: components["schemas"]["RemoteSessionUser"];
+        };
+        RemoteCredentialsList: {
+            items: components["schemas"]["RemoteCredentials"][];
+        };
+        /** @description A file that arrived whole. */
+        RemoteFile: {
+            /** Format: date-time */
+            at: string;
+            /** @description On the device. */
+            path: string;
+            /** @description SHA-256 of what arrived, in hexadecimal digits. */
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+        };
+        RemoteFileList: {
+            items: components["schemas"]["RemoteFile"][];
+            /**
+             * Format: int64
+             * @description For the ones after these; null if there are none.
+             */
+            next: number | null;
+        };
         /** @description A session, with what was used in it. */
         RemoteSessionDetail: components["schemas"]["RemoteSessionView"] & {
             /** @description In the order they happened, the first 1,000. */
             events: components["schemas"]["RemoteSessionEvent"][];
         };
-        /** @description Something that was used in a session. */
+        /** @description Something that was used in a session, or a transfer of files. */
         RemoteSessionEvent: {
             /** Format: date-time */
             at: string;
+            /** Format: int64 */
+            id: number;
             /** @description On or off, for what can be switched. */
             on: boolean | null;
             /**
+             * Format: int32
+             * @description How much was printed.
+             */
+            pages: number | null;
+            transfer: components["schemas"]["RemoteTransfer"] | null;
+            /**
              * @description `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
              *     `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
-             *     `restart_safe_mode` or `returned`: the device, after a restart.
+             *     `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
+             *     `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
+             *     `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
              */
             what: string;
         };
@@ -4236,6 +4336,26 @@ export interface components {
             component: string;
             /** @description Always `ok`: a component that is not running does not answer. */
             status: string;
+        };
+        /** @description Files that went from one side of a session to the other. */
+        RemoteTransfer: {
+            /** Format: int64 */
+            bytes: number;
+            /** @description `done`, `cancelled`, or why it could not go on. */
+            ended: string;
+            /**
+             * Format: int64
+             * @description Those that did not.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Those that arrived.
+             */
+            files: number;
+            /** @description On the device: where they went, or came from. */
+            folder: string;
+            to_device: boolean;
         };
         /** @description Who has a remote desktop session with a device now. */
         RemoteUserView: {
@@ -7265,6 +7385,79 @@ export interface operations {
             };
         };
     };
+    listRemoteCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whose there are */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteCredentialsList"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    forgetRemoteCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+                /** @description User id */
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It forgets them now, or when it is online */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Needs devices.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such device, or none of this user's on it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listRemoteSessions: {
         parameters: {
             query?: never;
@@ -7405,6 +7598,43 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listRemoteTransferFiles: {
+        parameters: {
+            query?: {
+                /** @description What the page before said as `next`. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Remote session id */
+                id: string;
+                /** @description The id of the event */
+                event: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteFileList"];
                 };
             };
             /** @description No such session */

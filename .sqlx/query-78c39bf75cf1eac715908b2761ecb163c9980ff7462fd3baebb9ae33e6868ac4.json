@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id, f.at, coalesce(f.path, '') as \"path!\", coalesce(f.size, 0) as \"size!\",\n                  f.sha256\n           from remote_session_events t\n           join remote_session_events f\n             on f.session_id = t.session_id and f.what = 'file' and f.transfer = t.transfer\n           where t.session_id = $1 and t.id = $2 and t.what = 'transfer' and f.id > $3\n           order by f.id limit $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "path!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "78c39bf75cf1eac715908b2761ecb163c9980ff7462fd3baebb9ae33e6868ac4"
+}

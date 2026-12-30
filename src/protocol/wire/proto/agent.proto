@@ -34,6 +34,7 @@ message ServerMessage {
     UpdatePolicy update_policy = 18;
     UpdateReportWanted update_report_wanted = 19;
     OpenRemoteSession open_remote_session = 20;
+    ForgetStored forget_stored = 21;
   }
 }
 
@@ -60,6 +61,7 @@ message AgentMessage {
     UpdateReportPart update_report_part = 18;
     // Only on a remote session's own connection, first.
     RemoteTicket remote_ticket = 19;
+    CredentialsKept credentials_kept = 20;
   }
 }
 
@@ -785,4 +787,20 @@ message RemoteTicket {
   bytes signature = 3;
   // An encoded outpost.remote.v1.SessionOrder, exactly as signed.
   bytes order = 4;
+}
+
+// The device is to forget what a technician stored on it to sign in with.
+message ForgetStored {
+  string id = 1;
+  int64 expires_at = 2;
+  // As signing::Command, over the user's id, with the purpose "forget
+  // credentials".
+  bytes signature = 3;
+  string user_id = 4;
+}
+
+// Whose credentials are stored on the device: when the agent starts, and
+// whenever that has changed. Never what they are.
+message CredentialsKept {
+  repeated string user_ids = 1;
 }

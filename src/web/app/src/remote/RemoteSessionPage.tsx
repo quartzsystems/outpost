@@ -18,7 +18,8 @@ import {
   type RemoteSessionDetail,
   type RemoteSessionEvent,
 } from "./queries";
-import { codecText, stateText, whatText } from "./words";
+import { RemoteTransfers } from "./RemoteTransfers";
+import { codecText, detailText, stateText, whatText } from "./words";
 
 /** One remote desktop session: how it went, and what was used in it. */
 export function RemoteSessionPage() {
@@ -40,13 +41,13 @@ const COLUMNS: Column<RemoteSessionEvent>[] = [
     key: "on",
     header: "",
     width: "6rem",
-    render: (e) => (e.on === null ? "" : e.on ? "On" : "Off"),
+    render: detailText,
   },
 ];
 
 function Session({ session }: { session: RemoteSessionDetail }) {
   const now = useNow(session.ended_at === null);
-  const rows = session.events.map((event, i) => ({ ...event, key: String(i) }));
+  const rows = session.events.filter((event) => event.transfer === null);
   const known = (s: string) => (s === "" ? null : s);
   return (
     <Stack gap="lg">
@@ -67,13 +68,14 @@ function Session({ session }: { session: RemoteSessionDetail }) {
           ["To the device", session.ended_at === null ? null : bytes(session.bytes_to_device)],
         ]}
       />
+      <RemoteTransfers session={session.id} events={session.events} />
       <Stack gap="xs" component="section" aria-label="What was used">
         <Title order={2} size="h4">
           What was used
         </Title>
         {rows.length === 0 ? (
           <Text size="sm" c="dimmed">
-            None of the tools under Essentials were used.
+            None of the tools in the viewer were used.
           </Text>
         ) : (
           <DataTable
@@ -81,7 +83,7 @@ function Session({ session }: { session: RemoteSessionDetail }) {
             label="What was used"
             columns={COLUMNS}
             rows={rows}
-            rowKey={(e) => e.key}
+            rowKey={(e) => String(e.id)}
             minWidth="30rem"
           />
         )}

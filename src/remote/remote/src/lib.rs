@@ -15,6 +15,7 @@
 //! [`router`] behind its session middleware and [`public_router`] in front of
 //! it.
 
+mod credentials;
 mod relay;
 mod sessions;
 
@@ -107,7 +108,24 @@ impl Remote {
 
     /// Ends what a server that stopped left open.
     pub async fn tidy(&self) -> Result<(), db::Error> {
-        db::remote_sessions::end_all(&self.pool).await.map(|_| ())
+        let outcome = db::remote_sessions::Outcome {
+            reason: "the server stopped".to_owned(),
+            ..Default::default()
+        };
+        for id in db::remote_sessions::left_open(&self.pool).await? {
+            let found = db::remote_sessions::find(&self.pool, Some(id), None, None).await?;
+            for s in found {
+                let whose = relay::Whose {
+                    id,
+                    device: s.device_id,
+                    company: s.company_id,
+                    user: s.user_id,
+                    ip: s.ip.and_then(|ip| ip.parse().ok()),
+                };
+                whose.over(&self.pool, &outcome).await?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -121,6 +139,9 @@ where
         .routes(routes!(status))
         .routes(routes!(sessions::create, sessions::list))
         .routes(routes!(sessions::get, sessions::end))
+        .routes(routes!(sessions::files))
+        .routes(routes!(credentials::list))
+        .routes(routes!(credentials::forget))
 }
 
 /// The routes devices and viewers use, which have no session: also under
@@ -187,7 +208,12 @@ async fn connect(
             async move {
                 let done = match body {
                     Body::UpdateProblem(p) => record_update_problem(&remote.pool, peer, &p).await,
-                    Body::PolicyApplied(p) => remote.agents.policy_applied(peer, &p).await,
+                    // It says so whenever it has connected.
+                    Body::PolicyApplied(p) => {
+                        let applied = remote.agents.policy_applied(peer, &p).await;
+                        applied.and(remote.order_forgotten(peer).await)
+                    }
+                    Body::CredentialsKept(kept) => remote.credentials_kept(peer, &kept).await,
                     Body::CommandRefused(refused) => {
                         let reason =
                             format!("the device refused it: {}", short(&refused.reason, 250));

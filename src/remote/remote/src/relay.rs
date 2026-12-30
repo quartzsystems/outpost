@@ -12,12 +12,13 @@
 
 use std::{
     net::IpAddr,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 
 use authz::{Action, Actor, Resource};
 use axum::extract::ws::{Message, WebSocket};
+use db::remote_sessions::Happened;
 use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
@@ -132,24 +133,145 @@ struct Returning {
 /// What is written down about a session while it goes on.
 enum Note {
     About(About),
-    Happened(&'static str, Option<bool>),
+    Happened(Box<Happened>),
     /// Whether the device is awaited.
     Waits(bool),
 }
 
-/// Neither side may fill the database.
+/// Neither side may fill the database: so much is written down of a session,
+/// and so many of its files.
 const NOTES: usize = 1000;
+const FILES: usize = 100_000;
+/// So many at a time.
+const TOGETHER: usize = 500;
+/// For what is not written yet when a session is over.
+const LAST_NOTES: Duration = Duration::from_secs(30);
+
+/// Takes what is to be written down, without holding anybody up.
+struct Notes {
+    to: mpsc::UnboundedSender<Note>,
+    left: AtomicUsize,
+    files_left: AtomicUsize,
+}
+
+impl Notes {
+    fn new(to: mpsc::UnboundedSender<Note>) -> Self {
+        Self {
+            to,
+            left: NOTES.into(),
+            files_left: FILES.into(),
+        }
+    }
+
+    fn add(&self, note: Note) {
+        let left = match &note {
+            Note::Happened(h) if h.what == "file" => &self.files_left,
+            _ => &self.left,
+        };
+        let one = |n: usize| n.checked_sub(1);
+        if left
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, one)
+            .is_ok()
+        {
+            let _ = self.to.send(note);
+        }
+    }
+
+    fn used(&self, what: &'static str) {
+        self.add(Note::Happened(Box::new(Happened {
+            what,
+            ..Happened::default()
+        })));
+    }
+}
+
+/// Whose session it is, for its records.
+#[derive(Clone, Copy)]
+pub struct Whose {
+    pub id: RemoteSessionId,
+    pub device: DeviceId,
+    pub company: CompanyId,
+    pub user: UserId,
+    pub ip: Option<IpAddr>,
+}
+
+impl Whose {
+    /// Files that went in or out of a client.
+    async fn moved(
+        &self,
+        conn: &mut db::PgConnection,
+        t: &db::remote_sessions::Transfer,
+    ) -> Result<(), db::Error> {
+        let detail = json!({
+            "session": self.id, "to_device": t.to_device, "folder": t.folder, "files": t.files,
+            "bytes": t.size, "failed": t.failed, "ended": t.ended,
+        });
+        let entry = audit(
+            Some(self.user),
+            self.company,
+            self.ip,
+            "remote.transfer",
+            self.device,
+            detail,
+        );
+        db::audit::record(conn, &entry).await.map(drop)
+    }
+
+    async fn happened(&self, conn: &mut db::PgConnection, h: &Happened) -> Result<(), db::Error> {
+        if !db::remote_sessions::happened(&mut *conn, self.id, h).await? {
+            return Ok(());
+        }
+        match (h.what, h.transfer) {
+            ("transfer", Some(transfer)) => {
+                let t = db::remote_sessions::transfer(&mut *conn, self.id, transfer).await?;
+                self.moved(conn, &t).await
+            }
+            ("credentials_stored", _) => {
+                db::remote_credentials::stored(conn, self.device, self.user).await
+            }
+            ("credentials_forgotten", _) => {
+                db::remote_credentials::forgotten(conn, self.device, self.user).await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Notes that it is over, and how the transfers ended that were cut off.
+    pub async fn over(
+        &self,
+        pool: &db::PgPool,
+        outcome: &db::remote_sessions::Outcome,
+    ) -> Result<(), db::Error> {
+        let mut tx = pool.begin().await?;
+        for t in db::remote_sessions::end_transfers(&mut *tx, self.id).await? {
+            self.moved(&mut tx, &t).await?;
+        }
+        db::remote_sessions::ended(&mut *tx, self.id, outcome).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
 
 /// Writes the notes down, in their order and without holding anybody up.
-async fn write_down(remote: Remote, id: RemoteSessionId, mut notes: mpsc::Receiver<Note>) {
-    let mut written = 0;
-    while let Some(note) = notes.recv().await {
-        written += 1;
-        if written > NOTES {
-            // Whoever sends is not to find it full either.
-            continue;
+async fn write_down(remote: Remote, whose: Whose, mut notes: mpsc::UnboundedReceiver<Note>) {
+    let mut some = Vec::new();
+    while notes.recv_many(&mut some, TOGETHER).await > 0 {
+        // One that cannot be written does not take the others with it.
+        if write(&remote, whose, &some).await.is_err() {
+            for one in some.chunks(1) {
+                if let Err(e) = write(&remote, whose, one).await {
+                    tracing::error!(error = %e, "noting something about a remote session failed");
+                }
+            }
         }
-        let done = match note {
+        some.clear();
+    }
+}
+
+async fn write(remote: &Remote, whose: Whose, notes: &[Note]) -> Result<(), db::Error> {
+    let mut tx = remote.pool.begin().await?;
+    for note in notes {
+        match note {
             Note::About(a) => {
                 let codec = match a.codec() {
                     Codec::H264 => "h264",
@@ -169,18 +291,59 @@ async fn write_down(remote: Remote, id: RemoteSessionId, mut notes: mpsc::Receiv
                     capture: &capture,
                     lacks_h264: lacks,
                 };
-                db::remote_sessions::about(&remote.pool, id, &about).await
+                db::remote_sessions::about(&mut *tx, whose.id, &about).await?;
             }
-            Note::Waits(waits) => db::remote_sessions::waiting(&remote.pool, id, waits).await,
-            Note::Happened(what, on) => {
-                db::remote_sessions::happened(&remote.pool, id, what, on).await
+            Note::Waits(waits) => {
+                db::remote_sessions::waiting(&mut *tx, whose.id, *waits).await?;
             }
-        };
-        if let Err(e) = done {
-            tracing::error!(error = %e, "noting something about a remote session failed");
+            Note::Happened(h) => whose.happened(&mut tx, h).await?,
         }
     }
+    tx.commit().await?;
+    Ok(())
 }
+
+/// As the database has it: what does not fit was not true.
+fn count(n: u64) -> Option<i64> {
+    Some(i64::try_from(n).unwrap_or(i64::MAX))
+}
+
+/// What a side says that happened, if it may say so.
+fn told(who: Who, said: &wire::remote::Happened) -> Option<Happened> {
+    let what = named(who, said.what())?;
+    let mut happened = Happened {
+        what,
+        on: said.on,
+        ..Happened::default()
+    };
+    match (said.what(), &said.file, &said.transfer) {
+        (What::Printed, ..) => happened.pages = i32::try_from(said.pages).ok(),
+        (What::File, Some(file), _) => {
+            happened.to_device = Some(file.to_device);
+            happened.path = Some(short(&file.path, LONGEST_PATH));
+            happened.size = count(file.size);
+            happened.sha256 = (file.sha256.len() == 32).then(|| file.sha256.clone());
+            // Which numbers they are does not matter.
+            happened.transfer = Some(file.transfer.cast_signed());
+            happened.file_index = Some(file.index.cast_signed());
+        }
+        (What::Transfer, _, Some(transfer)) => {
+            happened.to_device = Some(transfer.to_device);
+            happened.path = Some(short(&transfer.folder, LONGEST_PATH));
+            happened.size = count(transfer.bytes);
+            happened.files = count(transfer.files);
+            happened.failed = count(transfer.failed);
+            happened.ended = Some(short(&transfer.ended, 300));
+            happened.transfer = Some(transfer.transfer.cast_signed());
+        }
+        (What::File | What::Transfer, ..) => return None,
+        _ => {}
+    }
+    Some(happened)
+}
+
+/// In characters: more than a person reads, and Windows has longer ones.
+const LONGEST_PATH: usize = 4000;
 
 /// What this side may say it was, by its name in the database.
 fn named(who: Who, what: What) -> Option<&'static str> {
@@ -192,6 +355,16 @@ fn named(who: Who, what: What) -> Option<&'static str> {
         (Who::Device, What::ShareClipboard) => "share_clipboard",
         (Who::Device, What::SecureAttention) => "secure_attention",
         (Who::Device, What::TypeClipboard) => "type_clipboard",
+        (Who::Device, What::Printing) => "printing",
+        (Who::Device, What::Printed) => "printed",
+        (Who::Device, What::Sound) => "sound",
+        (Who::Device, What::ShareScreen) => "share_screen",
+        (Who::Device, What::File) => "file",
+        (Who::Device, What::Transfer) => "transfer",
+        (Who::Device, What::CredentialsStored) => "credentials_stored",
+        (Who::Device, What::CredentialsSent) => "credentials_sent",
+        (Who::Device, What::CredentialsForgotten) => "credentials_forgotten",
+        (Who::Viewer, What::Screenshot) => "screenshot",
         _ => return None,
     })
 }
@@ -224,6 +397,7 @@ impl From<&Device> for Shown {
 
 pub struct Session {
     remote: Remote,
+    whose: Whose,
     id: RemoteSessionId,
     device: DeviceId,
     /// What people see of it.
@@ -244,7 +418,7 @@ pub struct Session {
     restarts: u32,
     returning: Option<Returning>,
     counts: Counts,
-    notes: mpsc::Sender<Note>,
+    notes: Notes,
     /// Ends once everything is written.
     writer: Option<JoinHandle<()>>,
 }
@@ -263,11 +437,25 @@ impl Drop for Session {
 }
 
 impl Session {
-    pub fn new(remote: &Remote, id: RemoteSessionId, device: &Device, user: &User) -> Self {
-        let (notes, noted) = mpsc::channel(64);
+    pub fn new(
+        remote: &Remote,
+        id: RemoteSessionId,
+        device: &Device,
+        user: &User,
+        ip: Option<IpAddr>,
+    ) -> Self {
+        let whose = Whose {
+            id,
+            device: device.id,
+            company: device.company_id,
+            user: user.id,
+            ip,
+        };
+        let (notes, noted) = mpsc::unbounded_channel();
         Self {
-            notes,
-            writer: Some(tokio::spawn(write_down(remote.clone(), id, noted))),
+            notes: Notes::new(notes),
+            whose,
+            writer: Some(tokio::spawn(write_down(remote.clone(), whose, noted))),
             remote: remote.clone(),
             id,
             device: device.id,
@@ -302,16 +490,18 @@ impl Session {
         };
         tracing::info!(id = %self.id, device = %self.device, reason, "a remote session ended");
         // What was said last is written before it is over.
-        self.notes = mpsc::channel(1).0;
-        if let Some(writer) = self.writer.take() {
-            let _ = timeout(GOODBYE, writer).await;
+        self.notes = Notes::new(mpsc::unbounded_channel().0);
+        if let Some(writer) = self.writer.take()
+            && timeout(LAST_NOTES, writer).await.is_err()
+        {
+            tracing::error!(id = %self.id, "not all of a remote session was written down");
         }
         let outcome = db::remote_sessions::Outcome {
             bytes_to_viewer: self.counts.to_viewer.load(Ordering::Relaxed).cast_signed(),
             bytes_to_device: self.counts.to_device.load(Ordering::Relaxed).cast_signed(),
             reason,
         };
-        if let Err(e) = db::remote_sessions::ended(&self.remote.pool, self.id, &outcome).await {
+        if let Err(e) = self.whose.over(&self.remote.pool, &outcome).await {
             tracing::error!(error = %e, "noting that a remote session ended failed");
         }
         for side in [self.viewer.take(), self.on_device.take()]
@@ -351,8 +541,8 @@ impl Session {
                     } else {
                         "restart"
                     };
-                    let _ = self.notes.try_send(Note::Happened(what, None));
-                    let _ = self.notes.try_send(Note::Waits(true));
+                    self.notes.used(what);
+                    self.notes.add(Note::Waits(true));
                     // It closes this one, and comes back with another.
                     self.on_device = None;
                     self.tell_viewer(Restarting {}).await;
@@ -571,8 +761,8 @@ impl Session {
             self.returning = None;
             // For a viewer that was lost meanwhile.
             *until = Instant::now() + self.remote.limits.away;
-            let _ = self.notes.try_send(Note::Waits(false));
-            let _ = self.notes.try_send(Note::Happened("returned", None));
+            self.notes.add(Note::Waits(false));
+            self.notes.used("returned");
         }
         self.device_key = Some(key);
         self.on_device = Some(socket.into());
@@ -862,11 +1052,7 @@ fn aside(who: Who, message: Option<&Result<Message, axum::Error>>) -> Option<Asi
 }
 
 /// What a message that is not for the other side means; `None`: nothing.
-fn heard(
-    who: Who,
-    message: Option<Result<Message, axum::Error>>,
-    notes: &mpsc::Sender<Note>,
-) -> Option<Parted> {
+fn heard(who: Who, message: Option<Result<Message, axum::Error>>, notes: &Notes) -> Option<Parted> {
     let frame = match message {
         Some(Ok(Message::Binary(frame))) => frame,
         Some(Ok(Message::Ping(_) | Message::Pong(_))) => return None,
@@ -875,15 +1061,15 @@ fn heard(
     match Frame::read(frame) {
         Ok(Some(Frame::Relay(relay::Body::Ended(e)))) => Some(Parted::Over(said(&e.reason))),
         Ok(Some(Frame::Relay(relay::Body::About(a)))) if who == Who::Device => {
-            let _ = notes.try_send(Note::About(a));
+            notes.add(Note::About(a));
             None
         }
         Ok(Some(Frame::Relay(relay::Body::Restarting(_)))) if who == Who::Device => {
             Some(Parted::Restarting)
         }
         Ok(Some(Frame::Relay(relay::Body::Happened(h)))) => {
-            if let Some(what) = named(who, h.what()) {
-                let _ = notes.try_send(Note::Happened(what, h.on));
+            if let Some(happened) = told(who, &h) {
+                notes.add(Note::Happened(Box::new(happened)));
             }
             None
         }
@@ -902,7 +1088,7 @@ struct Way<'a> {
     epoch: u32,
     count: &'a AtomicU64,
     asides: &'a mpsc::UnboundedSender<Aside>,
-    notes: &'a mpsc::Sender<Note>,
+    notes: &'a Notes,
 }
 
 /// Passes one side's sealed frames on to the other until either is lost.

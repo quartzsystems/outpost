@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into remote_session_events\n             (session_id, what, is_on, pages, to_device, path, sha256, transfer, file_index,\n              failed, ended, size, files)\n         select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,\n                greatest($12, counted.size), greatest($13, counted.files)\n         from (select sum(f.size)::bigint as size, nullif(count(*), 0) as files\n               from remote_session_events f\n               where $2 = 'transfer' and f.session_id = $1 and f.what = 'file'\n                 and f.transfer = $8) counted\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "Int4",
+        "Bool",
+        "Text",
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dc0e1e709aaf6da66d7bdf7a90aed4e938ab3786ef5f9d24de0d55c9ef7faad7"
+}

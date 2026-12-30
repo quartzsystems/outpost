@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use wire::{Message, remote::StoreCredentials};
+use wire::{CredentialsKept, Message, remote::StoreCredentials};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::stage::Stage;
@@ -35,6 +35,22 @@ pub fn forget_all(state: &Path) {
         }
         _ => {}
     }
+}
+
+/// Whose there are.
+pub fn kept(state: &Path) -> CredentialsKept {
+    let files = fs::read_dir(folder_in(state)).into_iter().flatten();
+    let names = files.flatten().map(|f| f.file_name());
+    let mut user_ids: Vec<_> = names.filter_map(|n| n.into_string().ok()).collect();
+    user_ids.sort();
+    // One is written beside its place first.
+    user_ids.retain(|id| is_id(id));
+    CredentialsKept { user_ids }
+}
+
+/// It is a file's name.
+fn is_id(id: &str) -> bool {
+    (1..=36).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// Forgets what a message about them said.
@@ -69,9 +85,8 @@ impl Credentials {
 
     fn file(&self) -> Result<PathBuf, String> {
         let id = &self.user_id;
-        // It is a file's name. An older server does not say it at all.
-        if !(1..=36).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-        {
+        // An older server does not say it at all.
+        if !is_id(id) {
             return Err("the server does not say whose session this is".into());
         }
         Ok(self.folder.join(id))
@@ -164,6 +179,7 @@ mod tests {
         anna.store(given("hunter2 hunter2")).unwrap();
         anna.store(given("another one")).unwrap();
         assert!(anna.are_stored() && !ben.are_stored());
+        assert_eq!(kept(dir.path()).user_ids, ["0a"]);
         assert_eq!(anna.open().unwrap(), given("another one"));
         let file = dir.path().join("credentials/0a");
         let sealed = fs::read(&file).unwrap();
@@ -183,7 +199,7 @@ mod tests {
         }
         assert!(!format!("{:?}", given("secret")).contains("secret"));
         forget_all(dir.path());
-        assert!(!anna.are_stored());
+        assert!(!anna.are_stored() && kept(dir.path()).user_ids.is_empty());
         forget_all(dir.path());
     }
 }

@@ -129,38 +129,182 @@ pub async fn about<'e>(
     Ok(())
 }
 
-/// Something that was used in a session.
-#[derive(Debug, Clone)]
-pub struct Event {
-    pub at: OffsetDateTime,
-    pub what: String,
+/// Something that was used in a session, or went from one side to the other.
+#[derive(Debug, Clone, Default)]
+pub struct Happened {
+    pub what: &'static str,
     /// On or off, for what can be switched.
     pub on: Option<bool>,
+    pub pages: Option<i32>,
+    pub to_device: Option<bool>,
+    pub path: Option<String>,
+    pub size: Option<i64>,
+    pub sha256: Option<Vec<u8>>,
+    pub transfer: Option<i64>,
+    pub file_index: Option<i64>,
+    pub files: Option<i64>,
+    pub failed: Option<i64>,
+    pub ended: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct Event {
+    pub id: i64,
+    pub at: OffsetDateTime,
+    pub what: String,
+    pub on: Option<bool>,
+    pub pages: Option<i32>,
+    pub to_device: Option<bool>,
+    pub path: Option<String>,
+    pub size: Option<i64>,
+    pub files: Option<i64>,
+    pub failed: Option<i64>,
+    pub ended: Option<String>,
+}
+
+/// Notes it. `false` if that was done before.
 pub async fn happened<'e>(
     ex: impl PgExecutor<'e>,
     id: RemoteSessionId,
-    what: &str,
-    on: Option<bool>,
-) -> Result<(), Error> {
-    sqlx::query!(
-        "insert into remote_session_events (session_id, what, is_on) values ($1, $2, $3)",
+    h: &Happened,
+) -> Result<bool, Error> {
+    // What a transfer comes to is counted here as well: a device that restarted
+    // in the middle of it has forgotten the files before that.
+    let done = sqlx::query!(
+        "insert into remote_session_events
+             (session_id, what, is_on, pages, to_device, path, sha256, transfer, file_index,
+              failed, ended, size, files)
+         select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                greatest($12, counted.size), greatest($13, counted.files)
+         from (select sum(f.size)::bigint as size, nullif(count(*), 0) as files
+               from remote_session_events f
+               where $2 = 'transfer' and f.session_id = $1 and f.what = 'file'
+                 and f.transfer = $8) counted
+         on conflict do nothing",
         id.as_uuid(),
-        what,
-        on,
+        h.what,
+        h.on,
+        h.pages,
+        h.to_device,
+        h.path,
+        h.sha256,
+        h.transfer,
+        h.file_index,
+        h.failed,
+        h.ended,
+        h.size,
+        h.files,
     )
     .execute(ex)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() == 1)
 }
 
-/// What was used in a session, in the order it was.
+/// What was used in a session, in the order it was. Of transfers, not each
+/// file.
 pub async fn events<'e>(ex: impl PgExecutor<'e>, id: RemoteSessionId) -> Result<Vec<Event>, Error> {
     Ok(sqlx::query_as!(
         Event,
-        r#"select at, what, is_on as "on" from remote_session_events
-           where session_id = $1 order by id"#,
+        r#"select id, at, what, is_on as "on", pages, to_device, path, size, files, failed, ended
+           from remote_session_events
+           where session_id = $1 and what <> 'file' order by id"#,
+        id.as_uuid(),
+    )
+    .fetch_all(ex)
+    .await?)
+}
+
+/// A file that went from one side to the other.
+#[derive(Debug, Clone)]
+pub struct File {
+    pub id: i64,
+    pub at: OffsetDateTime,
+    pub path: String,
+    pub size: i64,
+    pub sha256: Option<Vec<u8>>,
+}
+
+/// The files of a transfer, which is one of the session's events: at most
+/// `limit`, from the one after `after`.
+pub async fn files<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    event: i64,
+    after: i64,
+    limit: i64,
+) -> Result<Vec<File>, Error> {
+    Ok(sqlx::query_as!(
+        File,
+        r#"select f.id, f.at, coalesce(f.path, '') as "path!", coalesce(f.size, 0) as "size!",
+                  f.sha256
+           from remote_session_events t
+           join remote_session_events f
+             on f.session_id = t.session_id and f.what = 'file' and f.transfer = t.transfer
+           where t.session_id = $1 and t.id = $2 and t.what = 'transfer' and f.id > $3
+           order by f.id limit $4"#,
+        id.as_uuid(),
+        event,
+        after,
+        limit,
+    )
+    .fetch_all(ex)
+    .await?)
+}
+
+/// A transfer that is over, for the audit log.
+#[derive(Debug, Clone)]
+pub struct Transfer {
+    pub to_device: bool,
+    pub folder: String,
+    pub files: i64,
+    pub size: i64,
+    pub failed: i64,
+    pub ended: String,
+}
+
+/// One of a session's transfers that is over.
+pub async fn transfer<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    transfer: i64,
+) -> Result<Transfer, Error> {
+    Ok(sqlx::query_as!(
+        Transfer,
+        r#"select coalesce(to_device, false) as "to_device!", coalesce(path, '') as "folder!",
+                  coalesce(files, 0) as "files!", coalesce(size, 0) as "size!",
+                  coalesce(failed, 0) as "failed!", coalesce(ended, '') as "ended!"
+           from remote_session_events
+           where session_id = $1 and what = 'transfer' and transfer = $2"#,
+        id.as_uuid(),
+        transfer,
+    )
+    .fetch_one(ex)
+    .await?)
+}
+
+/// Ends the transfers of a session that is over without the device having said
+/// how they went.
+pub async fn end_transfers<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+) -> Result<Vec<Transfer>, Error> {
+    Ok(sqlx::query_as!(
+        Transfer,
+        r#"insert into remote_session_events
+               (session_id, what, to_device, path, size, files, failed, ended, transfer)
+           select f.session_id, 'transfer', bool_or(f.to_device),
+                  regexp_replace(min(f.path), '[\\/][^\\/]*$', ''), sum(f.size)::bigint,
+                  count(*), 0, 'the session ended', f.transfer
+           from remote_session_events f
+           where f.session_id = $1 and f.what = 'file'
+             and not exists (select from remote_session_events t
+                             where t.session_id = f.session_id and t.what = 'transfer'
+                               and t.transfer = f.transfer)
+           group by f.session_id, f.transfer
+           on conflict do nothing
+           returning coalesce(to_device, false) as "to_device!", coalesce(path, '') as "folder!",
+                     coalesce(files, 0) as "files!", coalesce(size, 0) as "size!",
+                     coalesce(failed, 0) as "failed!", coalesce(ended, '') as "ended!""#,
         id.as_uuid(),
     )
     .fetch_all(ex)
@@ -186,16 +330,13 @@ pub async fn ended<'e>(
     Ok(())
 }
 
-/// Ends what a server that stopped left open: sessions do not outlive it.
-pub async fn end_all<'e>(ex: impl PgExecutor<'e>) -> Result<u64, Error> {
-    Ok(sqlx::query!(
-        "update remote_sessions
-         set ended_at = now(), waiting_since = null, end_reason = 'the server stopped'
-         where ended_at is null"
-    )
-    .execute(ex)
-    .await?
-    .rows_affected())
+/// Those that are open. After a start of the server: sessions do not outlive
+/// it.
+pub async fn left_open<'e>(ex: impl PgExecutor<'e>) -> Result<Vec<RemoteSessionId>, Error> {
+    let ids = sqlx::query_scalar!("select id from remote_sessions where ended_at is null")
+        .fetch_all(ex)
+        .await?;
+    Ok(ids.into_iter().map(RemoteSessionId::from_uuid).collect())
 }
 
 /// One session, or a device's in these companies, the latest 200, newest

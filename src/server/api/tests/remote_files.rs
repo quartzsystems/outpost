@@ -23,6 +23,8 @@ use std::{
 
 use client::{Command, Event, Files, Going, Options, State, headless, headless::Report};
 use remote_bed::{LIMIT, Line, Real};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
 use wire::remote::{Existing, ListFolder};
@@ -199,6 +201,100 @@ async fn folders_go_both_ways_and_arrive_as_they_are(pool: PgPool) {
     assert_eq!(places.tree("back"), places.tree("viewer"));
     let report = viewer.ends().await;
     assert_eq!((report.wrong, report.lost), (0, 0));
+}
+
+/// What the record has of the latest session's transfers.
+async fn transfers(real: &Real) -> Vec<Value> {
+    let session = real.session().await;
+    let events = session["events"].as_array().unwrap().iter();
+    let of = events.filter(|e| e["what"] == "transfer").map(|e| {
+        let mut transfer = e["transfer"].clone();
+        transfer["uri"] = json!(format!(
+            "/api/v1/remote/sessions/{}/transfers/{}/files",
+            session["id"].as_str().unwrap(),
+            e["id"]
+        ));
+        transfer
+    });
+    of.collect()
+}
+
+/// What the audit log has of them.
+async fn audited(pool: &PgPool) -> Vec<Value> {
+    sqlx::query_scalar("select detail from audit_log where action = 'remote.transfer' order by id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_went_is_recorded_and_audited(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let places = Places::new(&real);
+    for i in 0..230 {
+        places.write(
+            &format!("viewer/many/{i:03}.txt"),
+            format!("file {i}").as_bytes(),
+        );
+    }
+    let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+    let many = vec![places.at("viewer/many")];
+    viewer.files(Files::Send(many, places.text("device")));
+    viewer.until("sent", |v| v.is(&Going::Done)).await;
+    viewer.ends().await;
+    assert_eq!(real.reason().await, "done");
+
+    let all = transfers(&real).await;
+    let [sent] = &all[..] else { panic!("{all:?}") };
+    assert_eq!(sent["to_device"], true);
+    assert_eq!(sent["folder"], places.text("device"));
+    assert_eq!((&sent["files"], &sent["failed"]), (&json!(230), &json!(0)));
+    assert_eq!(sent["ended"], "done");
+    let mut found = BTreeMap::new();
+    let mut after = json!(0);
+    let mut pages = Vec::new();
+    while !after.is_null() {
+        let uri = format!("{}?after={after}", sent["uri"].as_str().unwrap());
+        let (_, page) = real.bed.app.get_as(&uri, &real.bed.admin).await;
+        let items = page["items"].as_array().unwrap();
+        pages.push(items.len());
+        for file in items {
+            let path = PathBuf::from(file["path"].as_str().unwrap());
+            let bytes = fs::read(&path).unwrap();
+            let hash: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(file["sha256"], hash);
+            assert_eq!(file["size"], bytes.len());
+            found.insert(path, ());
+        }
+        after = page["next"].clone();
+    }
+    assert_eq!((pages, found.len()), (vec![200, 30], 230));
+    let log = audited(&real.bed.app.pool).await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        (&log[0]["files"], &log[0]["bytes"]),
+        (&json!(230), &sent["bytes"])
+    );
+    assert_eq!(log[0]["folder"], sent["folder"]);
+
+    // The device is gone in the middle: what had arrived is told of.
+    places.write("viewer/two/a.txt", b"first");
+    places.write("viewer/two/b.bin", &noise(200_000_000));
+    let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+    let two = vec![places.at("viewer/two")];
+    viewer.files(Files::Send(two, places.text("device")));
+    viewer.until("on its way", |v| v.bytes() > 20_000_000).await;
+    real.goes_down().await;
+    viewer.ends().await;
+    real.reason().await;
+    let all = transfers(&real).await;
+    let [cut] = &all[..] else { panic!("{all:?}") };
+    assert_eq!(cut["files"], 1);
+    assert_ne!(cut["ended"], "done");
+    assert_eq!(audited(&real.bed.app.pool).await.len(), 2);
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]

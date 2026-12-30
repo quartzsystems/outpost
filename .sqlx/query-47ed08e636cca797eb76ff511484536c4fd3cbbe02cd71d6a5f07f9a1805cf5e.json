@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into remote_credentials (device_id, user_id) values ($1, $2)\n         on conflict (device_id, user_id) do update set stored_at = now(), forget_since = null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47ed08e636cca797eb76ff511484536c4fd3cbbe02cd71d6a5f07f9a1805cf5e"
+}

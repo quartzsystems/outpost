@@ -21,8 +21,8 @@ function NoH264() {
   return (
     <Alert variant="light" icon={<IconInfoCircle aria-hidden />} title="Smoother Sessions">
       <Text size="sm">
-        This device has no H.264 encoder, so its screen is sent with Outpost&apos;s own codec. Adding
-        Media Foundation to Windows makes sessions smoother. On Windows Server, run{" "}
+        This device has no H.264 encoder, so its screen is sent with Outpost&apos;s own codec.
+        Adding Media Foundation to Windows makes sessions smoother. On Windows Server, run{" "}
         <Code>Install-WindowsFeature Server-Media-Foundation</Code> in PowerShell as administrator
         and restart the device. On an N edition of Windows, add Media Feature Pack under Optional
         Features in Settings.

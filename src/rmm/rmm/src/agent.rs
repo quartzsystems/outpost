@@ -127,6 +127,7 @@ impl Rmm {
             | Body::TerminalData(_)
             | Body::TerminalEnd(_)
             | Body::Hello(_)
+            | Body::CredentialsKept(_)
             | Body::Heartbeat(_) => Ok(()),
         }
     }

@@ -161,10 +161,11 @@ macro_rules! bodies {
 bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlChanged,
     Policy, Stream, Acknowledge, InventoryWanted, CommandKey, Job, JobPart, CancelRun,
     WatchRuns, OpenTerminal, TerminalData, TerminalSize, TerminalEnd, UpdatePolicy,
-    UpdateReportWanted, OpenRemoteSession);
+    UpdateReportWanted, OpenRemoteSession, ForgetStored);
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
-    TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket);
+    TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket,
+    CredentialsKept);
 
 #[cfg(test)]
 mod tests {

@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 
+use axum::http::{Method, StatusCode};
 use capture::{Bitmap, Change, Source, pattern::Pattern};
 use client::{Command, Event, Options, State, headless, headless::Report};
 use input::{
@@ -25,6 +26,7 @@ use input::{
 };
 use outpost_remote_agent::{Printed, Seen};
 use remote_bed::{LIMIT, Line, Real};
+use serde_json::json;
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
 use wire::remote::{
@@ -246,6 +248,18 @@ async fn credentials_stay_on_the_device_for_whoever_stored_them(pool: PgPool) {
         domain: String::new(),
     });
     assert_eq!(viewer.credentials().await, (true, String::new()));
+    viewer.ends().await;
+    let names = [
+        "credentials_stored",
+        "credentials_sent",
+        "credentials_forgotten",
+        "credentials_forgotten",
+        "credentials_stored",
+    ];
+    real.reason().await;
+    let events = real.events().await;
+    let events: Vec<_> = events.iter().filter(|e| e.starts_with("cred")).collect();
+    assert_eq!(events, names);
     // Archiving the device takes them away.
     real.revoked.send_replace(true);
     let since = Instant::now();
@@ -256,6 +270,104 @@ async fn credentials_stay_on_the_device_for_whoever_stored_them(pool: PgPool) {
 }
 
 /// The pattern's picture of this number.
+/// Whose there are on the device, by the server: names, and whether they are to
+/// be forgotten.
+async fn stored(real: &Real, who: &common::Session) -> Vec<(String, bool)> {
+    let uri = format!("/api/v1/remote/devices/{}/credentials", real.device);
+    let (status, list) = real.bed.app.get_as(&uri, who).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap().iter().map(|c| {
+        (
+            c["user"]["id"].as_str().unwrap().to_owned(),
+            c["forgetting"].as_bool().unwrap(),
+        )
+    });
+    items.collect()
+}
+
+async fn none_are_stored(real: &Real) {
+    let folder = real.dir.path().join("credentials");
+    let since = Instant::now();
+    loop {
+        let files = fs::read_dir(&folder).map_or(0, |f| f.count());
+        let known = stored(real, &real.bed.admin).await;
+        if files == 0 && known.is_empty() {
+            return;
+        }
+        assert!(since.elapsed() < LIMIT, "{files} are there, {known:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn credentials_are_forgotten_from_the_web_ui(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let (app, admin) = (&real.bed.app, &real.bed.admin);
+    let acme = [real.bed.company.id.as_str()];
+    let sam = real
+        .bed
+        .limited("sam@example.com", model::Role::ReadOnly, &acme)
+        .await;
+    let globex = common::bed::company(app, admin, "Globex").await;
+    let ben = [globex.id.as_str()];
+    let ben = real
+        .bed
+        .limited("ben@example.com", model::Role::Technician, &ben)
+        .await;
+    let of: uuid::Uuid = sqlx::query_scalar(
+        "select id from users where email not in ('sam@example.com', 'ben@example.com')",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    let of = of.to_string();
+    let all = format!("/api/v1/remote/devices/{}/credentials", real.device);
+    let uri = format!("{all}/{of}");
+    let forget = async |who| app.send(Method::DELETE, &uri, None, who).await.status;
+    assert_eq!(forget(admin).await, StatusCode::NOT_FOUND, "none are there");
+    let store = async || {
+        let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+        viewer.credentials().await;
+        viewer.says(StoreCredentials {
+            user: "admin".into(),
+            password: "secret".into(),
+            domain: String::new(),
+        });
+        assert_eq!(viewer.credentials().await, (true, String::new()));
+        viewer.ends().await;
+        real.reason().await;
+        assert_eq!(stored(&real, admin).await, [(of.clone(), false)]);
+    };
+    store().await;
+
+    // Who may only look sees them; who may not even that does not.
+    assert_eq!(stored(&real, &sam).await.len(), 1);
+    assert_eq!(forget(&sam).await, StatusCode::FORBIDDEN);
+    assert_eq!(app.get_as(&all, &ben).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(forget(&ben).await, StatusCode::NOT_FOUND);
+
+    assert_eq!(forget(admin).await, StatusCode::NO_CONTENT);
+    none_are_stored(&real).await;
+
+    // A device that is offline does it when it is back.
+    store().await;
+    real.goes_down().await;
+    assert_eq!(forget(admin).await, StatusCode::NO_CONTENT);
+    assert_eq!(stored(&real, admin).await, [(of.clone(), true)]);
+    real.comes_up().await;
+    none_are_stored(&real).await;
+    let forgets = real.bed.actions().await;
+    let forgets = forgets.iter().filter(|a| *a == "remote.credentials_forget");
+    assert_eq!(forgets.count(), 2);
+
+    // What the device lost otherwise, the server learns when it starts.
+    store().await;
+    real.goes_down().await;
+    fs::remove_dir_all(real.dir.path().join("credentials")).unwrap();
+    real.comes_up().await;
+    none_are_stored(&real).await;
+}
+
 fn pattern(width: u32, height: u32, number: u32) -> Arc<Bitmap> {
     let mut pattern = Pattern::new(width, height);
     loop {
@@ -557,6 +669,15 @@ async fn what_is_printed_there_arrives_here(pool: PgPool) {
         ("Another book", 60 << 20)
     );
     assert!(device.paper().is_there);
+    let session = real.session().await;
+    let events = session["events"].as_array().unwrap();
+    assert_eq!(
+        (&events[0]["what"], &events[0]["on"]),
+        (&json!("printing"), &json!(true))
+    );
+    let printed: Vec<_> = events.iter().filter(|e| e["what"] == "printed").collect();
+    assert!(printed.iter().all(|e| e["pages"] == 3), "{printed:?}");
+    assert_eq!(printed.len(), 3);
 
     // Another helper changes nothing about it.
     device.kill_helper();

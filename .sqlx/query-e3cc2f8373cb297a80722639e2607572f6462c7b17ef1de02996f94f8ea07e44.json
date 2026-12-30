@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into remote_session_events\n               (session_id, what, to_device, path, size, files, failed, ended, transfer)\n           select f.session_id, 'transfer', bool_or(f.to_device),\n                  regexp_replace(min(f.path), '[\\\\/][^\\\\/]*$', ''), sum(f.size)::bigint,\n                  count(*), 0, 'the session ended', f.transfer\n           from remote_session_events f\n           where f.session_id = $1 and f.what = 'file'\n             and not exists (select from remote_session_events t\n                             where t.session_id = f.session_id and t.what = 'transfer'\n                               and t.transfer = f.transfer)\n           group by f.session_id, f.transfer\n           on conflict do nothing\n           returning coalesce(to_device, false) as \"to_device!\", coalesce(path, '') as \"folder!\",\n                     coalesce(files, 0) as \"files!\", coalesce(size, 0) as \"size!\",\n                     coalesce(failed, 0) as \"failed!\", coalesce(ended, '') as \"ended!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "to_device!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "folder!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "files!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "size!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "ended!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e3cc2f8373cb297a80722639e2607572f6462c7b17ef1de02996f94f8ea07e44"
+}

@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import type { RemoteSessionView } from "./queries";
+import type { RemoteSessionEvent, RemoteSessionView } from "./queries";
 
 /** "The viewer was closed", from the server's own words for it. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -34,7 +34,25 @@ const WHAT: Record<string, string> = {
   restart: "Reboot to Normal Mode",
   restart_safe_mode: "Reboot to Safe Mode",
   returned: "The device came back",
+  printing: "Activate Remote Printing",
+  printed: "Printed",
+  sound: "Device Sound",
+  share_screen: "Share My Desktop",
+  screenshot: "Screenshot",
+  credentials_stored: "Credentials stored",
+  credentials_sent: "Credentials sent to the screen",
+  credentials_forgotten: "Credentials forgotten",
 };
 
 /** What was used in a session, as the viewer names it. */
 export const whatText = (what: string) => WHAT[what] ?? what;
+
+/** What there is to say of it beyond that: on, off, or how much. */
+export function detailText({ on, pages }: RemoteSessionEvent): string {
+  if (pages !== null && pages > 0) return pages === 1 ? "1 page" : `${String(pages)} pages`;
+  if (on === null) return "";
+  return on ? "On" : "Off";
+}
+
+/** How a transfer ended: "Done", or the server's words for why not. */
+export const endedText = sentence;

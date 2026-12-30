@@ -36,6 +36,7 @@ import { DevicePatching } from "../patching/DevicePatching";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
 import { RemoteSessions } from "../remote/RemoteSessions";
+import { StoredCredentials } from "../remote/StoredCredentials";
 import { ArchiveDeviceModal } from "./ArchiveDeviceModal";
 import { useCurrentDevice } from "./currentDevice";
 import { DeviceCharts } from "./DeviceCharts";
@@ -163,7 +164,10 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
           <DeviceTasks device={device} />
         </Tabs.Panel>
         <Tabs.Panel value="remote-sessions" pt="md">
-          <RemoteSessions device={device} />
+          <Stack gap="xl">
+            <RemoteSessions device={device} />
+            <StoredCredentials device={device} />
+          </Stack>
         </Tabs.Panel>
       </Tabs>
 

@@ -23,13 +23,14 @@ use tokio::{
     time::sleep,
 };
 use wire::{
-    CommandRefused, Message, OpenRemoteSession, Policy, RemoteTicket, command_refused,
+    CommandRefused, ForgetStored, Message, OpenRemoteSession, Policy, RemoteTicket,
+    command_refused,
     remote::{RESTART_LIMIT, SessionOrder},
     server_message::Body,
 };
 
 use crate::{
-    credentials,
+    credentials::{self, Credentials},
     session::{self, TURNED_OFF},
     stage::Stage,
     transfers,
@@ -72,6 +73,9 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
         tokio::pin!(goes_on);
         let seen = Seen::load(with.state.join("remote-sessions.json"));
         let mut current: Option<Current> = None;
+        // The server cannot know it otherwise after the agent was installed
+        // anew.
+        with.outbox.push(credentials::kept(&with.state));
         loop {
             let busy = current.is_some();
             with.busy
@@ -126,11 +130,18 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                             }
                         }
                     }
+                    Some(Body::ForgetStored(forget)) => {
+                        if let Err(reason) = self::forget(&with, &seen, &stage, &forget) {
+                            tracing::error!(reason, "stored credentials are not forgotten");
+                        }
+                        with.outbox.push(credentials::kept(&with.state));
+                    }
                     Some(_) => {}
                     None => return,
                 },
                 () = over => {
                     current = None;
+                    with.outbox.push(credentials::kept(&with.state));
                     // One that is cut off by a restart goes on after it.
                     if !seen.is_restarting() {
                         swept = true;
@@ -143,6 +154,7 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                     if archived {
                         let state = with.state.clone();
                         let _ = spawn_blocking(move || credentials::forget_all(&state)).await;
+                        with.outbox.push(credentials::kept(&with.state));
                     }
                 }
                 () = &mut goes_on, if !swept => {
@@ -219,6 +231,31 @@ impl Orders {
             .and_then(|text| link::write_private(&self.path, &text).map_err(|e| e.to_string()))
             .map_err(|e| format!("the device cannot note that it was used: {e}"))
     }
+}
+
+/// Forgets what a technician stored here, if the server has signed that.
+fn forget(
+    with: &Sessions,
+    seen: &Seen,
+    stage: &Arc<dyn Stage>,
+    order: &ForgetStored,
+) -> Result<(), String> {
+    let identity = Identity::load(&with.identity).map_err(|e| e.to_string())?;
+    let key = identity
+        .command_key
+        .ok_or("this device does not know the server's command key")?;
+    let now = link::clock_ms() / 1000;
+    Command {
+        purpose: Purpose::ForgetCredentials,
+        device_id: &identity.device_id,
+        id: &order.id,
+        expires_at: order.expires_at,
+        content: order.user_id.as_bytes(),
+    }
+    .verify(&key, &order.signature, now)
+    .map_err(|e| e.to_string())?;
+    seen.note(&order.id, order.expires_at, now)?;
+    Credentials::new(stage.clone(), &with.state, &order.user_id).forget()
 }
 
 /// What is ordered, if the order is good and the policy allows it.

@@ -2,7 +2,12 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, type Schemas } from "../api/client";
 import { ApiProblem } from "../api/problem";
 import { queryKeys } from "../api/queryKeys";
@@ -10,6 +15,10 @@ import { queryKeys } from "../api/queryKeys";
 export type RemoteSessionView = Schemas["RemoteSessionView"];
 export type RemoteSessionDetail = Schemas["RemoteSessionDetail"];
 export type RemoteSessionEvent = Schemas["RemoteSessionEvent"];
+export type RemoteTransfer = Schemas["RemoteTransfer"];
+export type RemoteFile = Schemas["RemoteFile"];
+export type RemoteFileList = Schemas["RemoteFileList"];
+export type RemoteCredentials = Schemas["RemoteCredentials"];
 export type NewRemoteSession = Schemas["NewRemoteSession"];
 
 /** Who had a remote desktop session with a device, the newest first. */
@@ -40,6 +49,52 @@ export const remoteSessionQueryOptions = (id: string) =>
       return data;
     },
   });
+
+/** The files of a transfer, which is one of a session's events. */
+export const remoteFilesQueryOptions = (session: string, event: number) =>
+  infiniteQueryOptions({
+    queryKey: [...queryKeys.remoteSessions, "files", session, event],
+    queryFn: async ({ pageParam }): Promise<RemoteFileList> => {
+      const { data, error, response } = await api.GET(
+        "/api/v1/remote/sessions/{id}/transfers/{event}/files",
+        { params: { path: { id: session, event }, query: { after: pageParam } } },
+      );
+      if (data === undefined) throw new ApiProblem(response.status, error);
+      return data;
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next,
+  });
+
+/** Who has credentials stored on a device. */
+export const remoteCredentialsQueryOptions = (device: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.remoteSessions, "credentials", device],
+    queryFn: async (): Promise<RemoteCredentials[]> => {
+      const { data, error, response } = await api.GET("/api/v1/remote/devices/{id}/credentials", {
+        params: { path: { id: device } },
+      });
+      if (data === undefined) throw new ApiProblem(response.status, error);
+      return data.items;
+    },
+    // The device says when it has forgotten some, and there is no event for it.
+    refetchInterval: ({ state: { data } }) => (data?.some((c) => c.forgetting) ? 3000 : false),
+  });
+
+/** Has a device forget what a user stored on it. */
+export function useForgetRemoteCredentials(device: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (user: string) => {
+      const { error, response } = await api.DELETE(
+        "/api/v1/remote/devices/{id}/credentials/{user}",
+        { params: { path: { id: device, user } } },
+      );
+      if (!response.ok) throw new ApiProblem(response.status, error);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remoteSessions }),
+  });
+}
 
 /** Starts a session; its link opens the viewer. */
 export function useStartRemoteSession() {

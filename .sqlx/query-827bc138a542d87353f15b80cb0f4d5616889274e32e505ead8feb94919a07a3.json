@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, at, what, is_on as \"on\", pages, to_device, path, size, files, failed, ended\n           from remote_session_events\n           where session_id = $1 and what <> 'file' order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "what",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "what"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "on",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "is_on"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pages",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "pages"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "to_device",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "to_device"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "files",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "files"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "failed",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "failed"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ended",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_session_events",
+            "name": "ended"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "827bc138a542d87353f15b80cb0f4d5616889274e32e505ead8feb94919a07a3"
+}

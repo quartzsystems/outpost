@@ -22,6 +22,8 @@ pub enum Purpose {
     RemoteSession,
     /// Restart, during a remote desktop session.
     Restart,
+    /// Forget what a technician stored to sign in with.
+    ForgetCredentials,
 }
 
 impl Purpose {
@@ -33,6 +35,7 @@ impl Purpose {
             Self::UpdatePolicy => "update policy",
             Self::RemoteSession => "remote session",
             Self::Restart => "restart",
+            Self::ForgetCredentials => "forget credentials",
         }
     }
 }
