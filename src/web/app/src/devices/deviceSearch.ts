@@ -6,6 +6,8 @@ import type { DeviceSearchField } from "./search";
 
 /** What the address of a list of devices says: which of them it shows. */
 export interface DeviceSearch {
+  /** "general", "patching" or the id of a view of one's own. */
+  view?: string;
   /** Only devices in this group, by its id. */
   group?: string;
   /** Words that any of the searched fields has. */
@@ -42,6 +44,7 @@ export function deviceSearch(s: Record<string, unknown>): DeviceSearch {
   const field = FIELDS.find((f) => f === s.in);
   const found = text("found");
   return {
+    view: text("view"),
     group: text("group"),
     q: text("q"),
     in: found === undefined ? undefined : field,

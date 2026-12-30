@@ -18,6 +18,7 @@ mod agent;
 mod alerts;
 mod commands;
 mod deliver;
+mod device_views;
 mod devices;
 mod downloads;
 mod enroll;
@@ -214,6 +215,9 @@ where
         .routes(routes!(status::status))
         .routes(routes!(devices::list))
         .routes(routes!(devices::search))
+        .routes(routes!(device_views::list, device_views::create))
+        .routes(routes!(device_views::update, device_views::delete))
+        .routes(routes!(device_views::star))
         .routes(routes!(devices::get, devices::update))
         .routes(routes!(devices::archive))
         .routes(routes!(metrics::history))

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_device_views set opens_first = false where user_id = $1 and opens_first",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90dcee922d75a31c533ab572080d0b20333c89bc06433c70a894ff214b7212bb"
+}

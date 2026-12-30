@@ -979,6 +979,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/device-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List your own views of the tables of devices. */
+        get: operations["listDeviceViews"];
+        put?: never;
+        /** Add a view, 50 at most. It belongs to you alone. */
+        post: operations["createDeviceView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/device-views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace one of your views. Whether it is starred stays. */
+        put: operations["updateDeviceView"];
+        post?: never;
+        /** Delete one of your views. */
+        delete: operations["deleteDeviceView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/device-views/{id}/star": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Make one of your views a tab, after the others, or take it from them. */
+        put: operations["starDeviceView"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices": {
         parameters: {
             query?: never;
@@ -2909,6 +2962,11 @@ export interface components {
             open: number;
             worst: components["schemas"]["SeverityView"] | null;
         };
+        /**
+         * @description A column of a table of devices.
+         * @enum {string}
+         */
+        DeviceColumn: "status" | "name" | "friendly_name" | "remote" | "device_type" | "os" | "os_version" | "last_user" | "last_restart" | "last_seen" | "agent_version" | "enrolled_on" | "company" | "site" | "groups" | "manufacturer" | "model" | "serial_number" | "processor" | "memory" | "storage" | "free_storage" | "ip_addresses" | "mac_addresses" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "package" | "endpoint_policy" | "update_policy";
         /** @description The company a device belongs to. */
         DeviceCompany: {
             /** Format: uuid */
@@ -3221,6 +3279,50 @@ export interface components {
              * @description How many there are.
              */
             total: number;
+        };
+        /** @description How a table of devices looks and what it shows. */
+        DeviceTable: {
+            /**
+             * @description In order, 30 at most. Status and name are always first and not among
+             *     them.
+             */
+            columns: components["schemas"]["DeviceColumn"][];
+            /** @description All of them must hold; 10 at most. */
+            conditions: components["schemas"]["ViewCondition"][];
+            density: components["schemas"]["ViewDensity"];
+            descending: boolean;
+            description: string;
+            name: string;
+            /**
+             * @description Shown when a list of devices is opened and its address names no view.
+             *     One view at most: saving it takes this from the one that had it.
+             */
+            opens_first: boolean;
+            /**
+             * Format: int32
+             * @description How often it is loaded again: 0 (never), 30, 60 or 300.
+             */
+            refresh_seconds: number;
+            /**
+             * Format: int32
+             * @description 25, 50 or 100.
+             */
+            rows_per_page: number;
+            sort: components["schemas"]["DeviceColumn"];
+        };
+        /** @description One of your views. */
+        DeviceTableView: components["schemas"]["DeviceTable"] & {
+            /** Format: uuid */
+            id: string;
+            /** @description Whether it is a tab. */
+            starred: boolean;
+        };
+        DeviceTableViews: {
+            /**
+             * @description The starred ones in the order they were starred, then the others by
+             *     name.
+             */
+            items: components["schemas"]["DeviceTableView"][];
         };
         /** @enum {string} */
         DeviceType: "desktop" | "server";
@@ -4994,6 +5096,9 @@ export interface components {
             publisher: string;
             version: string;
         };
+        StarDeviceView: {
+            starred: boolean;
+        };
         StartedBy: {
             /** Format: uuid */
             id: string;
@@ -5643,6 +5748,20 @@ export interface components {
             /** @description One of the recovery codes; it is used up. */
             recovery_code?: string | null;
         };
+        /**
+         * @description A condition as people write it. Of its values, an operator that needs one
+         *     takes the first; only choices take several.
+         */
+        ViewCondition: {
+            column: components["schemas"]["DeviceColumn"];
+            operator: components["schemas"]["ViewOperator"];
+            /** @description Text, a number, a date and time, or the choices. */
+            values: string[];
+        };
+        /** @enum {string} */
+        ViewDensity: "compact" | "normal" | "comfortable";
+        /** @enum {string} */
+        ViewOperator: "is" | "is_not" | "contains" | "does_not_contain" | "starts_with" | "is_empty" | "is_not_empty" | "equal" | "not_equal" | "less" | "greater" | "before" | "after" | "last_hours" | "last_days" | "never" | "any_of" | "none_of" | "yes" | "no";
         /** @enum {string} */
         VolumeScope: "all" | "system" | "named";
         VolumeUseView: {
@@ -8223,6 +8342,8 @@ export interface operations {
                 company_id?: string;
                 /** @description Only among the devices in this group. */
                 group_id?: string;
+                /** @description Only among those that meet the conditions of this view of yours. */
+                view?: string;
             };
             header?: never;
             path?: never;
@@ -8239,7 +8360,171 @@ export interface operations {
                     "application/json": components["schemas"]["DeviceSearchResult"];
                 };
             };
-            /** @description No such company or group */
+            /** @description No such company, group or view */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDeviceViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your views */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTableViews"];
+                };
+            };
+        };
+    };
+    createDeviceView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTable"];
+            };
+        };
+        responses: {
+            /** @description The new view */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTableView"];
+                };
+            };
+            /** @description Invalid input, or one too many */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDeviceView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTable"];
+            };
+        };
+        responses: {
+            /** @description The view as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTableView"];
+                };
+            };
+            /** @description No such view of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDeviceView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such view of yours */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    starDeviceView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarDeviceView"];
+            };
+        };
+        responses: {
+            /** @description The view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTableView"];
+                };
+            };
+            /** @description No such view of yours */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8264,7 +8549,7 @@ export interface operations {
                  */
                 q?: string;
                 /** @description Only devices with the text of `found` in this field. */
-                found_in?: "company" | "site" | "last_user" | "device" | "serial_number" | "address" | "os" | "model";
+                found_in?: components["schemas"]["DeviceSearchField"];
                 found?: string;
                 /**
                  * @description These five as `searchDevices` suggests them. Unlike `company_id`, they
@@ -8276,9 +8561,11 @@ export interface operations {
                 os?: string;
                 model?: string;
                 /** @description Sort column (default name). */
-                sort?: "status" | "name" | "friendly_name" | "remote" | "device_type" | "os" | "os_version" | "last_user" | "last_restart" | "last_seen" | "agent_version" | "enrolled_on" | "company" | "site" | "groups" | "manufacturer" | "model" | "serial_number" | "processor" | "memory" | "storage" | "free_storage" | "ip_addresses" | "mac_addresses" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "package" | "endpoint_policy" | "update_policy";
+                sort?: components["schemas"]["DeviceColumn"];
                 /** @description Sort order (default asc). */
                 order?: "asc" | "desc";
+                /** @description Only devices that meet the conditions of this view, one of your own. */
+                view?: string;
                 /** @description Say more about each device, in `extras` (default false). */
                 extras?: boolean;
                 /** @description How many to skip (default 0). */
@@ -8319,7 +8606,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No such company or group */
+            /** @description No such company, group or view */
             404: {
                 headers: {
                     [name: string]: unknown;

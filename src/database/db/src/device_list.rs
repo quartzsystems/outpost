@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use model::{ColumnTest, CompanyId, Device, DeviceColumn, DeviceGroupId, DeviceId, SiteId};
-use sqlx::{PgConnection, Postgres, QueryBuilder, Row};
+use sqlx::{Connection, PgConnection, Postgres, QueryBuilder, Row, Transaction};
 use uuid::Uuid;
 
 use crate::{Error, companies::patterns, devices::get_many};
@@ -152,10 +152,15 @@ impl Table {
         ),
         (
             Self::Policies,
-            " join rmm_device_policies e on e.device_id = d.id
-              join rmm_policies p on p.id = e.policy_id
-              join rmm_packages k on k.id = e.package_id
-              left join rmm_policies w on w.id = e.update_policy_id",
+            // As the view rmm_device_policies has it, in joins that stay fast
+            // for all devices at once.
+            " left join rmm_site_packages o on o.site_id = d.site_id
+              join rmm_packages k on k.id = coalesce(o.package_id,
+                  (select x.id from rmm_packages x where x.is_default))
+              join rmm_policies p on p.id = coalesce(k.endpoint_policy_id,
+                  (select x.id from rmm_policies x where x.is_default))
+              left join rmm_policies w on w.id = case d.device_type
+                  when 'server' then k.server_policy_id else k.desktop_policy_id end",
         ),
     ];
 
@@ -310,8 +315,9 @@ fn push_order(q: &mut Query, column: DeviceColumn, descending: bool, now: &Prese
         .push(" nulls last, lower(d.name), d.id");
 }
 
-/// A condition, in parentheses. It is true or false, never null: what is not
-/// known is not equal to anything.
+/// A condition, in parentheses. What is not known is not equal to anything:
+/// that is null, which is as good as false here, and where it is asked for,
+/// it is turned around with `is not true`.
 fn push_condition(q: &mut Query, column: DeviceColumn, test: &ColumnTest, now: &Presence) {
     q.push("((");
     match test {
@@ -372,7 +378,7 @@ fn push_condition(q: &mut Query, column: DeviceColumn, test: &ColumnTest, now: &
             return;
         }
     }
-    q.push(") is true)");
+    q.push("))");
 }
 
 #[derive(Clone, Copy)]
@@ -606,6 +612,17 @@ fn push_filter(q: &mut Query, f: &Filter<'_>, now: &Presence) {
     }
 }
 
+/// Begins what looks through all devices. Of many conditions at once
+/// PostgreSQL thinks that next to nothing meets them, and would then go
+/// through a whole table again for each device that does.
+async fn begin(conn: &mut PgConnection) -> Result<Transaction<'_, Postgres>, Error> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("set local enable_nestloop = off")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 /// A page of devices.
 pub async fn list(
     conn: &mut PgConnection,
@@ -620,7 +637,8 @@ pub async fn list(
     push_order(&mut page, q.sort, q.descending, now);
     page.push(" offset ").push_bind(q.offset);
     page.push(" limit ").push_bind(q.limit);
-    let rows = page.build().fetch_all(&mut *conn).await?;
+    let mut tx = begin(conn).await?;
+    let rows = page.build().fetch_all(&mut *tx).await?;
     let ids = rows
         .iter()
         .map(|r| r.try_get("id").map(DeviceId::from_uuid))
@@ -634,9 +652,10 @@ pub async fn list(
             push_from(&mut count, conditions());
             push_scope(&mut count, &q.scope);
             push_filter(&mut count, &q.filter, now);
-            count.build_query_scalar().fetch_one(&mut *conn).await?
+            count.build_query_scalar().fetch_one(&mut *tx).await?
         }
     };
+    tx.commit().await?;
     let mut count = Query::new("select count(*) from rmm_devices d");
     push_scope(&mut count, &q.scope);
     let total = count.build_query_scalar().fetch_one(&mut *conn).await?;
@@ -742,6 +761,7 @@ pub async fn suggest(
     most: i64,
     now: &Presence,
 ) -> Result<Vec<Suggestions>, Error> {
+    let mut tx = begin(conn).await?;
     let mut all = Vec::new();
     for field in SearchField::ALL {
         // On a company's own page there is only one.
@@ -810,7 +830,7 @@ pub async fn suggest(
             .push("), 2 limit ")
             .push_bind(most);
 
-        let rows = q.build().fetch_all(&mut *conn).await?;
+        let rows = q.build().fetch_all(&mut *tx).await?;
         let Some(first) = rows.first() else {
             continue;
         };
@@ -837,6 +857,7 @@ pub async fn suggest(
             total,
         });
     }
+    tx.commit().await?;
     Ok(all)
 }
 

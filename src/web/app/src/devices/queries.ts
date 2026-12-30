@@ -12,7 +12,6 @@ import {
 import { api, type Schemas } from "../api/client";
 import { ApiProblem } from "../api/problem";
 import { queryKeys } from "../api/queryKeys";
-import type { operations } from "../api/schema";
 
 export type DeviceView = Schemas["DeviceView"];
 export type DevicePage = Schemas["DevicePage"];
@@ -21,9 +20,8 @@ export type CreateEnrollmentToken = Schemas["CreateEnrollmentToken"];
 export type CreatedEnrollmentToken = Schemas["CreatedEnrollmentToken"];
 export type EnrollmentTokenView = Schemas["EnrollmentTokenView"];
 
-export type DeviceSort = NonNullable<
-  NonNullable<operations["listDevices"]["parameters"]["query"]>["sort"]
->;
+export type DeviceExtra = Schemas["DeviceExtra"];
+export type DeviceSort = Schemas["DeviceColumn"];
 
 export interface DeviceListParams {
   /** Only this company's devices. */
@@ -42,6 +40,10 @@ export interface DeviceListParams {
   model?: string;
   sort: DeviceSort;
   order: "asc" | "desc";
+  /** Only those that meet the conditions of this view. */
+  view?: string;
+  /** Say more about each. */
+  extras?: boolean;
   offset: number;
   limit: number;
 }

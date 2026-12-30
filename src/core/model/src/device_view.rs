@@ -7,8 +7,11 @@
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::ValidationError;
+use crate::{DeviceViewId, ValidationError, policy::labels};
 
+/// Beside those that are always there.
+const MAX_COLUMNS: usize = 30;
+const MAX_CONDITIONS: usize = 10;
 const MAX_VALUE_CHARS: usize = 200;
 /// Ten years, in hours.
 const MAX_HOURS: i64 = 24 * 3650;
@@ -248,6 +251,86 @@ impl ViewCondition {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ViewDensity {
+    Compact,
+    Normal,
+    Comfortable,
+}
+
+/// How a table of devices looks and what it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DeviceTable {
+    pub name: String,
+    pub description: String,
+    /// Shown when a list of devices is opened and its address names no view.
+    /// One view at most: saving it takes this from the one that had it.
+    pub opens_first: bool,
+    pub density: ViewDensity,
+    /// 25, 50 or 100.
+    pub rows_per_page: i32,
+    pub sort: DeviceColumn,
+    pub descending: bool,
+    /// How often it is loaded again: 0 (never), 30, 60 or 300.
+    pub refresh_seconds: i32,
+    /// In order, 30 at most. Status and name are always first and not among
+    /// them.
+    pub columns: Vec<DeviceColumn>,
+    /// All of them must hold; 10 at most.
+    pub conditions: Vec<ViewCondition>,
+}
+
+impl DeviceTable {
+    /// The table with its texts tidied, if it is one people can have.
+    pub fn checked(mut self) -> Result<Self, ValidationError> {
+        (self.name, self.description) = labels(&self.name, &self.description)?;
+        if ![25, 50, 100].contains(&self.rows_per_page) {
+            return Err(ValidationError::new(
+                "rows_per_page",
+                "must be 25, 50 or 100",
+            ));
+        }
+        if ![0, 30, 60, 300].contains(&self.refresh_seconds) {
+            return Err(ValidationError::new(
+                "refresh_seconds",
+                "must be 0, 30, 60 or 300",
+            ));
+        }
+        let wrong = |what: &str| Err(ValidationError::new("columns", what));
+        if self.columns.len() > MAX_COLUMNS {
+            return wrong("there can be 30 at most");
+        }
+        for (i, c) in self.columns.iter().enumerate() {
+            if matches!(c, DeviceColumn::Status | DeviceColumn::Name) {
+                return wrong("status and name are always there");
+            }
+            if self.columns[..i].contains(c) {
+                return wrong("a column can be there once");
+            }
+        }
+        if self.conditions.len() > MAX_CONDITIONS {
+            return Err(ValidationError::new(FIELD, "there can be 10 at most"));
+        }
+        for c in &self.conditions {
+            c.test()?;
+        }
+        Ok(self)
+    }
+}
+
+/// A view that somebody made for themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnDeviceView {
+    pub id: DeviceViewId,
+    /// Whether it is a tab.
+    pub starred: bool,
+    pub table: DeviceTable,
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -307,6 +390,48 @@ mod tests {
             (C::RestartPending, Op::Is, &["yes"]),
         ] {
             assert!(test(column, operator, values).is_err(), "{operator:?}");
+        }
+    }
+
+    #[test]
+    fn a_table_has_its_limits() {
+        let table = DeviceTable {
+            name: " Laptops ".into(),
+            description: String::new(),
+            opens_first: false,
+            density: ViewDensity::Normal,
+            rows_per_page: 50,
+            sort: DeviceColumn::Memory,
+            descending: true,
+            refresh_seconds: 30,
+            columns: vec![DeviceColumn::Memory, DeviceColumn::Company],
+            conditions: vec![],
+        };
+        assert_eq!(table.clone().checked().unwrap().name, "Laptops");
+        let bad = ViewCondition {
+            column: DeviceColumn::Name,
+            operator: ViewOperator::Never,
+            values: vec![],
+        };
+        let good = ViewCondition {
+            operator: ViewOperator::IsEmpty,
+            ..bad.clone()
+        };
+        type Change = Box<dyn Fn(&mut DeviceTable)>;
+        let changes: [Change; 8] = [
+            Box::new(|t| t.name = "  ".into()),
+            Box::new(|t| t.rows_per_page = 1000),
+            Box::new(|t| t.refresh_seconds = 1),
+            Box::new(|t| t.columns.push(DeviceColumn::Memory)),
+            Box::new(|t| t.columns.push(DeviceColumn::Name)),
+            Box::new(|t| t.columns = DeviceColumn::ALL.to_vec()),
+            Box::new(move |t| t.conditions = vec![bad.clone()]),
+            Box::new(move |t| t.conditions = vec![good.clone(); 11]),
+        ];
+        for (i, change) in changes.iter().enumerate() {
+            let mut t = table.clone();
+            change(&mut t);
+            assert!(t.checked().is_err(), "{i}");
         }
     }
 

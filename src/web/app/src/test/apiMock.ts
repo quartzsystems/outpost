@@ -58,6 +58,8 @@ export function resetApi(): void {
     logo_url: null,
     password_reset: false,
   });
+  // Nobody has views of their own unless a test says so.
+  respond("GET", "/api/v1/rmm/device-views", 200, { items: [] });
 }
 
 function call(method: string) {

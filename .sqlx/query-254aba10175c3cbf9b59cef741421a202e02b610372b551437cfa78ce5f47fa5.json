@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_device_views\n           (id, user_id, name, description, opens_first, density, rows_per_page, sort, descending,\n            refresh_seconds, columns, conditions)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Int4",
+        "Text",
+        "Bool",
+        "Int4",
+        "TextArray",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "254aba10175c3cbf9b59cef741421a202e02b610372b551437cfa78ce5f47fa5"
+}

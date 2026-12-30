@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "bun --bun vitest run"
+    "test": "bun --bun vitest run",
+    "test:browser": "bun --bun vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@mantine/charts": "^9.9.2",
@@ -42,6 +43,7 @@
     "globals": "^17.15.0",
     "jsdom": "^26",
     "openapi-typescript": "^7.13.0",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.5.35",
     "postcss-preset-mantine": "^1.18.0",
     "postcss-simple-vars": "^7.0.1",

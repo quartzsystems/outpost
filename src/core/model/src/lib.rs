@@ -37,12 +37,15 @@ pub use device_group::{
     HasOp, IsOp, MAX_CONDITIONS, Match, NameOp, RULES_FORMAT, Rules, SeenOp, SoftwareVersion,
     TextOp, VersionOp, VersionTextOp,
 };
-pub use device_view::{ColumnKind, ColumnTest, DeviceColumn, ViewCondition, ViewOperator};
+pub use device_view::{
+    ColumnKind, ColumnTest, DeviceColumn, DeviceTable, OwnDeviceView, ViewCondition, ViewDensity,
+    ViewOperator,
+};
 pub use error::ValidationError;
 pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
 pub use id::{
-    AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, EnrollmentTokenId, ExclusionId,
-    GroupId, InstallId, JobId, PackageId, PolicyId, RemoteSessionId, RoleId, RunId,
+    AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, DeviceViewId, EnrollmentTokenId,
+    ExclusionId, GroupId, InstallId, JobId, PackageId, PolicyId, RemoteSessionId, RoleId, RunId,
     ScheduledTaskId, SessionId, SiteId, TaskId, TaskVersionId, TerminalSessionId, UpdateId, UserId,
 };
 pub use instance::{

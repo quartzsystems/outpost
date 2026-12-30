@@ -33,6 +33,8 @@ export const FIELD_LABEL: Record<DeviceSearchField, string> = {
 export interface SearchScope {
   company_id?: string;
   group_id?: string;
+  /** A view with conditions. */
+  view?: string;
 }
 
 /** What a text could mean. */

@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Table, UnstyledButton, type TableTrProps } from "@mantine/core";
+import { Table, UnstyledButton, type MantineSpacing, type TableTrProps } from "@mantine/core";
 import { IconChevronDown, IconChevronUp, IconSelector } from "@tabler/icons-react";
 import {
   Fragment,
@@ -61,6 +61,8 @@ interface Props<T> {
   defaultSort?: SortState | null;
   minWidth?: string;
   highlightOnHover?: boolean;
+  /** Above and below what is in a cell. */
+  spacing?: MantineSpacing;
   /** Content for a full-width row under `row`, or null for none. */
   renderExpanded?: (row: T) => ReactNode;
   /** More attributes for a row, such as drag and drop handlers. */
@@ -123,6 +125,7 @@ export function DataTable<T>({
   defaultSort = null,
   minWidth = "40rem",
   highlightOnHover = true,
+  spacing = "xs",
   renderExpanded,
   rowProps,
 }: Props<T>) {
@@ -240,7 +243,7 @@ export function DataTable<T>({
     <Table.ScrollContainer minWidth={total === null ? minWidth : 0}>
       <Table
         highlightOnHover={highlightOnHover}
-        verticalSpacing="xs"
+        verticalSpacing={spacing}
         aria-label={label}
         className={widths === null ? undefined : classes.fixed}
         style={total === null ? undefined : { tableLayout: "fixed", width: "100%", minWidth: total }}

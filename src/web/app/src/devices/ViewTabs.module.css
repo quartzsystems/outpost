@@ -1,0 +1,33 @@
+/*
+ * Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+ * licensed under the terms of the MIT license which can be found in the
+ * root directory of this project.
+ */
+
+/*
+ * Scrolls sideways when the tabs do not fit. The bar is there only then, and
+ * only seen while the pointer is over the tabs; its room stays, so that
+ * nothing moves when it appears.
+ */
+.scroller {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.scroller:hover {
+  scrollbar-color: var(--mantine-color-dark-2) transparent;
+}
+
+.list {
+  flex-wrap: nowrap;
+  width: max-content;
+  min-width: 100%;
+}
+
+.tab {
+  flex: none;
+}

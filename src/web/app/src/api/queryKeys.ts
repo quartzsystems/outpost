@@ -27,6 +27,8 @@ export const queryKeys = {
   devices: ["devices"],
   devicePages: ["devices", "page"],
   deviceDetails: ["devices", "detail"],
+  /** One's own views of the tables of devices. */
+  deviceViews: ["device-views"],
   /** What a search for devices could mean, by its text. */
   deviceSuggestions: ["device-suggestions"],
   enrollmentTokens: ["enrollment-tokens"],

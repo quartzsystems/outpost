@@ -13,7 +13,8 @@ use http::{
     extract::{Json, Path, Query},
 };
 use model::{
-    AgentKind, AgentSeen, CompanyId, Device, DeviceColumn, DeviceId, OffsetDateTime, SiteId,
+    AgentKind, AgentSeen, ColumnTest, CompanyId, Device, DeviceColumn, DeviceId, DeviceViewId,
+    OffsetDateTime, SiteId,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -384,7 +385,6 @@ pub struct DeviceListParams {
     /// manufacturer and model.
     pub q: Option<String>,
     /// Only devices with the text of `found` in this field.
-    #[param(inline)]
     pub found_in: Option<DeviceSearchField>,
     pub found: Option<String>,
     /// These five as `searchDevices` suggests them. Unlike `company_id`, they
@@ -395,11 +395,12 @@ pub struct DeviceListParams {
     pub os: Option<String>,
     pub model: Option<String>,
     /// Sort column (default name).
-    #[param(inline)]
     pub sort: Option<DeviceColumn>,
     /// Sort order (default asc).
     #[param(inline)]
     pub order: Option<DeviceSortOrder>,
+    /// Only devices that meet the conditions of this view, one of your own.
+    pub view: Option<Uuid>,
     /// Say more about each device, in `extras` (default false).
     pub extras: Option<bool>,
     /// How many to skip (default 0).
@@ -502,6 +503,24 @@ async fn scoped<'a>(
     })
 }
 
+/// The conditions of somebody's view.
+async fn conditions(
+    conn: &mut db::PgConnection,
+    current: &CurrentSession,
+    view: Option<Uuid>,
+) -> ApiResult<Vec<(DeviceColumn, ColumnTest)>> {
+    let Some(view) = view else {
+        return Ok(Vec::new());
+    };
+    let view = db::device_views::get(conn, current.user().id, DeviceViewId::from_uuid(view))
+        .await
+        .map_err(crate::device_views::missing)?;
+    let tests = view.table.conditions.iter();
+    Ok(tests
+        .map(|c| Ok((c.column, c.test()?)))
+        .collect::<Result<_, model::ValidationError>>()?)
+}
+
 impl Rmm {
     fn presence(&self) -> Presence {
         let mut now = Presence::default();
@@ -531,7 +550,7 @@ impl Rmm {
             body = Problem, content_type = "application/problem+json"),
         (status = UNAUTHORIZED, description = "No valid session",
             body = Problem, content_type = "application/problem+json"),
-        (status = NOT_FOUND, description = "No such company or group",
+        (status = NOT_FOUND, description = "No such company, group or view",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
@@ -559,12 +578,13 @@ pub async fn list(
         params.group_id,
     )
     .await?;
+    let conditions = conditions(&mut conn, &current, params.view).await?;
     let page = db::device_list::list(
         &mut conn,
         &ListQuery {
             scope,
             filter: Filter {
-                conditions: &[],
+                conditions: &conditions,
                 search: &search,
                 found: params
                     .found_in
@@ -611,6 +631,8 @@ pub struct DeviceSearchParams {
     pub company_id: Option<Uuid>,
     /// Only among the devices in this group.
     pub group_id: Option<Uuid>,
+    /// Only among those that meet the conditions of this view of yours.
+    pub view: Option<Uuid>,
 }
 
 /// Something a search could be for.
@@ -660,7 +682,7 @@ pub struct DeviceSearchResult {
     security(("session" = [])),
     responses(
         (status = OK, description = "What was found", body = DeviceSearchResult),
-        (status = NOT_FOUND, description = "No such company or group",
+        (status = NOT_FOUND, description = "No such company, group or view",
             body = Problem, content_type = "application/problem+json"),
     )
 )]
@@ -684,8 +706,9 @@ pub async fn search(
     let found = if text.chars().count() < SHORTEST_SEARCH {
         Vec::new()
     } else {
+        let conditions = conditions(&mut conn, &current, params.view).await?;
         let now = rmm.presence();
-        db::device_list::suggest(&mut conn, &scope, &[], &text, SUGGESTED, &now).await?
+        db::device_list::suggest(&mut conn, &scope, &conditions, &text, SUGGESTED, &now).await?
     };
     Ok(axum::Json(DeviceSearchResult {
         groups: found

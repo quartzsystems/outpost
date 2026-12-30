@@ -64,6 +64,10 @@ id_type!(
     UserId
 );
 id_type!(
+    /// Identifies a view of the tables of devices.
+    DeviceViewId
+);
+id_type!(
     /// Identifies a client company (a tenant).
     CompanyId
 );

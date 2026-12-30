@@ -60,6 +60,7 @@ jobs:
       - name: Install sqlx-cli
         run: command -v sqlx || cargo install --locked sqlx-cli --no-default-features --features postgres,rustls
       - run: just check
+      - run: just browser-test
 
   # The parts of a session that take a real mouse and keyboard, by themselves
   # and on Windows 11 as well: minutes after a push, not an hour.

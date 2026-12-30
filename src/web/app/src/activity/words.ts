@@ -62,6 +62,11 @@ const WHOLE: Record<string, ActionWords> = {
   "scheduled_task.resume": { verb: "resumed", noun: "the scheduled task" },
   "terminal.open": { verb: "opened a terminal on", noun: "the device" },
   "terminal.end": { verb: "ended a terminal on", noun: "the device" },
+  "device_view.create": { verb: "added", noun: "a view of devices" },
+  "device_view.update": { verb: "changed", noun: "a view of devices" },
+  "device_view.star": { verb: "starred", noun: "a view of devices" },
+  "device_view.unstar": { verb: "took the star from", noun: "a view of devices" },
+  "device_view.delete": { verb: "deleted", noun: "a view of devices" },
   "device.command_refused": {
     by: "An agent",
     verb: "refused a command, on",

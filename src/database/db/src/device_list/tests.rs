@@ -313,6 +313,62 @@ async fn every_operator_asks_what_it_says(pool: PgPool) {
     }
 }
 
+/// The table finds a device's package and policies in its own way: that has to
+/// be the one of everything else.
+#[sqlx::test(migrator = "crate::MIGRATOR")]
+async fn packages_and_policies_are_those_that_apply(pool: PgPool) {
+    use DeviceColumn as C;
+    let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
+    let bed = bed(conn).await;
+    for sql in [
+        "insert into rmm_policies (id, name, description, kind, settings)
+         select gen_random_uuid(), v.name, '', v.kind, p.settings
+         from rmm_policies p,
+              (values ('Strict', 'endpoint'), ('Desktops', 'desktop_updates'),
+                      ('Servers', 'server_updates')) v (name, kind)
+         where p.is_default",
+        "insert into rmm_packages (id, name, description, endpoint_policy_id, desktop_policy_id,
+                                   server_policy_id)
+         select gen_random_uuid(), 'Gold', '', e.id, d.id, s.id
+         from rmm_policies e, rmm_policies d, rmm_policies s
+         where e.name = 'Strict' and d.name = 'Desktops' and s.name = 'Servers'",
+        "insert into rmm_site_packages (site_id, package_id)
+         select s.id, k.id from company_sites s, rmm_packages k
+         where s.name in ('HQ', 'Depot') and k.name = 'Gold'",
+    ] {
+        sqlx::query(sql).execute(&mut *conn).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    for d in list(conn, &all(), &bed.now).await.unwrap().devices {
+        let p = &d.policy;
+        let updates = p.updates.as_ref().map(|u| u.name.clone());
+        for (column, name) in [
+            (C::Package, Some(p.package.name.clone())),
+            (C::EndpointPolicy, Some(p.policy.name.clone())),
+            (C::UpdatePolicy, updates.clone()),
+        ] {
+            let test = name.map_or(ColumnTest::Empty, ColumnTest::Is);
+            let conditions = [(column, test)];
+            let q = ListQuery {
+                filter: Filter {
+                    conditions: &conditions,
+                    ..Filter::default()
+                },
+                sort: column,
+                ..all()
+            };
+            let (names, ..) = names(conn, &bed, &q).await;
+            assert!(names.contains(&d.facts.host_name), "{conditions:?}");
+        }
+        seen.push((p.package.name.clone(), updates));
+    }
+    let gold = |updates: &str| ("Gold".to_owned(), Some(updates.to_owned()));
+    assert_eq!(
+        seen,
+        [gold("Desktops"), gold("Servers"), ("Default".into(), None)]
+    );
+}
+
 #[sqlx::test(migrator = "crate::MIGRATOR")]
 async fn a_table_is_searched_within_its_scope(pool: PgPool) {
     let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();

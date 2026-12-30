@@ -86,6 +86,10 @@ web-check: web-install
 web-test:
     cd src/web/app && bun x vitest
 
+# What only a real browser can tell, in the Chrome or Edge that is installed.
+browser-test: web-install
+    cd src/web/app && bun run test:browser
+
 # Build the web app into src/web/app/dist.
 web-build: web-install
     cd src/web/app && bun run build
