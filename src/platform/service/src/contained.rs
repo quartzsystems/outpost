@@ -27,8 +27,6 @@ use std::{
 use tokio::sync::mpsc;
 
 #[cfg(windows)]
-pub(crate) use platform::own_session;
-#[cfg(windows)]
 pub use platform::{Started, start_in_console, start_in_session};
 #[cfg(target_os = "linux")]
 pub use platform::{end_unit, has_units};

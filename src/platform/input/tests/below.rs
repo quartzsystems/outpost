@@ -31,10 +31,7 @@ use service::contained::{Program, start_in_session};
 use windows::{
     Win32::{
         System::{
-            Com::{
-                CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
-                COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-            },
+            Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             Variant::VARIANT,
         },
         UI::{
@@ -42,7 +39,6 @@ use windows::{
                 CUIAutomation8, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId,
                 UIA_ListItemControlTypeId, UIA_NamePropertyId,
             },
-            Shell::{IShellWindows, ShellWindows},
             WindowsAndMessaging::{
                 FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SWP_SHOWWINDOW,
                 SetWindowPos,
@@ -199,13 +195,6 @@ fn the_system_account_looks() {
         .with_ansi(false)
         .with_writer(log)
         .init();
-    // Why it has to ask as somebody else.
-    let itself = std::thread::spawn(|| unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
-        CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_LOCAL_SERVER)
-            .and_then(|all| all.Count())
-    });
-    tracing::info!(windows = ?itself.join().unwrap(), "asked as the system itself");
     let at = fs::read_to_string(told().join("at")).unwrap();
     let (x, y) = at.split_once(' ').unwrap();
     let is = below(x.parse().unwrap(), y.parse().unwrap());

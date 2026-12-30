@@ -130,7 +130,7 @@ pub fn start_in_session(
     unsafe { create(program, streams, token.as_ref()) }
 }
 
-pub fn own_session() -> io::Result<u32> {
+fn own_session() -> io::Result<u32> {
     let mut session = 0;
     // SAFETY: the first call only returns a number, and the out-pointer is to
     // a live variable of the type the second writes.

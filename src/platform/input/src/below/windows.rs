@@ -21,9 +21,9 @@ use windows::{
         Storage::FileSystem::GetDriveTypeW,
         System::{
             Com::{
-                CLSCTX_ENABLE_CLOAKING, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER,
-                COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-                CoUninitialize, IDispatch, IServiceProvider,
+                CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+                CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IDispatch,
+                IServiceProvider,
             },
             SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_STREAM},
             Variant::VARIANT,
@@ -118,7 +118,9 @@ fn look(at: POINT) -> Result<Below> {
     if !desktop && class_of(window) == "SysTreeView32" {
         return Ok(nowhere("it is the tree beside a folder"));
     }
-    let windows = explorers()?;
+    // SAFETY: a class with the interface that is asked for.
+    let windows: IShellWindows =
+        unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }?;
     let Some(view) = (if desktop {
         Some(View::of(&desktop_of(&windows)?)?)
     } else {
@@ -150,17 +152,6 @@ fn look(at: POINT) -> Result<Below> {
         None if desktop => Below::Desktop(folder),
         None => Below::Folder(folder),
     })
-}
-
-/// The windows of Explorer. It has them for whoever it runs as and nobody else,
-/// so the system asks as that person; from then on Explorer answers it as well.
-fn explorers() -> Result<IShellWindows> {
-    let ask = |how| {
-        // SAFETY: a class with the interface that is asked for.
-        unsafe { CoCreateInstance(&ShellWindows, None, how) }
-    };
-    service::os::as_user(|| ask(CLSCTX_LOCAL_SERVER | CLSCTX_ENABLE_CLOAKING))
-        .unwrap_or_else(|| ask(CLSCTX_LOCAL_SERVER))
 }
 
 fn desktop_of(windows: &IShellWindows) -> Result<IDispatch> {
