@@ -61,6 +61,29 @@ jobs:
         run: command -v sqlx || cargo install --locked sqlx-cli --no-default-features --features postgres,rustls
       - run: just check
 
+  # The parts of a session that take a real mouse and keyboard, by themselves
+  # and on Windows 11 as well: minutes after a push, not an hour.
+  input:
+    name: input (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: input
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest
+      - name: Take the runner's own mouse and keyboard
+        env:
+          OUTPOST_TEST_INPUT: 1
+        run: cargo nextest run --locked -p input -p window --test-threads 1 --no-fail-fast --success-output immediate
+
   # Every test uses agents that trust a throwaway key, made here, never the
   # agent signing key. It is shared with the jobs below as an artifact.
   agent-test-key:
