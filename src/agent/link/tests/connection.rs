@@ -176,6 +176,36 @@ async fn it_comes_back_and_says_what_it_could_not_say() {
     assert!(matches!(hear(&mut socket).await, Some(Body::Heartbeat(_))));
 }
 
+/// What is not passed on is lost without a word.
+#[tokio::test]
+async fn orders_are_passed_on() {
+    use wire::server_message::Body as Said;
+
+    let server = Server::start().await;
+    let mut agent = agent(&server.url);
+    let mut socket = server.accept(&agent.key, "").await;
+    assert!(matches!(
+        agent.events.recv().await,
+        Some(Event::Connected(_))
+    ));
+    let orders = [
+        Said::Job(wire::Job::default()),
+        Said::OpenRemoteSession(wire::OpenRemoteSession::default()),
+        Said::ForgetStored(wire::ForgetStored::default()),
+        Said::Uninstall(wire::Uninstall::default()),
+        Said::CancelUninstall(wire::CancelUninstall::default()),
+    ];
+    for order in orders {
+        let body = Some(order.clone());
+        say(&mut socket, ServerMessage { body }).await;
+        let passed = timeout(Duration::from_secs(5), agent.events.recv()).await;
+        assert_eq!(
+            passed.expect("it is passed on"),
+            Some(Event::Message(order))
+        );
+    }
+}
+
 #[tokio::test]
 async fn it_moves_to_a_new_address_only_once_that_works() {
     let old = Server::start().await;

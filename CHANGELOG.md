@@ -26,6 +26,8 @@ All notable changes to Outpost are recorded here. Add entries under
   Uninstall** takes the order back until the device has started.
 - A friendly name is edited with the pencil that appears beside it. **Add to Group** and
   **Remove from Group** left the **Manage** menu: a group's own page does both.
+- Credentials that are removed under **Remote Sessions** are deleted from the device as well: its
+  agent had never been given that order.
 - What you type in the viewer reaches the device: Windows had not given the viewer any
   key at all.
 - The viewer says why while typing does nothing on the device, as when a question is open

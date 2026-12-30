@@ -453,6 +453,10 @@ high availability, code signing.
   - A failed order stays on the device's page with its reason until somebody dismisses it or orders it again.
   - On Linux the uninstaller runs in a unit of its own, because systemd ends whatever a service has
     started.
+- **Agents dropped orders they did not expect.** The connection passed on only the messages it had a
+  list of. The order to uninstall was not on it, which CI's agents' test found, and neither was
+  R1's order to delete stored credentials, which has been so in 0.1.0. Now each message must be named there, or
+  the agent does not compile.
 - **Two tests that windows of CI's own runners made fail** now and then no longer do: a terminal over the
   desktop, and a dialog box over File Explorer.
 

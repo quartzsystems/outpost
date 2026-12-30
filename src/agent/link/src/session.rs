@@ -171,11 +171,22 @@ impl Link {
                             | Body::OpenTerminal(_)
                             | Body::OpenRemoteSession(_)
                             | Body::UpdatePolicy(_)
-                            | Body::UpdateReportWanted(_)),
+                            | Body::UpdateReportWanted(_)
+                            | Body::ForgetStored(_)
+                            | Body::Uninstall(_)
+                            | Body::CancelUninstall(_)),
                         ) => {
                             let _ = self.events.send(Event::Message(body));
                         }
-                        Ok(_) => {}
+                        // All are named, so that a new one cannot be forgotten here.
+                        Ok(
+                            Body::Heartbeat(_)
+                            | Body::Challenge(_)
+                            | Body::Welcome(_)
+                            | Body::TerminalData(_)
+                            | Body::TerminalSize(_)
+                            | Body::TerminalEnd(_),
+                        ) => {}
                         Err(e) => break e,
                     }
                 }
