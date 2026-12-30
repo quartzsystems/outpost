@@ -130,6 +130,24 @@ comma-separated. List only proxies: whoever is listed can claim any client addre
 Without a proxy in front, or with Outpost reachable directly from clients, set
 `trusted_proxies = []`.
 
+For a proxy on another machine, Outpost must also listen where it can be reached, with
+`listen = "0.0.0.0:8090"`. The install script opens no port in the firewall. AlmaLinux,
+Rocky Linux and RHEL normally run `firewalld`, which blocks 8090. What is on that port is
+not encrypted, so let in only the proxy, here `10.0.0.5`:
+
+```sh
+sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.5" port port="8090" protocol="tcp" accept'
+sudo firewall-cmd --reload
+
+# With ufw, on Debian and Ubuntu:
+sudo ufw allow from 10.0.0.5 to any port 8090 proto tcp
+```
+
+`curl -m 5 http://OUTPOST-ADDRESS:8090/` on the proxy's machine shows whether it gets
+through. If the proxy reaches Outpost through a router or VPN that hides its address, both
+the rule and `trusted_proxies` need the address Outpost sees, which
+`sudo ss -tn state established '( sport = :8090 )'` shows while a page is loading.
+
 Installing `outpost` with `apt` or `dnf` directly does none of the database setup; it
 behaves like `--external-database`.
 

@@ -214,6 +214,7 @@ inside() {
   grep -q "\"version\": *\"$v1\"" /usr/share/outpost/agents/manifest.json || fail "no agents of version $v1"
   [ -s /usr/share/outpost/agents/manifest.sig ] || fail "the agents' manifest is not signed"
   [ -s /usr/share/outpost/agents/outpost-setup-linux-x86_64 ] || fail "outpost-setup missing"
+  grep -q "If the reverse proxy is on another machine" <<<"$out" || fail "nothing was said about a proxy elsewhere"
 
   say "re-run is a no-op"
   local key_before

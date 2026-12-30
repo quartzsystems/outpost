@@ -5,6 +5,9 @@ All notable changes to Outpost are recorded here. Add entries under
 
 ## Unreleased
 
+- The install script says what to set when the reverse proxy is on another machine, and
+  how to let it through `firewalld` where that is running.
+
 ## 0.1.0 - 2026-12-30
 
 - The Outpost server foundation (milestone M0): sign-in with two-factor

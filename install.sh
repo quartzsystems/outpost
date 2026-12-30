@@ -328,6 +328,26 @@ installed_version() {
   esac
 }
 
+# What a fresh install says about the reverse proxy when it is on another
+# machine. The port is left closed: what is on it is not encrypted, and only
+# the administrator knows where the proxy is.
+other_machine_note() {
+  cat <<EOF
+
+If the reverse proxy is on another machine, set in $CONFIG
+  listen = "0.0.0.0:8090"
+  trusted_proxies = ["PROXY-ADDRESS"]
+and let only that machine reach port 8090, which is not encrypted.
+EOF
+  if firewall-cmd --state >/dev/null 2>&1; then
+    cat <<'EOF'
+firewalld is running here and may block it. To let the proxy in:
+  sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="PROXY-ADDRESS" port port="8090" protocol="tcp" accept'
+  sudo firewall-cmd --reload
+EOF
+  fi
+}
+
 main() {
   local external=0
   while [ "$#" -gt 0 ]; do
@@ -490,6 +510,7 @@ Outpost $version is installed. Next steps:
 
 Back up /etc/outpost/master.key: without it, stored secrets cannot be decrypted.
 EOF
+    other_machine_note
     return 0
   fi
 
@@ -514,6 +535,7 @@ $headline
 
 Back up /etc/outpost/master.key: without it, stored secrets cannot be decrypted.
 EOF
+  other_machine_note
 }
 
 main "$@"
