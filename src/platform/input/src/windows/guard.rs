@@ -9,9 +9,11 @@
 //! anything with it, and drops what this session has not made. The same
 //! thread notices when Windows' block is over, as after Ctrl+Alt+Del. There is
 //! no question to ask Windows for that, and blocking again to see whether it
-//! works would be more than a question. So it now and then lets go of a key
-//! that no keyboard has: while another thread blocks the input, Windows does
-//! not take that, and says so. Once it takes it, the block is gone.
+//! works would be more than a question. So it now and then moves the mouse by
+//! one pixel: while the block holds, Windows drops that before it comes by
+//! here. Once it does, the block is gone, and it is dropped here, so that the
+//! pointer never moves. Keys would not do: they come by even while they are
+//! blocked. Nor does `SendInput` say that it was refused, as is written of it.
 
 #![allow(unsafe_code)]
 
@@ -35,7 +37,7 @@ use windows_sys::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
+            INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
         },
         WindowsAndMessaging::{
             CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, MSG,
@@ -47,10 +49,8 @@ use windows_sys::Win32::{
 
 use crate::{Error, MARK};
 
-/// What the key that no keyboard has carries with it.
+/// What a movement that asks whether the block holds carries with it.
 const PROBE: usize = MARK + 1;
-/// And its name, which Windows keeps free.
-const NO_KEY: u16 = 0xff;
 /// Windows takes a hook away without a word if it was slow a few times, so
 /// that others take its place after so many looks.
 const ANEW_EVERY: u32 = 50;
@@ -82,8 +82,9 @@ fn drops(mark: usize) -> bool {
             return true;
         };
         if let Some(shared) = &*shared {
-            // Windows shows even what it does not take.
-            if mark != PROBE {
+            if mark == PROBE {
+                shared.lifted.store(true, Ordering::Release);
+            } else {
                 shared.stopped.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -142,27 +143,24 @@ impl Drop for Hooks {
     }
 }
 
-/// Lets go of a key that nobody has pressed and no keyboard has. Whether
-/// Windows takes it, which it does unless another thread blocks the input.
-fn probe() -> bool {
-    let ki = KEYBDINPUT {
-        wVk: NO_KEY,
-        wScan: 0,
-        dwFlags: KEYEVENTF_KEYUP,
-        time: 0,
+/// Moves the mouse by a pixel, which either Windows or a hook here drops.
+fn probe() {
+    let mi = MOUSEINPUT {
+        dx: 1,
+        dwFlags: MOUSEEVENTF_MOVE,
         dwExtraInfo: PROBE,
+        ..MOUSEINPUT::default()
     };
-    let input = INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki },
-    };
-    sends(&input)
+    sends(&INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi },
+    });
 }
 
-fn sends(input: &INPUT) -> bool {
+fn sends(input: &INPUT) {
     let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
     // SAFETY: one live structure of that size.
-    unsafe { SendInput(1, input, size) == 1 }
+    unsafe { SendInput(1, input, size) };
 }
 
 /// Drops all input that is not this session's, for as long as it is there.
@@ -247,8 +245,11 @@ fn keep(shared: &Arc<Shared>, say: &mpsc::Sender<io::Result<u32>>) {
             // The ones before go only when these are there.
             hooks = Hooks::new().ok().or(hooks);
         }
-        if shared.armed.load(Ordering::Acquire) && probe() {
-            shared.lifted.store(true, Ordering::Release);
+        // Without a hook nothing would stop it.
+        if hooks.is_some() && shared.armed.load(Ordering::Acquire) {
+            probe();
+        }
+        if shared.lifted.load(Ordering::Acquire) {
             break;
         }
         if !told && shared.stopped.load(Ordering::Relaxed) > 0 {
@@ -275,9 +276,7 @@ mod tests {
     use windows_sys::Win32::{
         Foundation::POINT,
         UI::{
-            Input::KeyboardAndMouse::{
-                BlockInput, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, VIRTUAL_KEY,
-            },
+            Input::KeyboardAndMouse::{BlockInput, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP},
             WindowsAndMessaging::GetCursorPos,
         },
     };
@@ -300,7 +299,8 @@ mod tests {
 
     fn key(flags: u32) -> INPUT {
         let ki = KEYBDINPUT {
-            wVk: VIRTUAL_KEY::from(NO_KEY),
+            // No keyboard has it.
+            wVk: 0xff,
             dwFlags: flags,
             ..KEYBDINPUT::default()
         };
@@ -310,10 +310,10 @@ mod tests {
         }
     }
 
-    /// What the look is built on: whether Windows takes what another thread
-    /// sends. What the hooks see of it is only said, for whoever changes this.
+    /// What the look is built on: a movement comes by here unless Windows blocks
+    /// it. What becomes of keys is only said, for whoever changes this.
     #[test]
-    fn windows_takes_nothing_from_others_while_it_blocks() {
+    fn a_movement_comes_by_unless_windows_blocks_it() {
         if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
             eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
             return;
@@ -341,16 +341,11 @@ mod tests {
                 ("moved", moves),
             ] {
                 let before = seen();
-                let taken = thread::scope(|s| s.spawn(|| sends(&input)).join().unwrap());
+                thread::scope(|s| s.spawn(|| sends(&input)).join().unwrap());
                 let seen = seen() - before;
-                eprintln!("blocked: {blocked}, {what}: taken {taken}, seen {seen} times");
+                eprintln!("blocked: {blocked}, {what}: seen {seen} times");
+                assert!(what != "moved" || (seen == 0) == blocked);
             }
-            let looks: Vec<bool> = thread::scope(|s| {
-                s.spawn(|| (0..20).map(|_| probe()).collect())
-                    .join()
-                    .unwrap()
-            });
-            assert!(looks.iter().all(|taken| *taken != blocked), "{looks:?}");
         }
     }
 

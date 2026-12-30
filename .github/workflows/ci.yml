@@ -97,11 +97,11 @@ jobs:
           OUTPOST_TEST_INPUT: 1
         run: cargo nextest run --locked -p input -p window --test-threads 1 --no-fail-fast --success-output immediate
       - name: Start PostgreSQL
-        if: matrix.runner == 'windows-2025'
+        if: ${{ !cancelled() && matrix.runner == 'windows-2025' }}
         shell: bash
         run: ci/test-postgres.sh
       - name: Use the viewer's window by hand
-        if: matrix.runner == 'windows-2025'
+        if: ${{ !cancelled() && matrix.runner == 'windows-2025' }}
         shell: bash
         env:
           DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost

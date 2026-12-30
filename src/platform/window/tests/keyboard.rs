@@ -103,8 +103,22 @@ fn raw(window: Option<HWND>) {
     );
 }
 
+/// Other programs on a runner come and go, and may take the keyboard with them.
+fn come_to_front(window: HWND) {
+    for _ in 0..5 {
+        if unsafe { GetForegroundWindow() } == window {
+            return;
+        }
+        eprintln!("in front instead: {:?}", window::in_front());
+        unsafe { SetForegroundWindow(window) };
+        click();
+        pump(Duration::from_millis(500));
+    }
+}
+
 /// How much of a key that is pressed and let go of the hook has.
-fn heard(keys: &Receiver<Pressed>, mark: usize) -> usize {
+fn heard(window: HWND, keys: &Receiver<Pressed>, mark: usize) -> usize {
+    come_to_front(window);
     key(true, mark);
     key(false, mark);
     pump(Duration::from_millis(500));
@@ -151,18 +165,19 @@ fn the_hook_has_no_keys_while_its_own_program_asks_for_raw_input() {
 
     let (say, keys) = channel();
     let keyboard = Keyboard::new(window as isize, move |p| say.send(p).unwrap()).unwrap();
-    assert_eq!(heard(&keys, 0), 0, "nothing is taken yet");
+    assert_eq!(heard(window, &keys, 0), 0, "nothing is taken yet");
     keyboard.take(true);
-    let without = heard(&keys, 0);
+    let without = heard(window, &keys, 0);
     raw(Some(window));
-    let beside = heard(&keys, 0);
+    let beside = heard(window, &keys, 0);
     raw(None);
-    let after = heard(&keys, 0);
-    eprintln!("without raw input {without}, beside it {beside}, after it {after}");
+    let after = heard(window, &keys, 0);
+    let front = window::in_front();
+    eprintln!("without raw input {without}, beside it {beside}, after it {after}, {front:?}");
     // The second is Windows' doing, and why the viewer must ask for none.
     assert_eq!((without, beside, after), (2, 0, 2));
     // What a session on this very computer types does not go around in circles.
-    assert_eq!(heard(&keys, input::MARK), 0);
+    assert_eq!(heard(window, &keys, input::MARK), 0);
     assert!(keyboard.unasked_for() < Duration::from_secs(5));
     drop(keyboard);
     unsafe { DestroyWindow(window) };
