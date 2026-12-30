@@ -345,8 +345,10 @@ async fn a_transfer_goes_on_after_a_lost_connection(pool: PgPool) {
 async fn a_transfer_goes_on_after_a_restart(pool: PgPool) {
     let real = Real::new(pool).await;
     let places = Places::new(&real);
-    places.write("viewer/large.bin", &noise(16_000_000));
-    places.write("there/large.bin", &noise(16_000_000));
+    // Far more than goes before the device is down, also on a busy computer.
+    let large = noise(4_000_000).repeat(20);
+    places.write("viewer/large.bin", &large);
+    places.write("there/large.bin", &large);
     fs::create_dir_all(places.at("back")).unwrap();
     let viewer = Viewer::new(real.start(&real.bed.server).await).await;
     viewer.files(Files::Send(
