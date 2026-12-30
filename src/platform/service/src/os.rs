@@ -21,7 +21,9 @@ use std::{
 };
 
 use windows_sys::Win32::{
+    Foundation::HANDLE,
     NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2},
+    Security::{ImpersonateLoggedOnUser, RevertToSelf},
     Storage::FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives},
     System::{
         Com::CoTaskMemFree,
@@ -108,16 +110,45 @@ pub fn sessions() -> Option<Vec<Session>> {
     Some(sessions.filter(|s| s.user.is_some() || s.console).collect())
 }
 
-/// The desktop folder of a session's user. Only the system may ask; `None` if
-/// nobody is signed in to it.
-pub fn desktop_of(session: u32) -> Option<PathBuf> {
-    let mut token = ptr::null_mut();
+/// What proves who is signed in to a session. Only the system is given it.
+fn token_of(session: u32) -> Option<OwnedHandle> {
+    let mut token: HANDLE = ptr::null_mut();
     // SAFETY: the out-pointer is to a live variable of the type it writes.
     if unsafe { WTSQueryUserToken(session, &raw mut token) } == 0 {
         return None;
     }
     // SAFETY: on success the token is ours to close, which this does once.
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    Some(unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// Does this as whoever is signed in to the session this process is in, on
+/// this thread only. `None`, and nothing is done, if nobody is or this process
+/// is not the system's.
+pub fn as_user<T>(act: impl FnOnce() -> T) -> Option<T> {
+    /// Ends it however `act` ends.
+    struct Again;
+    impl Drop for Again {
+        fn drop(&mut self) {
+            // SAFETY: takes nothing and changes only this thread.
+            if unsafe { RevertToSelf() } == 0 {
+                // Nothing may go on as somebody it does not know to be another.
+                std::process::abort();
+            }
+        }
+    }
+    let token = token_of(crate::contained::own_session().ok()?)?;
+    // SAFETY: the token is open.
+    if unsafe { ImpersonateLoggedOnUser(token.as_raw_handle()) } == 0 {
+        return None;
+    }
+    let _again = Again;
+    Some(act())
+}
+
+/// The desktop folder of a session's user. Only the system may ask; `None` if
+/// nobody is signed in to it.
+pub fn desktop_of(session: u32) -> Option<PathBuf> {
+    let token = token_of(session)?;
     let mut path: *mut u16 = ptr::null_mut();
     // SAFETY: the id is a constant, the token is open, and the out-pointer is
     // to a live variable.

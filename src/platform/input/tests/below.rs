@@ -16,6 +16,7 @@
 
 use std::{
     fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
     thread::sleep,
@@ -26,10 +27,14 @@ use input::{
     Act, Button,
     below::{Below, below},
 };
+use service::contained::{Program, start_in_session};
 use windows::{
     Win32::{
         System::{
-            Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+            Com::{
+                CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+                COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            },
             Variant::VARIANT,
         },
         UI::{
@@ -37,6 +42,7 @@ use windows::{
                 CUIAutomation8, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId,
                 UIA_ListItemControlTypeId, UIA_NamePropertyId,
             },
+            Shell::{IShellWindows, ShellWindows},
             WindowsAndMessaging::{
                 FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SWP_SHOWWINDOW,
                 SetWindowPos,
@@ -135,6 +141,77 @@ fn says(at: (i32, i32), wanted: &Below) {
     }
 }
 
+const TASK: &str = "OutpostBelowTest";
+
+/// Where the system account is told what to look at, and tells what it saw.
+fn told() -> PathBuf {
+    PathBuf::from(std::env::var_os("ProgramData").unwrap()).join(TASK)
+}
+
+/// The same as `says` for the system account, which a device's helper is: it
+/// starts one in the session of whoever is signed in, as the service does.
+fn system_says(at: (i32, i32), wanted: &Below) {
+    let _gone = Gone(told());
+    let _ = fs::remove_dir_all(told());
+    fs::create_dir(told()).unwrap();
+    fs::write(told().join("at"), format!("{} {}", at.0, at.1)).unwrap();
+    shell(&format!(
+        "$a = New-ScheduledTaskAction -Execute '{}' -Argument '--exact the_system_account_starts_one --ignored'; \
+         Register-ScheduledTask {TASK} -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null; \
+         Start-ScheduledTask {TASK}",
+        std::env::current_exe().unwrap().display()
+    ));
+    let until = Instant::now() + LIMIT * 2;
+    while !told().join("done").exists() && Instant::now() < until {
+        sleep(Duration::from_millis(100));
+    }
+    shell(&format!("Unregister-ScheduledTask {TASK} -Confirm:$false"));
+    let read = |name| fs::read_to_string(told().join(name)).unwrap_or_default();
+    eprintln!("the system account at {at:?}: {}", read("log"));
+    assert_eq!(read("said"), format!("{wanted:?}"), "{}", read("done"));
+}
+
+#[test]
+#[ignore = "run by the system account"]
+fn the_system_account_starts_one() {
+    let (theirs, _to) = io::pipe().unwrap();
+    let (mut from, output) = io::pipe().unwrap();
+    let session = service::os::console_session().unwrap();
+    let looks = "--exact the_system_account_looks --ignored --nocapture";
+    let program = Program {
+        program: std::env::current_exe().unwrap(),
+        arguments: looks.split(' ').map(Into::into).collect(),
+        directory: told(),
+        ..Program::default()
+    };
+    let _one = start_in_session(&program, session, theirs, output).unwrap();
+    let mut all = String::new();
+    from.read_to_string(&mut all).unwrap();
+    fs::write(told().join("done"), all).unwrap();
+}
+
+#[test]
+#[ignore = "run by the system account"]
+fn the_system_account_looks() {
+    let log = fs::File::create(told().join("log")).unwrap();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(log)
+        .init();
+    // Why it has to ask as somebody else.
+    let itself = std::thread::spawn(|| unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+        CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_LOCAL_SERVER)
+            .and_then(|all| all.Count())
+    });
+    tracing::info!(windows = ?itself.join().unwrap(), "asked as the system itself");
+    let at = fs::read_to_string(told().join("at")).unwrap();
+    let (x, y) = at.split_once(' ').unwrap();
+    let is = below(x.parse().unwrap(), y.parse().unwrap());
+    fs::write(told().join("said"), format!("{is:?}")).unwrap();
+}
+
 fn real(path: &Path) -> PathBuf {
     // Without the short names that a runner's folder for temporary files has.
     let path = fs::canonicalize(path).unwrap();
@@ -198,15 +275,19 @@ fn a_drop_goes_where_explorer_says() {
     let bin = item(&["Recycle Bin"]);
     says(bin, &Below::Desktop(desktop.clone()));
     let bottom = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    says((600, bottom - 150), &Below::Desktop(desktop));
+    says((600, bottom - 150), &Below::Desktop(desktop.clone()));
+    system_says((600, bottom - 150), &Below::Desktop(desktop));
     says((300, bottom - 5), &Below::Nowhere);
 
     let title = shown.file_name().unwrap().to_str().unwrap();
     explorer(shown.to_str().unwrap(), title);
-    says(item(&["Reports"]), &Below::Folder(shown.join("Reports")));
+    let reports = item(&["Reports"]);
+    says(reports, &Below::Folder(shown.join("Reports")));
+    system_says(reports, &Below::Folder(shown.join("Reports")));
     let there = Below::Folder(shown.clone());
     // Below all of the items.
     says((700, 520), &there);
+    system_says((700, 520), &there);
     // With or without its ending, as people have set it.
     says(item(&["archive.zip", "archive"]), &there);
 

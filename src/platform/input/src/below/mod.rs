@@ -26,7 +26,7 @@ pub enum Below {
 pub fn below(x: i32, y: i32) -> Below {
     #[cfg(windows)]
     return windows::below(x, y).unwrap_or_else(|why| {
-        tracing::debug!(why, "it is not known what is there");
+        tracing::warn!(why, "it is not known what is there");
         Below::Nowhere
     });
     #[cfg(not(windows))]
