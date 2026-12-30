@@ -2,23 +2,37 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Where another program's windows are, for tests that use one by hand.
+//! Where windows and the pointer are. Those of another program are for tests
+//! that use one by hand.
 
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT},
-        Graphics::Gdi::ClientToScreen,
+        Graphics::Gdi::{ClientToScreen, ScreenToClient},
         UI::WindowsAndMessaging::{
-            EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowTextW,
-            GetWindowThreadProcessId, IsWindowVisible,
+            EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
+            GetWindowTextW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindowVisible,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
         },
     },
     core::BOOL,
 };
 
+/// Where the pointer is in this window's content, in pixels.
+pub fn pointer_in(window: isize) -> Option<(i32, i32)> {
+    let mut at = POINT::default();
+    // SAFETY: pointers to a live variable; the window is only a number to
+    // these, and fails them once it is gone.
+    let known = unsafe {
+        GetCursorPos(&raw mut at) != 0 && ScreenToClient(window as HWND, &raw mut at) != 0
+    };
+    known.then_some((at.x, at.y))
+}
+
 /// A window as people see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
+    handle: isize,
     pub title: String,
     pub class: String,
     pub process: u32,
@@ -58,6 +72,7 @@ fn about(window: HWND) -> Found {
         String::from_utf16_lossy(&all[..usize::try_from(length).unwrap_or(0)])
     };
     Found {
+        handle: window as isize,
         title: text(&title, title_length),
         class: text(&class, class_length),
         process,
@@ -81,6 +96,19 @@ pub fn windows_of(process: u32) -> Vec<Found> {
         .map(about)
         .filter(|w| w.process == process)
         .collect()
+}
+
+impl Found {
+    /// Puts it before all others for good, and there if a place is given: from
+    /// the left, from the top, wide and high.
+    pub fn put(&self, place: Option<(i32, i32, i32, i32)>) -> bool {
+        let (x, y, width, height) = place.unwrap_or_default();
+        let as_it_is = SWP_NOMOVE | SWP_NOSIZE;
+        let how = SWP_NOACTIVATE | if place.is_none() { as_it_is } else { 0 };
+        let window = self.handle as HWND;
+        // SAFETY: takes numbers, and fails with a window that is gone.
+        unsafe { SetWindowPos(window, HWND_TOPMOST, x, y, width, height, how) != 0 }
+    }
 }
 
 /// The one that has the keyboard, whosever it is.

@@ -19,9 +19,9 @@ mod common;
 #[path = "common/remote.rs"]
 mod remote_bed;
 
-use std::time::Duration;
+use std::{fs, path::Path, sync::Arc, time::Duration};
 
-use input::{Act, Button, Input};
+use input::{Act, Button, Input, below::Below};
 use remote_bed::{Line, Real};
 use sqlx::PgPool;
 use tokio::time::{Instant, sleep};
@@ -51,6 +51,10 @@ struct Person {
 impl Person {
     async fn opens(pool: PgPool, program: &str, displays: &[(u32, u32)], more: &[&str]) -> Self {
         let (real, _) = Real::with_displays(pool, displays).await;
+        Self::uses(real, program, more).await
+    }
+
+    async fn uses(real: Real, program: &str, more: &[&str]) -> Self {
         let line = Line::to(&real.bed.server).await;
         let ticket = real.start(&line.address).await.ticket;
         let server = line.address.replacen("http://", "", 1);
@@ -69,8 +73,20 @@ impl Person {
         }
     }
 
-    /// Its windows, once there are so many with a picture.
+    /// Its windows, once there are so many with a picture: beside each other and
+    /// before all others, so that a click goes where it is meant to.
     async fn windows(&self, count: usize) -> Vec<Found> {
+        let screen = (1024, 700);
+        let all = self.found(count).await;
+        let width = screen.0 / i32::try_from(count).unwrap();
+        for (i, window) in (0..).zip(&all) {
+            assert!(window.put(Some((i * width, 0, width, screen.1))));
+        }
+        sleep(Duration::from_millis(500)).await;
+        self.found(count).await
+    }
+
+    async fn found(&self, count: usize) -> Vec<Found> {
         let until = Instant::now() + LIMIT;
         loop {
             let all = window::windows_of(self.viewer.id().unwrap());
@@ -208,12 +224,86 @@ async fn what_is_typed_in_the_window_reaches_the_device(pool: PgPool) {
 async fn what_is_typed_in_full_screen_reaches_the_device(pool: PgPool) {
     let Some(program) = viewer() else { return };
     let mut person = Person::opens(pool, &program, &[(640, 360)], &["--full-screen"]).await;
-    let window = person.windows(1).await.remove(0);
+    let window = person.found(1).await.remove(0);
+    assert!(window.put(None));
     person.begins(&window).await;
-    let window = person.windows(1).await.remove(0);
+    let window = person.found(1).await.remove(0);
     assert_eq!(
         (window.x, window.y),
         (0, 0),
         "it is full screen: {window:?}"
     );
+}
+
+/// A person who drops a file onto the picture as soon as there is one. A test
+/// cannot drag anything out of a folder, so the viewer is told to take it as if
+/// it had been dropped; all from there on is as it is for people.
+async fn drops(pool: PgPool, program: &str, dir: &Path, below: Below) -> Person {
+    let (real, _) = Real::with_displays(pool, &[(640, 360)]).await;
+    fs::create_dir_all(dir.join("device")).unwrap();
+    fs::write(dir.join("a.txt"), "dropped").unwrap();
+    real.stage.has_files_in(&dir.join("device"));
+    real.held.get().below = Some(Arc::new(move |_, _| below.clone()));
+    let file = dir.join("a.txt");
+    Person::uses(real, program, &["--drop", file.to_str().unwrap()]).await
+}
+
+impl Person {
+    /// Clicks its way down where a dialog has its buttons, so far to the right of
+    /// the middle, until keys are the device's again.
+    async fn answers(&mut self, window: &Found, right: i32) {
+        let (x, middle) = (
+            window.x + window.width / 2 + right,
+            window.y + window.height / 2,
+        );
+        for y in (middle..middle + 280).step_by(14) {
+            self.clicks(x, y).await;
+            if self.types(Duration::from_millis(250)).await {
+                return;
+            }
+        }
+        panic!("nobody could answer it");
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_is_dropped_on_a_folder_goes_there_and_typing_goes_on(pool: PgPool) {
+    let Some(program) = viewer() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("device/Reports");
+    fs::create_dir_all(&folder).unwrap();
+    // There is one of this name, so that something is asked.
+    fs::write(folder.join("a.txt"), "before").unwrap();
+    let mut person = drops(pool, &program, dir.path(), Below::Folder(folder.clone())).await;
+    let window = person.windows(1).await.remove(0);
+    sleep(SOON).await;
+    person.clicks_picture(&window).await;
+    let paused = !person.types(Duration::from_millis(500)).await;
+    assert!(paused, "a question is open");
+    // Skip, Keep Both and Replace, from the left.
+    person.answers(&window, 60).await;
+    assert!(
+        person.types(SOON).await,
+        "after a question about a transfer"
+    );
+    let until = Instant::now() + SOON;
+    while fs::read_dir(&folder).unwrap().count() < 2 {
+        assert!(Instant::now() < until, "both are kept");
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn what_is_dropped_on_anything_else_is_asked_about(pool: PgPool) {
+    let Some(program) = viewer() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut person = drops(pool, &program, dir.path(), Below::Nowhere).await;
+    let window = person.windows(1).await.remove(0);
+    sleep(SOON).await;
+    person.clicks_picture(&window).await;
+    let paused = !person.types(Duration::from_millis(500)).await;
+    assert!(paused, "the folder window is open");
+    person.answers(&window, 90).await;
+    assert!(person.types(SOON).await, "after a drop");
+    assert_eq!(fs::read_dir(dir.path().join("device")).unwrap().count(), 0);
 }

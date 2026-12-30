@@ -74,15 +74,79 @@ pub fn strip(context: &Context, fill: impl FnOnce(&mut Ui)) -> Rect {
         .rect
 }
 
-/// The strip and which of its panels is open.
+/// A panel stays for so many seconds after the pointer has left it and its icon:
+/// the way from one to the other leads over neither.
+const LINGERS: f64 = 0.3;
+
+/// The strip and which of its panels is open. The pointer opens a panel by coming
+/// to its icon, and closes it by leaving. A click pins it.
 #[derive(Default)]
 pub struct Strip {
     pub open: Option<usize>,
+    /// It stays, wherever the pointer goes.
+    pub pinned: bool,
     /// The tile whose choices are shown below it.
     pub unfolded: bool,
+    /// The icon the pointer is on.
+    over: Option<usize>,
+    /// Its panel was just closed there: the pointer has to come anew.
+    done_with: Option<usize>,
+    /// Since when the pointer is neither on the open panel nor on an icon.
+    left: Option<f64>,
 }
 
 impl Strip {
+    /// Opens a panel that stays.
+    pub fn pin(&mut self, panel: usize) {
+        if self.open != Some(panel) {
+            self.unfolded = false;
+        }
+        self.open = Some(panel);
+        self.pinned = true;
+        self.left = None;
+    }
+
+    pub fn close(&mut self) {
+        self.open = None;
+        self.pinned = false;
+        self.unfolded = false;
+        self.left = None;
+        self.done_with = self.over;
+    }
+
+    /// The pointer is on this icon, or on none, and may have clicked it.
+    fn point(&mut self, over: Option<usize>, clicked: bool, held: bool) {
+        self.over = over;
+        if self.done_with.is_some() && self.done_with != over {
+            self.done_with = None;
+        }
+        let Some(i) = over else { return };
+        if clicked {
+            if self.open == Some(i) && self.pinned {
+                self.close();
+            } else {
+                self.pin(i);
+            }
+        } else if !held && !self.pinned && !self.unfolded && self.done_with != Some(i) {
+            self.open = Some(i);
+        }
+    }
+
+    /// Closes the panel if the pointer has been away for long enough, or says
+    /// how long that will take.
+    fn leave(&mut self, away: bool, now: f64) -> Option<f64> {
+        if !away || self.pinned || self.unfolded || self.open.is_none() {
+            self.left = None;
+            return None;
+        }
+        let rest = LINGERS - (now - *self.left.get_or_insert(now));
+        if rest > 0.0 {
+            return Some(rest);
+        }
+        self.close();
+        None
+    }
+
     /// Draws the strip and the open panel, whose content `fill` adds.
     pub fn show(
         &mut self,
@@ -90,18 +154,23 @@ impl Strip {
         buttons: &[(Button, bool)],
         fill: impl FnOnce(usize, &mut Ui),
     ) {
+        let (mut over, mut clicked) = (None, false);
         let strip = strip(context, |ui| {
             for (i, (b, busy)) in buttons.iter().enumerate() {
-                if button(ui, *b, self.open == Some(i), *busy).clicked() {
-                    self.open = (self.open != Some(i)).then_some(i);
-                    self.unfolded = false;
+                let response = button(ui, *b, self.open == Some(i), *busy);
+                if response.hovered() || response.clicked() {
+                    over = Some(i);
+                    clicked = response.clicked();
                 }
             }
         });
+        // Whoever drags something on the picture does not mean the toolbar.
+        let held = context.input(|i| i.pointer.any_down());
+        self.point(over, clicked, held);
         let Some((open, (button, _))) = self.open.and_then(|i| Some((i, buttons.get(i)?))) else {
             return;
         };
-        Area::new(Id::unique(("panel", open)))
+        let panel = Area::new(Id::unique(("panel", open)))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, vec2(0.0, strip.bottom() + 6.0))
             .show(context, |ui| {
@@ -121,6 +190,17 @@ impl Strip {
                         ScrollArea::vertical().show(ui, |ui| fill(open, ui));
                     });
             });
+        let (at, now) = context.input(|i| (i.pointer.latest_pos(), i.time));
+        let on_panel = at.is_some_and(|at| panel.response.rect.contains(at));
+        // Somebody who types there, or drags something, is not done with it.
+        let works = held || context.egui_wants_keyboard_input();
+        let away = over.is_none() && !on_panel && !works;
+        let was = self.open;
+        if let Some(rest) = self.leave(away, now) {
+            context.request_repaint_after_secs(rest as f32);
+        } else if self.open != was {
+            context.request_repaint();
+        }
     }
 }
 
@@ -426,4 +506,69 @@ pub fn wide(ui: &mut Ui, label: &str, main: bool) -> bool {
     ui.painter()
         .galley(rect.center() - text.size() / 2.0, text, color);
     response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panel_follows_the_pointer() {
+        let mut strip = Strip::default();
+        strip.point(Some(1), false, false);
+        assert_eq!(strip.open, Some(1));
+        // At once, not after a while.
+        strip.point(Some(2), false, false);
+        assert_eq!(strip.open, Some(2));
+        // On its way to the panel it is on neither.
+        strip.point(None, false, false);
+        assert!(strip.leave(true, 10.0).is_some());
+        assert_eq!(strip.leave(false, 10.2), None);
+        assert_eq!(strip.open, Some(2), "it has arrived there");
+        assert!(strip.leave(true, 11.0).is_some());
+        assert!(strip.leave(true, 11.29).is_some());
+        assert_eq!(strip.open, Some(2));
+        assert_eq!(strip.leave(true, 11.31), None);
+        assert_eq!(strip.open, None);
+    }
+
+    #[test]
+    fn a_click_pins_it_and_another_lets_it_go() {
+        let mut strip = Strip::default();
+        strip.point(Some(1), false, false);
+        strip.point(Some(1), true, false);
+        assert_eq!((strip.open, strip.pinned), (Some(1), true));
+        strip.point(None, false, false);
+        assert_eq!(strip.leave(true, 0.0), None);
+        assert_eq!(strip.leave(true, 9.0), None);
+        // Neither do the icons on the way change it, unless they are clicked.
+        strip.point(Some(2), false, false);
+        assert_eq!(strip.open, Some(1));
+        strip.point(Some(2), true, false);
+        assert_eq!((strip.open, strip.pinned), (Some(2), true));
+        strip.point(Some(2), true, false);
+        assert_eq!((strip.open, strip.pinned), (None, false));
+        // The pointer is still there, and has to come back to open it again.
+        strip.point(Some(2), false, false);
+        assert_eq!(strip.open, None);
+        strip.point(None, false, false);
+        strip.point(Some(2), false, false);
+        assert_eq!(strip.open, Some(2));
+    }
+
+    #[test]
+    fn what_is_in_use_stays_and_what_is_dragged_opens_nothing() {
+        let mut strip = Strip::default();
+        strip.point(Some(3), false, true);
+        assert_eq!(strip.open, None);
+        strip.point(Some(3), false, false);
+        strip.unfolded = true;
+        strip.point(Some(4), false, false);
+        assert_eq!((strip.open, strip.unfolded), (Some(3), true));
+        assert_eq!(strip.leave(true, 0.0), None);
+        assert_eq!(strip.leave(true, 5.0), None);
+        assert_eq!(strip.open, Some(3));
+        strip.close();
+        assert!(!strip.unfolded);
+    }
 }

@@ -5,16 +5,19 @@
 //! A viewer without a window, for tests and measurements. It looks at every
 //! picture of the test pattern, and says whether each is the one it should be.
 
-use std::{collections::BTreeMap, fmt, sync::mpsc as blocking, thread, time::Duration};
+use std::{
+    collections::BTreeMap, fmt, path::PathBuf, sync::mpsc as blocking, thread, time::Duration,
+};
 
 use capture::{Pixels, pattern};
 use session::timing::{now_us, percentile};
 use tokio::{sync::mpsc, time::sleep};
-use wire::remote::{Codec, StreamStarted, Usage};
+use wire::remote::{Codec, DropAsked, StreamStarted, Usage, drop_target::Kind};
 
 use crate::{
     connection::{Command, Event, Options, State, run},
     stats::{STAGES, Shown, Summary},
+    transfers::{Files, Going},
 };
 
 /// What was seen of one display.
@@ -186,6 +189,73 @@ pub async fn view_with(
     tokio::task::spawn_blocking(move || looker.join().unwrap_or_default())
         .await
         .unwrap_or_default()
+}
+
+/// Drops a file onto the middle of the device's primary display, and sends it
+/// where that says. What came of it, for people.
+pub async fn drop_on_middle(options: Options, file: PathBuf, limit: Duration) -> String {
+    let (say, commands) = mpsc::unbounded_channel();
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let end = |why: &str| {
+        let _ = say.send(Command::End(why.into()));
+    };
+    let mut came = "nothing: no answer has come".to_owned();
+    let session = run(options, commands, |e| {
+        let _ = tell.send(e);
+    });
+    tokio::pin!(session);
+    let until = sleep(limit);
+    tokio::pin!(until);
+    let (mut middle, mut asked) = (None, false);
+    loop {
+        let event = tokio::select! {
+            () = &mut session => return came,
+            () = &mut until => {
+                end("the time was up");
+                session.await;
+                return came;
+            }
+            Some(event) = told.recv() => event,
+        };
+        match event {
+            Event::Displays(displays) => {
+                let first = displays.iter().find(|d| d.primary).or(displays.first());
+                middle = first.map(|d| (d.id, d.width / 2, d.height / 2));
+            }
+            Event::Picture(_) if !asked => {
+                if let Some((display, x, y)) = middle {
+                    asked = true;
+                    let ask = DropAsked {
+                        request: 1,
+                        display,
+                        x,
+                        y,
+                    };
+                    let _ = say.send(Command::Say(ask.into()));
+                }
+            }
+            Event::DropTarget(target) => {
+                let kind = match target.kind() {
+                    Kind::Nowhere => {
+                        came = "nowhere".into();
+                        end("there is no folder");
+                        continue;
+                    }
+                    Kind::Desktop => "the desktop",
+                    Kind::Folder => "a folder",
+                };
+                came = format!("{kind}: {}", target.folder);
+                let send = Files::Send(vec![file.clone()], target.folder);
+                let _ = say.send(Command::Files(send));
+            }
+            Event::Transfer(t) if t.state != Going::On => {
+                came = format!("{came} ({:?})", t.state);
+                end("it is over");
+            }
+            Event::State(State::Ended(reason)) => came = format!("{came}; {reason}"),
+            _ => {}
+        }
+    }
 }
 
 fn look(

@@ -34,7 +34,8 @@ use crate::{
 /// The place of the View panel's button.
 pub const VIEW: usize = 0;
 const ESSENTIALS: usize = 1;
-const FILES: usize = 2;
+/// The File Transfer panel's.
+pub const FILES: usize = 2;
 const CAPTURE: usize = 3;
 const SOUND: usize = 4;
 /// And the Information panel's.
@@ -181,17 +182,7 @@ pub fn show(
             zoom(ui, view, about.scale);
             heading(ui, "Select Logon Session");
             wish = wish.take().or(logon_session(ui, about.sessions));
-            wish = wish.take().or(share(ui, about, &mut unfolded));
-            ui.horizontal(|ui| {
-                let full = Does::Switch(view.full_screen);
-                if tile(ui, Icon::Maximize, "Full Screen", full) {
-                    view.full_screen = !view.full_screen;
-                }
-                let statistics = Does::Switch(view.statistics);
-                if tile(ui, Icon::ChartLine, "Statistics", statistics) {
-                    view.statistics = !view.statistics;
-                }
-            });
+            wish = wish.take().or(share(ui, view, about, &mut unfolded));
         }
         ESSENTIALS => wish = essentials(ui, about, &mut unfolded),
         FILES => wish = files::panel(ui, about.files, about.no_files).map(Wish::Files),
@@ -217,7 +208,7 @@ pub fn show(
                 | Wish::Files(FileWish::ReceiveFiles | FileWish::ReceiveFolder)
         )
     ) {
-        strip.open = None;
+        strip.close();
     }
     wish
 }
@@ -341,24 +332,35 @@ fn logon_session(ui: &mut Ui, sessions: &LogonSessions) -> Option<Wish> {
     wish
 }
 
-/// Shows something of this computer at the device: which, is chosen below.
-fn share(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
+/// Shows something of this computer at the device, which is chosen below, and
+/// changes this window.
+fn share(ui: &mut Ui, view: &mut View, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
     let State { offers, now } = about.sharing;
-    heading(ui, "Share My Desktop");
+    heading(ui, "More");
     let does = match about.no_sharing {
         Some(why) => Does::Not(why),
         None => Does::Switch(now.is_some() || *unfolded),
     };
     let mut wish = None;
-    if tile(ui, Icon::ScreenShare, "Share My Desktop", does) {
-        if now.is_some() {
-            *unfolded = false;
-            wish = Some(ShareWish::End);
-        } else {
-            *unfolded = !*unfolded;
-            wish = unfolded.then_some(ShareWish::Look);
+    ui.horizontal(|ui| {
+        if tile(ui, Icon::ScreenShare, "Share My Desktop", does) {
+            if now.is_some() {
+                *unfolded = false;
+                wish = Some(ShareWish::End);
+            } else {
+                *unfolded = !*unfolded;
+                wish = unfolded.then_some(ShareWish::Look);
+            }
         }
-    }
+        let full = Does::Switch(view.full_screen);
+        if tile(ui, Icon::Maximize, "Full Screen", full) {
+            view.full_screen = !view.full_screen;
+        }
+        let statistics = Does::Switch(view.statistics);
+        if tile(ui, Icon::ChartLine, "Statistics", statistics) {
+            view.statistics = !view.statistics;
+        }
+    });
     if let Some(now) = now {
         let text = format!("The device shows {}", now.name);
         ui.label(RichText::new(text).size(theme::SMALL));
@@ -540,7 +542,7 @@ mod tests {
                 facts: &facts,
                 volume: 100,
             };
-            strip.open = Some(open);
+            strip.pin(open);
             for _ in 0..3 {
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0));
                 let input = egui::RawInput {
@@ -593,10 +595,8 @@ mod tests {
         };
         let (files, shots) = Default::default();
         let (sessions, facts) = Default::default();
-        let mut strip = Strip {
-            open: Some(VIEW),
-            ..Strip::default()
-        };
+        let mut strip = Strip::default();
+        strip.pin(VIEW);
         let mut draw = |events: Vec<egui::Event>| {
             let about = About {
                 scale: 1.0,
@@ -655,5 +655,144 @@ mod tests {
         let (wish, unfolded) = click("Monitor 1");
         assert!(!unfolded);
         assert!(matches!(wish, Some(Wish::Share(ShareWish::Begin(o))) if o.name == "Monitor 1"));
+    }
+    /// Draws the toolbar as somebody with a mouse has it.
+    struct Hand {
+        context: Context,
+        strip: Strip,
+        view: View,
+        time: f64,
+    }
+
+    impl Hand {
+        fn new() -> Self {
+            let context = Context::default();
+            theme::apply(&context).unwrap();
+            Self {
+                context,
+                strip: Strip::default(),
+                view: View::default(),
+                time: 0.0,
+            }
+        }
+
+        /// What is written where after `seconds` have passed.
+        fn draw(
+            &mut self,
+            seconds: f64,
+            events: Vec<egui::Event>,
+        ) -> Vec<egui::epaint::ClippedShape> {
+            let (sharing, files, shots) = Default::default();
+            let (sessions, facts) = Default::default();
+            let about = About {
+                scale: 1.0,
+                monitors: &[],
+                shows: Shows::All,
+                quality: Quality::High,
+                sessions: &sessions,
+                suspended: false,
+                may_restart: true,
+                switches: &[],
+                files: &files,
+                no_files: None,
+                credentials: None,
+                no_credentials: None,
+                sharing: &sharing,
+                no_sharing: None,
+                shots: &shots,
+                no_shots: None,
+                shot_of: 1,
+                facts: &facts,
+                volume: 100,
+            };
+            self.time += seconds;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (strip, view) = (&mut self.strip, &mut self.view);
+            let mut drawn = self.context.run_ui(input, |ui| {
+                show(ui.ctx(), strip, view, &about);
+            });
+            drawn.textures_delta.clear();
+            drawn.shapes
+        }
+
+        fn moves(&mut self, to: egui::Pos2) -> Option<usize> {
+            self.draw(0.02, vec![egui::Event::PointerMoved(to)]);
+            self.draw(0.02, Vec::new());
+            self.strip.open
+        }
+
+        fn button(&mut self, pos: egui::Pos2, pressed: bool) {
+            let button = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            self.draw(0.02, vec![button]);
+        }
+    }
+
+    /// The middle of an icon of the toolbar.
+    fn icon(i: usize) -> egui::Pos2 {
+        egui::pos2(640.0 - 115.0 + 46.0 * i as f32, 20.0)
+    }
+
+    #[test]
+    fn the_pointer_opens_and_closes_every_panel() {
+        let mut hand = Hand::new();
+        let picture = egui::pos2(60.0, 600.0);
+        assert_eq!(hand.moves(picture), None);
+        for panel in [VIEW, ESSENTIALS, FILES, CAPTURE, SOUND, INFORMATION] {
+            assert_eq!(hand.moves(icon(panel)), Some(panel));
+        }
+        // From the icon over the gap to the panel, where it may stay.
+        hand.moves(egui::pos2(640.0, 42.0));
+        hand.draw(0.2, Vec::new());
+        assert_eq!(hand.moves(egui::pos2(640.0, 80.0)), Some(INFORMATION));
+        hand.draw(5.0, Vec::new());
+        assert_eq!(hand.strip.open, Some(INFORMATION));
+        assert_eq!(hand.moves(picture), Some(INFORMATION), "not at once");
+        hand.draw(0.4, Vec::new());
+        assert_eq!(hand.strip.open, None);
+
+        hand.moves(icon(SOUND));
+        hand.button(icon(SOUND), true);
+        hand.button(icon(SOUND), false);
+        hand.moves(picture);
+        hand.draw(5.0, Vec::new());
+        assert_eq!(hand.strip.open, Some(SOUND), "it is pinned");
+        hand.strip.close();
+
+        // Whoever drags something on the picture comes by here.
+        hand.button(picture, true);
+        assert_eq!(hand.moves(icon(VIEW)), None);
+        hand.button(icon(VIEW), false);
+        assert_eq!(hand.moves(icon(VIEW)), Some(VIEW));
+    }
+
+    #[test]
+    fn what_changes_the_window_is_beside_what_shares_it() {
+        let mut hand = Hand::new();
+        hand.strip.pin(VIEW);
+        hand.draw(0.0, Vec::new());
+        let shapes = hand.draw(0.0, Vec::new());
+        let at = |text: &str| {
+            let found = shapes.iter().rev().find_map(|s| written(&s.shape, text));
+            found.unwrap()
+        };
+        let row = ["Share My Desktop", "Full Screen", "Statistics"].map(at);
+        assert!(row[0].x < row[1].x && row[1].x < row[2].x);
+        // Less than a tile is high, whether a label has one line or two.
+        assert!(row.iter().all(|r| (r.y - row[0].y).abs() < 20.0), "{row:?}");
+        hand.moves(row[1]);
+        hand.button(row[1], true);
+        hand.button(row[1], false);
+        assert!(hand.view.full_screen && !hand.view.statistics);
     }
 }

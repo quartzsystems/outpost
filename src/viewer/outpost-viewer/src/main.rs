@@ -119,6 +119,15 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
                 .map_err(|e| format!("{} cannot be written: {e}.", path.display()))
         })
         .transpose()?;
+    if options.headless
+        && let Some(file) = options.drop.clone()
+    {
+        let limit = options.seconds.map_or(LOOK_FOR, Duration::from_secs);
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        let came = runtime.block_on(headless::drop_on_middle(theirs, file, limit));
+        say(&format!("Dropped onto {came}"));
+        return Ok(ExitCode::SUCCESS);
+    }
     if options.headless {
         return look(theirs, &options, record, arguments);
     }
@@ -136,6 +145,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
         statistics: options.statistics,
         full_screen: options.full_screen,
         pop_out: options.pop_out,
+        drop: options.drop.clone(),
         until: options
             .seconds
             .map(|s| std::time::Instant::now() + Duration::from_secs(s)),

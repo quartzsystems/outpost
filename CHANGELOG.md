@@ -10,8 +10,14 @@ All notable changes to Outpost are recorded here. Add entries under
 - The viewer says why while typing does nothing on the device, as when a question is open
   or its window is not in front. Its statistics count the keys that were sent and those the
   device has confirmed.
-- **Block Guest Input** also stops what Windows' own block lets through, as from some
+- **Block Guest Input** also stops what Windows' own block may let through, as from some
   laptops' touchpads. Looking whether the block still holds cannot change it any more.
+- The viewer's toolbar opens its panels when you point at an icon. A click keeps one open.
+- **Full Screen** and **Statistics** are beside **Share My Desktop** in the **View** panel.
+- A card in the corner of the picture says how far file transfers are, without opening the
+  **File Transfer** panel.
+- Files dropped onto the picture go to the desktop, the folder's window or the folder's icon
+  they are dropped on, without asking for the folder first.
 - `OUTPOST_LOG=debug` has the agents write more to their log, and `OUTPOST_LOG_FILE` has
   the viewer write one.
 - The install script says what to set when the reverse proxy is on another machine, and

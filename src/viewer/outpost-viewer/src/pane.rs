@@ -32,7 +32,7 @@ use crate::{
         information::Facts,
         overlay::{self, Numbers},
         parts::{STRIP, Strip},
-        printed, theme,
+        printed, progress, theme,
         toolbar::{self, About, Monitor, View, Wish},
     },
 };
@@ -247,8 +247,12 @@ impl Pane {
     /// Whether the pointer is at a part of the interface now: it may have come
     /// there since the window was drawn.
     fn at_panel(&self) -> bool {
+        self.interface_at(self.pointer)
+    }
+
+    fn interface_at(&self, at: (f32, f32)) -> bool {
         let scale = egui_winit::pixels_per_point(&self.context, &self.window);
-        let at = pos2(self.pointer.0 / scale, self.pointer.1 / scale);
+        let at = pos2(at.0 / scale, at.1 / scale);
         let layer = self.context.layer_id_at(at);
         layer.is_some_and(|l| l.order != egui::Order::Background)
     }
@@ -268,6 +272,15 @@ impl Pane {
     /// The display the pointer is on or nearest to, and the pixel there.
     pub fn pixel(&self) -> Option<(u32, u32, u32)> {
         self.desk.pixel(&self.placed, self.pointer)
+    }
+
+    /// The display that is shown at this place of the window, and the pixel
+    /// there; `None` beside the picture and on the interface.
+    pub fn pixel_at(&self, at: (f32, f32)) -> Option<(u32, u32, u32)> {
+        let is_there = self.desk.has(&self.placed, at) && !self.interface_at(at);
+        is_there
+            .then(|| self.desk.pixel(&self.placed, at))
+            .flatten()
     }
 
     /// Shows what it is to show of the displays there are now.
@@ -407,7 +420,17 @@ impl Pane {
                 }
             }
             if self.main {
-                let wish = printed::show(&context, scene.prints).map(Wish::Print);
+                let card = progress::show(&context, scene.files);
+                if card.opened {
+                    self.strip.pin(toolbar::FILES);
+                }
+                let above = if card.height > 0.0 {
+                    card.height + 8.0
+                } else {
+                    0.0
+                };
+                let print = printed::show(&context, scene.prints, above).map(Wish::Print);
+                let wish = card.wish.map(Wish::Files).or(print);
                 dialog_wish = dialog_wish.take().or(wish);
             }
             if let Some(m) = scene.message {

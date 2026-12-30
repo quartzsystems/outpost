@@ -326,21 +326,25 @@ SmartScreen warns about the download (More info, Run anyway).
 - A session shows the device's screens as somebody sitting there sees them, also the
   sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
   somebody is connected, for now.
+- Point at an icon of the toolbar to open its panel; it closes when you leave it. A click keeps
+  it open until you click the icon again, click the picture or press Esc.
 - **View** has the monitors, all at once or one of them, each of which can be popped out into
   a window of its own; the quality; the zoom; and the logon sessions on the device. Choosing a
   disconnected logon session puts it on the device's own screen while you look at it. That is
   not possible while somebody else is using the screen.
 - **Essentials** has what you can do to the device. **Block Guest Input** and **Blank Guest
   Monitor** keep whoever is there from typing and from seeing what you do. Somebody there can
-  end the first with Ctrl+Alt+Del. Do not rely on the second for anything secret: if it
+  end the first with Ctrl+Alt+Del, and its switch then goes off. Do not rely on the second for anything secret: if it
   cannot be kept up, it goes off and the viewer says so. It needs Windows 10 version 2004 or
   later. Everything you switch on is undone when the session ends, however it ends.
 - **Share Clipboard** is on from the start: text you copy on one side, up to 1 MB, and
   pictures, up to 20 MB, can be pasted on the other. What was copied before you connected is not sent, nor what a password
   manager marks as not to be kept.
 - **File Transfer** sends files and folders to the device and receives them from it, of any
-  size. You can also drop them onto the session's window. They are read and written on the
-  device with the system account's rights. A transfer goes on by itself after a lost
+  size. You can also drop them onto the picture: on the device's desktop, a folder's window
+  or a folder's icon they go right there. Anywhere else you are asked for the folder. A card
+  in the corner says how far they are; click it for all transfers. They are read and written on
+  the device with the system account's rights. A transfer goes on by itself after a lost
   connection or Reboot and Reconnect, and leaves nothing half written when it ends for good.
 - **Manage Credentials**, under Essentials: **Prompt For Storage** keeps a user name and
   password on that device, for you only, and **Send To Screen** types them into its sign-in

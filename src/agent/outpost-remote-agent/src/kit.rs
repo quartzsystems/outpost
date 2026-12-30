@@ -12,6 +12,7 @@ use std::{
 use capture::{Bitmap, Change, Device, Display, Error, Source, pattern::Pattern};
 use input::{
     Input, Recorder,
+    below::Below,
     clipboard::{self, Clipboard, Hear},
     sign_in::{self, Prompts},
 };
@@ -64,6 +65,11 @@ pub trait Kit: Send + Sync {
     }
     /// Knows where on the screen somebody signs in.
     fn prompts(&self) -> Box<dyn Prompts>;
+    /// Where files go that are dropped at this pixel of the desktop. It may
+    /// take a while.
+    fn below(&self, _x: i32, _y: i32) -> Below {
+        Below::Nowhere
+    }
 }
 
 /// Is told the reason, for people.
@@ -124,7 +130,11 @@ pub struct Holds {
     pub board: Option<Seen>,
     /// What the screen asks somebody who signs in.
     pub asks: Arc<Mutex<sign_in::Asks>>,
+    /// What is at a pixel of the desktop.
+    pub below: Option<Under>,
 }
+
+pub type Under = Arc<dyn Fn(i32, i32) -> Below + Send + Sync>;
 
 /// What a window shows that nobody sees.
 pub struct Seen {
@@ -252,6 +262,12 @@ impl Kit for Pretend {
             held: self.held.clone(),
             _until: self.held.until_dropped(|h| h.board = None),
         }))
+    }
+
+    fn below(&self, x: i32, y: i32) -> Below {
+        // Not held while it is asked: it may take its time.
+        let below = self.held.get().below.clone();
+        below.map_or(Below::Nowhere, |below| below(x, y))
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

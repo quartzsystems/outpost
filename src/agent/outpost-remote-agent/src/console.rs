@@ -17,6 +17,7 @@ use std::{
 use capture::{Bitmap, Device, Display, Error, Source};
 use input::{
     Input,
+    below::Below,
     clipboard::{Clipboard, Hear},
     sign_in::{self, Prompts},
 };
@@ -321,6 +322,10 @@ impl Kit for Screen {
 
     fn prompts(&self) -> Box<dyn Prompts> {
         sign_in::open()
+    }
+
+    fn below(&self, x: i32, y: i32) -> Below {
+        input::below::below(x, y)
     }
 }
 

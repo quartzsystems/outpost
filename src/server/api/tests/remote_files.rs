@@ -22,12 +22,13 @@ use std::{
 };
 
 use client::{Command, Event, Files, Going, Options, State, headless, headless::Report};
+use input::below::Below;
 use remote_bed::{LIMIT, Line, Real};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
-use wire::remote::{Existing, ListFolder};
+use wire::remote::{DropAsked, DropTarget, Existing, ListFolder, drop_target::Kind};
 
 /// A folder at the device and one at the viewer.
 struct Places {
@@ -128,7 +129,10 @@ impl Viewer {
                     Event::Transfer(t) => {
                         transfers.lock().unwrap().insert(t.id, t.clone());
                     }
-                    Event::Exists(_) | Event::Folder(_) | Event::FileFailed(_) => {
+                    Event::Exists(_)
+                    | Event::Folder(_)
+                    | Event::FileFailed(_)
+                    | Event::DropTarget(_) => {
                         heard.lock().unwrap().push(e.clone());
                     }
                     Event::Abilities(a) => assert!(a.files),
@@ -201,6 +205,92 @@ async fn folders_go_both_ways_and_arrive_as_they_are(pool: PgPool) {
     assert_eq!(places.tree("back"), places.tree("viewer"));
     let report = viewer.ends().await;
     assert_eq!((report.wrong, report.lost), (0, 0));
+}
+
+impl Viewer {
+    /// What the device says of a drop there, and how long that took.
+    async fn drops(&self, request: u32, display: u32, x: u32, y: u32) -> (DropTarget, Duration) {
+        let asked = DropAsked {
+            request,
+            display,
+            x,
+            y,
+        };
+        let began = Instant::now();
+        self.say.send(Command::Say(asked.into())).unwrap();
+        let answer = |v: &Self| {
+            let heard = v.heard.lock().unwrap();
+            heard.iter().find_map(|e| match e {
+                Event::DropTarget(t) if t.request == request => Some(t.clone()),
+                _ => None,
+            })
+        };
+        self.until("answered", |v| answer(v).is_some()).await;
+        (answer(self).unwrap(), began.elapsed())
+    }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_device_says_what_a_drop_is_dropped_onto(pool: PgPool) {
+    let (real, _) = Real::with_displays(pool, &[(320, 180), (320, 180)]).await;
+    let places = Places::new(&real);
+    places.write("viewer/a.txt", b"dropped");
+    let desktop = places.at("device");
+    fs::create_dir(desktop.join("Reports")).unwrap();
+    let there = desktop.clone();
+    // The second display is to the right of the first.
+    real.held.get().below = Some(Arc::new(move |x, y| match (x, y) {
+        (0..320, 10) => Below::Desktop(there.clone()),
+        (330, 20) => Below::Folder(there.join("Reports")),
+        (_, 30) => {
+            std::thread::sleep(Duration::from_millis(1500));
+            Below::Desktop(there.clone())
+        }
+        _ => Below::Nowhere,
+    }));
+    let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+    let target = |request, kind: Kind, folder: &Path| DropTarget {
+        request,
+        kind: kind.into(),
+        folder: folder.to_str().unwrap().into(),
+    };
+    let nothing = Path::new("");
+    // Nobody can drop anything before there is a picture.
+    let mut request = 10;
+    while viewer.drops(request, 1, 5, 10).await.0.kind() == Kind::Nowhere {
+        assert!(request < 200, "the displays are not known");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        request += 1;
+    }
+    let (said, _) = viewer.drops(1, 1, 5, 10).await;
+    assert_eq!(said, target(1, Kind::Desktop, &desktop));
+    let (said, _) = viewer.drops(2, 2, 10, 20).await;
+    let reports = desktop.join("Reports");
+    assert_eq!(said, target(2, Kind::Folder, &reports));
+    let (said, _) = viewer.drops(3, 1, 5, 50).await;
+    assert_eq!(said, target(3, Kind::Nowhere, nothing));
+    let (said, _) = viewer.drops(4, 9, 5, 10).await;
+    assert_eq!(said, target(4, Kind::Nowhere, nothing), "no such display");
+
+    // One program there that does not answer holds up nobody else.
+    let slow = viewer.drops(5, 1, 5, 30);
+    let next = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        viewer.drops(6, 1, 5, 10).await
+    };
+    let ((slow, took), (said, quick)) = tokio::join!(slow, next);
+    assert_eq!(slow, target(5, Kind::Desktop, &desktop));
+    assert_eq!(said, target(6, Kind::Nowhere, nothing));
+    assert!(took > Duration::from_secs(1) && quick < Duration::from_secs(1));
+
+    // What is recorded of it is what is recorded of any transfer.
+    let folder = reports.to_str().unwrap().to_owned();
+    viewer.files(Files::Send(vec![places.at("viewer/a.txt")], folder.clone()));
+    viewer.until("sent", |v| v.is(&Going::Done)).await;
+    assert_eq!(fs::read(reports.join("a.txt")).unwrap(), b"dropped");
+    viewer.ends().await;
+    assert_eq!(real.reason().await, "done");
+    assert_eq!(transfers(&real).await[0]["folder"], folder);
 }
 
 /// What the record has of the latest session's transfers.

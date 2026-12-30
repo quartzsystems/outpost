@@ -1,0 +1,194 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What File Explorer says is at a point. Opens its windows and puts a folder
+//! on the desktop, so it only does anything where `OUTPOST_TEST_INPUT` is set:
+//! on CI's runners.
+
+#![cfg(windows)]
+#![allow(
+    unsafe_code,
+    clippy::unwrap_used,
+    clippy::undocumented_unsafe_blocks,
+    clippy::print_stderr
+)]
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+use input::below::{Below, below};
+use windows::{
+    Win32::{
+        System::{
+            Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+            Variant::VARIANT,
+        },
+        UI::{
+            Accessibility::{
+                CUIAutomation8, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId,
+                UIA_ListItemControlTypeId, UIA_NamePropertyId,
+            },
+            WindowsAndMessaging::{
+                FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SWP_SHOWWINDOW,
+                SetWindowPos,
+            },
+        },
+    },
+    core::{BSTR, PCWSTR, w},
+};
+
+const LIMIT: Duration = Duration::from_secs(20);
+
+fn shell(script: &str) {
+    let done = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", script])
+        .status();
+    assert!(done.unwrap().success(), "{script}");
+}
+
+/// Waits until this gives something.
+fn wait<T>(what: &str, is: impl Fn() -> Option<T>) -> T {
+    let until = Instant::now() + LIMIT;
+    loop {
+        if let Some(found) = is() {
+            return found;
+        }
+        assert!(Instant::now() < until, "not there: {what}");
+        sleep(Duration::from_millis(200));
+    }
+}
+
+/// Opens Explorer at `what`, on top of everything else. Its title is the
+/// folder's name.
+fn explorer(what: &str, title: &str) {
+    // It hands this on and ends, with a code that says nothing.
+    Command::new("explorer.exe").arg(what).status().unwrap();
+    let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
+    let window = wait(title, || unsafe {
+        // Windows 11 adds the program's name.
+        let long: Vec<u16> = format!("{title} - File Explorer\0")
+            .encode_utf16()
+            .collect();
+        [&name, &long]
+            .into_iter()
+            .find_map(|name| FindWindowW(w!("CabinetWClass"), PCWSTR(name.as_ptr())).ok())
+    });
+    unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 40, 20, 900, 600, SWP_SHOWWINDOW) }.unwrap();
+}
+
+/// The middle of the item of this name.
+fn item(name: &str) -> (i32, i32) {
+    unsafe {
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
+        let named = automation
+            .CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(name)))
+            .unwrap();
+        let kind = VARIANT::from(UIA_ListItemControlTypeId.0);
+        let listed = automation
+            .CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
+            .unwrap();
+        let both = automation.CreateAndCondition(&named, &listed).unwrap();
+        let root = automation.GetRootElement().unwrap();
+        wait(name, || {
+            let found = root.FindFirst(TreeScope_Descendants, &both).ok()?;
+            let at = found.CurrentBoundingRectangle().ok()?;
+            // Its icon or the beginning of its name, not the end of a wide row.
+            let x = at.left + (at.right - at.left).min(60) / 2;
+            (at.right > at.left).then_some((x, i32::midpoint(at.top, at.bottom)))
+        })
+    }
+}
+
+/// What is said of a point, once it is this: a window takes a moment to show
+/// all that is in it.
+fn says(at: (i32, i32), wanted: &Below) {
+    let until = Instant::now() + LIMIT;
+    loop {
+        let began = Instant::now();
+        let is = below(at.0, at.1);
+        let took = began.elapsed();
+        if is == *wanted {
+            eprintln!("{at:?}: {is:?} after {} ms", took.as_millis());
+            assert!(took < Duration::from_secs(1), "nobody waits that long");
+            return;
+        }
+        assert!(Instant::now() < until, "{at:?}: {is:?}, not {wanted:?}");
+        sleep(Duration::from_millis(300));
+    }
+}
+
+fn real(path: &Path) -> PathBuf {
+    // Without the short names that a runner's folder for temporary files has.
+    let path = fs::canonicalize(path).unwrap();
+    path.to_str().unwrap().trim_start_matches(r"\\?\").into()
+}
+
+struct Gone(PathBuf);
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_drop_goes_where_explorer_says() {
+    if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
+        eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
+        return;
+    }
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let shown = real(dir.path()).join("Dropped here # 100% ü");
+    fs::create_dir_all(shown.join("Reports")).unwrap();
+    fs::write(shown.join("letter.txt"), "text").unwrap();
+    let zip = format!(
+        "Compress-Archive -LiteralPath '{0}\\letter.txt' -DestinationPath '{0}\\archive.zip'",
+        shown.display()
+    );
+    shell(&zip);
+
+    let minimize = "(New-Object -ComObject Shell.Application).MinimizeAll()";
+    shell(minimize);
+    let desktop = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Desktop");
+    let folder = Gone(desktop.join("Outpost drop test"));
+    fs::create_dir_all(&folder.0).unwrap();
+    says(item("Outpost drop test"), &Below::Folder(folder.0.clone()));
+    // Every desktop has one, and it is no folder to put anything into.
+    let bin = item("Recycle Bin");
+    says(bin, &Below::Desktop(desktop.clone()));
+    let bottom = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    says((600, bottom - 150), &Below::Desktop(desktop));
+    says((300, bottom - 5), &Below::Nowhere);
+
+    let title = shown.file_name().unwrap().to_str().unwrap();
+    explorer(shown.to_str().unwrap(), title);
+    says(item("Reports"), &Below::Folder(shown.join("Reports")));
+    let there = Below::Folder(shown.clone());
+    // Below all of the items.
+    says((700, 520), &there);
+    // With or without its ending, as people have set it.
+    let archive = std::panic::catch_unwind(|| item("archive.zip"));
+    says(archive.unwrap_or_else(|_| item("archive")), &there);
+
+    // Nothing in these is a folder on a drive.
+    explorer("shell:MyComputerFolder", "This PC");
+    says((700, 520), &Below::Nowhere);
+    shell("(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }");
+
+    let mut notepad = Command::new("notepad.exe").spawn().unwrap();
+    let pad = wait("Notepad", || unsafe {
+        FindWindowW(w!("Notepad"), PCWSTR::null()).ok()
+    });
+    unsafe { SetWindowPos(pad, Some(HWND_TOPMOST), 40, 20, 900, 600, SWP_SHOWWINDOW) }.unwrap();
+    says((400, 300), &Below::Nowhere);
+    shell("Stop-Process -Name notepad -Force");
+    notepad.wait().unwrap();
+}

@@ -176,14 +176,16 @@ impl Real {
     /// With displays of these sizes beside each other.
     pub async fn with_displays(pool: PgPool, sizes: &[(u32, u32)]) -> (Self, Desk) {
         let (input, desk) = (Recorder::default(), Desk::of(sizes));
+        let held = Held::default();
         let kit = Pretend {
             desk: desk.clone(),
             input: input.clone(),
-            held: Held::default(),
+            held: held.clone(),
             clipboard: clipboard::Pretend::default(),
             ..Pretend::default()
         };
-        (Self::with(pool, kit, input).await, desk)
+        let real = Self::with(pool, kit, input).await;
+        (Self { held, ..real }, desk)
     }
 
     pub async fn with(pool: PgPool, kit: impl Kit + 'static, input: Recorder) -> Self {

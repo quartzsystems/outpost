@@ -173,12 +173,12 @@ bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, T
     ClipboardPart, TypeText, BulkSeen, ScreenshotWanted, BlobPart, ListFolder, StartTransfer,
     FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
     StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped,
-    PrintedArrived);
+    PrintedArrived, DropAsked);
 bodies!(DeviceMessage, device_message: Paused, Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
     AllSent, FileOutcome, GoOnFrom, StopTransfer, FileExists, CredentialsState, SoundPart,
-    ShareEnded);
+    ShareEnded, DropTarget);
 
 #[cfg(test)]
 mod tests {

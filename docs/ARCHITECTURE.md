@@ -379,12 +379,12 @@ what and when, never what was copied or typed. Of files it keeps the path on the
 size and the hash, of printing the number of pages. A transfer that is over is in the audit
 log as well, whatever ended it.
 
-Blocking is held twice, since `BlockInput` alone lets some laptops' touchpads through: beside it
+Blocking is held twice, since `BlockInput` alone is said to let some laptops' touchpads through: beside it
 the helper has a keyboard hook and a mouse hook that drop whatever does not carry the
 technician's mark. Whether the block still holds is found out without touching it: ten times a
-second another thread of the helper sends the release of a key that no keyboard has. While
-Windows blocks, it does not take that, and says so; once it does, the block was lifted, by
-Ctrl+Alt+Del at the device, and the helper gives up its hooks as well and says so.
+second another thread of the helper moves the mouse by a pixel. While Windows blocks, no hook sees
+that; once one does, it drops it, and the block was lifted, by Ctrl+Alt+Del at the device. The
+helper then gives up its hooks as well and says so.
 
 **What travels behind the pictures.** Files, copied pictures, screenshots and printed pages
 share the sealed channel with the screen and may not make it wait. Pictures, input and sound
@@ -400,6 +400,14 @@ SHA-256 is the one the sender worked out. The side that writes notes on its
 disk where a file may be there in part and which large one was last, so a transfer goes on
 after a lost connection or a restart of the device. What is there in part is removed when the
 transfer or the session is over, and what a crash left when the agent starts.
+
+Files that are dropped onto the picture go where they are dropped. The viewer first asks what
+is at that pixel, and the helper answers with a folder or with nothing: it asks File Explorer
+itself, through the interfaces of its windows, and has every path worked out there, since the
+helper belongs to the system, whose desktop is another one. Which item of a list is pointed at is known to UI
+Automation, and has to agree with what Explorer says of it. Whatever is not certain counts as
+nowhere, as does no answer within a second, and the viewer then asks for the folder. Only the
+folder's path travels, inside the session, and the service writes the files as it does all others.
 
 **Credentials** a technician stores are sealed by Windows' data protection for the machine,
 bound to the technician's id, in a folder that only the system account may read. The signed

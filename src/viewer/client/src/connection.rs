@@ -29,11 +29,11 @@ use wire::{
     HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message,
     remote::{
         AWAY_LIMIT, Abilities, CredentialsState, CursorMoved, CursorShape, DeviceKey,
-        DeviceMessage, Display, Ended, FileExists, FileOutcome, Folder, Frame as WireFrame,
-        FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview, PrintedArrived,
-        RESTART_LIMIT, Relay, RestartWanted, Resume, SoundPart, StartStream, StreamStarted,
-        SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage, ViewerWelcome,
-        blob_part::Kind, device_message, relay, viewer_hello::Who, viewer_message,
+        DeviceMessage, Display, DropTarget, Ended, FileExists, FileOutcome, Folder,
+        Frame as WireFrame, FrameSeen, FrameTimes, Happened, LogonSessions, Ping, Preview,
+        PrintedArrived, RESTART_LIMIT, Relay, RestartWanted, Resume, SoundPart, StartStream,
+        StreamStarted, SwitchState, TICKET_GOOD_FOR, TimeAsked, Usage, ViewerHello, ViewerMessage,
+        ViewerWelcome, blob_part::Kind, device_message, relay, viewer_hello::Who, viewer_message,
     },
 };
 
@@ -158,6 +158,8 @@ pub enum Event {
     /// A part of what is in a folder on the device.
     Folder(Folder),
     Transfer(Transfer),
+    /// Where files go that were dropped onto the picture.
+    DropTarget(DropTarget),
     /// Somebody has to decide about a file; see [`Files::Decide`].
     Exists(FileExists),
     /// This one did not arrive, and the transfer goes on.
@@ -789,6 +791,7 @@ impl Coming {
             Some(Body::ShareEnded(ended)) => shares.ended(ended.reason),
             Some(Body::BulkSeen(seen)) => line.behind.seen(seen.bytes, received_us),
             Some(Body::Folder(folder)) => tell(Event::Folder(folder)),
+            Some(Body::DropTarget(target)) => tell(Event::DropTarget(target)),
             Some(
                 body @ (Body::FileBegin(_)
                 | Body::FilePiece(_)

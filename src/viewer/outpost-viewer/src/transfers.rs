@@ -17,6 +17,8 @@ use wire::remote::{Existing, FileExists, FileOutcome, Folder, FolderEntry, ListF
 
 /// The speed is that of so long.
 const SPEED_OF: Duration = Duration::from_secs(3);
+/// One that is done is still shown over the picture for so long.
+const DONE_FOR: Duration = Duration::from_secs(4);
 
 /// One transfer in the list.
 pub struct Row {
@@ -27,9 +29,62 @@ pub struct Row {
     pub speed: u64,
     /// The first file that did not arrive, and why.
     pub trouble: Option<String>,
+    /// When it was over.
+    ended: Option<Instant>,
+    /// Somebody has seen that it went wrong.
+    dismissed: bool,
 }
 
 impl Row {
+    /// Whether it is shown over the picture.
+    fn is_carded(&self) -> bool {
+        match self.transfer.state {
+            Going::On => true,
+            Going::Cancelled => false,
+            _ if self.went_wrong().is_some() => !self.dismissed,
+            _ => self.ended.is_some_and(|at| at.elapsed() < DONE_FOR),
+        }
+    }
+
+    /// Why not all of it has arrived, once it is over.
+    pub fn went_wrong(&self) -> Option<String> {
+        let trouble = self.trouble.clone().unwrap_or_default();
+        match (&self.transfer.state, self.failed()) {
+            (Going::Failed(why), _) => Some(sentence(why)),
+            (Going::Done, 1) if !trouble.is_empty() => Some(sentence(&trouble)),
+            (Going::Done, n) if n > 0 => Some(format!("{n} files failed. {}", sentence(&trouble))),
+            _ => None,
+        }
+    }
+
+    /// Its name, with how many files it has if they are several.
+    pub fn called(&self) -> String {
+        let name = &self.transfer.name;
+        match self.transfer.progress.all_files.load(Ordering::Relaxed) {
+            0 | 1 => name.clone(),
+            n => format!("{name} ({n} files)"),
+        }
+    }
+
+    /// How much of it has come, from 0 to 1.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn part(&self) -> Option<f32> {
+        let (bytes, all) = self.size();
+        all.map(|all| bytes as f32 / all.max(1) as f32)
+    }
+
+    /// How long it still takes if it goes on like this.
+    pub fn left(&self) -> Option<Duration> {
+        let (bytes, all) = self.size();
+        let left = all?.checked_sub(bytes)?;
+        (self.speed > 0).then(|| Duration::from_secs(left.div_ceil(self.speed)))
+    }
+
+    #[cfg(test)]
+    pub fn ended_before(&mut self, ago: Duration) {
+        self.ended = Instant::now().checked_sub(ago);
+    }
+
     fn bytes(&self) -> u64 {
         self.transfer.progress.bytes.load(Ordering::Relaxed)
     }
@@ -96,6 +151,8 @@ pub enum FileWish {
     ReceiveFiles,
     ReceiveFolder,
     Cancel(u64),
+    /// It went wrong, which need not be said any more.
+    Dismiss(u64),
     /// Show where it went.
     Reveal(u64),
     /// In the browser: to this folder, or this entry, or as chosen.
@@ -134,10 +191,43 @@ pub struct State {
     pub for_all: bool,
     /// The folder on the device where the last transfer went.
     pub last: Option<String>,
+    /// The desktop's folder on the device, once something was dropped there.
+    pub desktop: Option<String>,
     requests: u32,
 }
 
 impl State {
+    /// Those that are shown over the picture, in the order they began.
+    pub fn carded(&self) -> Vec<&Row> {
+        self.rows.iter().rev().filter(|r| r.is_carded()).collect()
+    }
+
+    /// How many are running, if there are several, and how much of them has
+    /// come together: of those whose size is known.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn overall(&self) -> Option<(usize, Option<f32>)> {
+        let on = |r: &&Row| r.transfer.state == Going::On;
+        let count = self.rows.iter().filter(on).count();
+        let known = self.rows.iter().filter(on).map(Row::size);
+        let (bytes, all) = known
+            .filter_map(|(bytes, all)| Some((bytes, all?)))
+            .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+        let part = (all > 0).then(|| bytes as f32 / all as f32);
+        (count > 1).then_some((count, part))
+    }
+
+    /// Which way a transfer goes, and where to.
+    pub fn way(&self, row: &Row) -> String {
+        let transfer = &row.transfer;
+        if !transfer.to_device {
+            return format!("from the device to {}", shortened(&transfer.folder));
+        }
+        if self.desktop.as_ref() == Some(&transfer.folder) {
+            return "to Desktop".into();
+        }
+        format!("to {}", shortened(&transfer.folder))
+    }
+
     pub fn is_running(&self) -> bool {
         self.rows.iter().any(|r| r.transfer.state == Going::On)
     }
@@ -167,8 +257,12 @@ impl State {
         if transfer.state != Going::On {
             self.asked.retain(|e| e.transfer != transfer.id);
         }
+        let ended = (transfer.state != Going::On).then(Instant::now);
         match self.rows.iter_mut().find(|r| r.transfer.id == transfer.id) {
-            Some(row) => row.transfer = transfer,
+            Some(row) => {
+                row.ended = row.ended.or(ended);
+                row.transfer = transfer;
+            }
             None => self.rows.insert(
                 0,
                 Row {
@@ -176,6 +270,8 @@ impl State {
                     counted: VecDeque::from([(Instant::now(), 0)]),
                     speed: 0,
                     trouble: None,
+                    ended,
+                    dismissed: false,
                 },
             ),
         }
@@ -261,6 +357,12 @@ impl State {
             FileWish::ReceiveFiles => vec![self.browse(Purpose::ReceiveFiles)],
             FileWish::ReceiveFolder => vec![self.browse(Purpose::ReceiveFolder)],
             FileWish::Cancel(id) => vec![Next::Do(Files::Cancel(id))],
+            FileWish::Dismiss(id) => {
+                if let Some(row) = self.rows.iter_mut().find(|r| r.transfer.id == id) {
+                    row.dismissed = true;
+                }
+                Vec::new()
+            }
             FileWish::Reveal(id) => {
                 let row = self.rows.iter().find(|r| r.transfer.id == id);
                 let Some(transfer) = row.map(|r| r.transfer.clone()) else {
@@ -375,6 +477,44 @@ impl Browser {
             Purpose::ReceiveFiles | Purpose::ReceiveFolder => !self.sources().is_empty(),
             Purpose::Look => true,
         }
+    }
+}
+
+/// A reason as a sentence.
+pub fn sentence(reason: &str) -> String {
+    let mut letters = reason.chars();
+    let Some(first) = letters.next() else {
+        return String::new();
+    };
+    let text: String = first.to_uppercase().chain(letters).collect();
+    if text.ends_with('.') {
+        text
+    } else {
+        text + "."
+    }
+}
+
+/// A path that is too long for a line, without its middle.
+fn shortened(path: &str) -> String {
+    const LONGEST: usize = 44;
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let [first, second, .., last] = parts[..] else {
+        return path.to_owned();
+    };
+    if path.chars().count() <= LONGEST {
+        return path.to_owned();
+    }
+    let slash = if path.contains('\\') { '\\' } else { '/' };
+    let start = if path.starts_with('/') { "/" } else { "" };
+    format!("{start}{first}{slash}{second}{slash}…{slash}{last}")
+}
+
+/// How long something still takes, for people.
+pub fn lasts(left: Duration) -> String {
+    match left.as_secs() {
+        s @ 0..60 => format!("{s} s left"),
+        s @ 60..3600 => format!("{} min left", s.div_ceil(60)),
+        s => format!("{} h {} min left", s / 3600, s / 60 % 60),
     }
 }
 
@@ -501,6 +641,17 @@ mod tests {
             })]
         ));
         assert_eq!((state.asked.len(), state.for_all), (1, false));
+    }
+
+    #[test]
+    fn what_is_left_is_said_in_few_words() {
+        let all = [0, 59, 60, 61, 3599, 3660].map(|s| lasts(Duration::from_secs(s)));
+        let expected = ["0 s", "59 s", "1 min", "2 min", "60 min", "1 h 1 min"];
+        assert_eq!(all, expected.map(|e| format!("{e} left")));
+        let short = "C:\\Users\\ada\\Reports";
+        assert_eq!(shortened(short), short);
+        let long = "C:\\Users\\ada\\Documents\\2026\\December\\The last week\\Reports";
+        assert_eq!(shortened(long), "C:\\Users\\…\\Reports");
     }
 
     #[test]

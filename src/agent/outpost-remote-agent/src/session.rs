@@ -535,6 +535,7 @@ fn abilities() -> Abilities {
         credentials: true,
         show_screen: true,
         codecs: codecs(),
+        drop_targets: true,
     }
 }
 

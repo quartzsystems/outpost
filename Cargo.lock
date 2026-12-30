@@ -1982,6 +1982,7 @@ version = "0.1.0"
 dependencies = [
  "capture",
  "service",
+ "tempfile",
  "thiserror 2.0.27",
  "tracing",
  "windows",

@@ -269,6 +269,7 @@ message ViewerMessage {
     // Only from the device's service to its helper, to be typed: from a viewer
     // it is ignored.
     StoreCredentials sign_in = 43;
+    DropAsked drop_asked = 44;
     // The technician's own screen.
     ShareStarted share_started = 50;
     FramePart share_part = 51;
@@ -462,6 +463,7 @@ message DeviceMessage {
     // Only from the device's helper to its service, once nobody is watching:
     // whatever is shown after this is for whoever comes next.
     Paused paused = 46;
+    DropTarget drop_target = 47;
     // About the technician's own screen, which is shown here.
     FrameSeen share_seen = 50;
     KeyFrameWanted share_key_frame_wanted = 51;
@@ -654,6 +656,8 @@ message Abilities {
   bool show_screen = 5;
   // What it can decode.
   repeated Codec codecs = 6;
+  // It answers DropAsked.
+  bool drop_targets = 7;
 }
 
 // A part of something that arrives whole or not at all: another of its kind
@@ -739,6 +743,29 @@ message FolderEntry {
   uint64 size = 4;
   // In seconds since 1970; 0: unknown.
   int64 modified = 5;
+}
+
+// Files were dropped onto the picture at this pixel: where do they go?
+message DropAsked {
+  uint32 request = 1;
+  uint32 display = 2;
+  uint32 x = 3;
+  uint32 y = 4;
+}
+
+// Only that, and nothing else about what is there.
+message DropTarget {
+  enum Kind {
+    // It is no folder, or nobody knows.
+    KIND_NOWHERE = 0;
+    KIND_DESKTOP = 1;
+    // One that File Explorer shows, or one of its items.
+    KIND_FOLDER = 2;
+  }
+  uint32 request = 1;
+  Kind kind = 2;
+  // Its whole path; empty for KIND_NOWHERE.
+  string folder = 3;
 }
 
 message StartTransfer {

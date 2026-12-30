@@ -1,0 +1,37 @@
+// Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+// licensed under the terms of the MIT license which can be found in the
+// root directory of this project.
+
+//! What is at a point of the desktop, for somebody who drops files there.
+
+#[cfg(windows)]
+mod windows;
+
+use std::path::PathBuf;
+
+/// Where files go that are dropped at a point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Below {
+    /// The desktop, with its folder.
+    Desktop(PathBuf),
+    /// A folder's window, or a folder in it or on the desktop.
+    Folder(PathBuf),
+    /// Something that is no folder, or nobody knows.
+    Nowhere,
+}
+
+/// Looks at this pixel of the desktop, which has its zero where the primary
+/// display begins. Asks other programs, so it can take as long as they do: not
+/// for a thread that has anything else to do.
+pub fn below(x: i32, y: i32) -> Below {
+    #[cfg(windows)]
+    return windows::below(x, y).unwrap_or_else(|why| {
+        tracing::debug!(why, "it is not known what is there");
+        Below::Nowhere
+    });
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
+        Below::Nowhere
+    }
+}

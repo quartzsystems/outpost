@@ -12,6 +12,7 @@ pub mod information;
 pub mod overlay;
 pub mod parts;
 pub mod printed;
+pub mod progress;
 pub mod sound;
 pub mod theme;
 pub mod toolbar;

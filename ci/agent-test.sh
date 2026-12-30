@@ -928,6 +928,42 @@ without_a_session() {
   [ "$kb" -lt $((20 * 1024)) ] || fail "it uses 20 MB or more without a session"
 }
 
+# File Explorer runs as the person signed in, the helper as the system: only
+# here are both as they are on a device.
+drop_on_explorer() {
+  local link shown="$work/dropped here"
+  mkdir "$shown"
+  echo "dropped" > "$work/letter.txt"
+  # shellcheck disable=SC2016
+  OUTPOST_SHOWN="$(cygpath -w "$shown")" powershell.exe -NoProfile -Command '
+    $shell = New-Object -ComObject Shell.Application
+    $shell.MinimizeAll()
+    $shell.Open($env:OUTPOST_SHOWN)
+    Add-Type -Name Windows -Namespace Outpost -MemberDefinition "[DllImport(`"user32.dll`")]
+      public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint how);
+      [DllImport(`"user32.dll`")] public static extern int GetSystemMetrics(int which);"
+    $width = [Outpost.Windows]::GetSystemMetrics(0)
+    $height = [Outpost.Windows]::GetSystemMetrics(1)
+    foreach ($i in 1..40) {
+      Start-Sleep -Milliseconds 500
+      $window = $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $env:OUTPOST_SHOWN }
+      if ($window) { break }
+    }
+    if (-not $window) { throw "File Explorer shows no such window" }
+    # Over all of the screen and above everything, -1, so that its middle is there.
+    [void][Outpost.Windows]::SetWindowPos([IntPtr]$window.HWND, [IntPtr](-1), 0, 0, $width, $height - 60, 0x40)
+    Start-Sleep 2' || fail "File Explorer did not open"
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
+  "$work/outpost-viewer.exe" "$link" --headless --drop "$(cygpath -w "$work/letter.txt")" --seconds 40 |
+    tee "$work/session" || fail "the session did not go well"
+  grep -q "Dropped onto a folder: .*dropped here (Done)" "$work/session" || fail "it is not known what is there"
+  cmp "$work/letter.txt" "$shown/letter.txt" || fail "the file is not in the folder"
+  # shellcheck disable=SC2016
+  powershell.exe -NoProfile -Command \
+    '(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }'
+  wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
+}
+
 remote_sessions() {
   if [ "$system" != windows ]; then
     say "remote desktop is not available here"
@@ -964,6 +1000,9 @@ remote_sessions() {
   # Without a graphics adapter, as here, pictures must not pile up.
   awk '$1 == "Viewer" { exit !($6 < 400) }' "$work/session" || fail "the viewer took 400 MB or more"
   wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
+
+  say "a file dropped onto a folder's window"
+  drop_on_explorer
 
   say "without a session"
   without_a_session

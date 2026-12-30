@@ -19,14 +19,15 @@ use crate::prints::{Print, PrintWish, State};
 
 const WIDTH: f32 = 300.0;
 
-pub fn show(context: &Context, state: &State) -> Option<PrintWish> {
+/// `above` whatever else is in that corner.
+pub fn show(context: &Context, state: &State, above: f32) -> Option<PrintWish> {
     let mut wish = None;
     if state.all.is_empty() {
         return None;
     }
     Area::new(Id::unique("printed"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -12.0))
+        .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -12.0 - above))
         .show(context, |ui| {
             Frame::new()
                 .fill(theme::SURFACE)

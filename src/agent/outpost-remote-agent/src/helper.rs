@@ -13,17 +13,22 @@
 use std::{
     collections::VecDeque,
     io::{Read, Write},
+    path::PathBuf,
     process::ExitCode,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
-use input::{Act, Button, Hands, sign_in::sign_in};
+use input::{Act, Button, Hands, below::Below, sign_in::sign_in};
 use session::timing::now_us;
 use wire::remote::{
-    InputDone, InputTag, MAX_TYPED, Notice, StoreCredentials, ViewerMessage, pointer_button,
-    viewer_message::Body,
+    DropAsked, DropTarget, InputDone, InputTag, MAX_TYPED, Notice, StoreCredentials, ViewerMessage,
+    drop_target::Kind, pointer_button, viewer_message::Body,
 };
 
 use crate::{
@@ -110,6 +115,7 @@ pub fn run(
                 typing: VecDeque::new(),
                 typed: Instant::now(),
                 keys: VecDeque::new(),
+                looking: Arc::default(),
             }
             .run(&acts);
         })
@@ -144,6 +150,8 @@ struct Actor {
     typing: VecDeque<char>,
     typed: Instant,
     keys: VecDeque<(Body, i64)>,
+    /// Somebody is being asked what is at a point.
+    looking: Arc<AtomicBool>,
 }
 
 impl Actor {
@@ -247,6 +255,10 @@ impl Actor {
                 self.shown.heard(body);
                 return true;
             }
+            Some(Body::DropAsked(asked)) => {
+                self.look_below(&asked);
+                return true;
+            }
             Some(Body::SignIn(mut who)) => {
                 self.sign_in(&who);
                 wipe(&mut who);
@@ -280,6 +292,43 @@ impl Actor {
             let text = format!("The credentials were not sent: {e}.");
             self.out.now(Notice { text });
         }
+    }
+
+    /// Says where files go that are dropped there. On a thread of its own:
+    /// other programs are asked, and one that does not answer holds up nothing
+    /// but that.
+    fn look_below(&self, asked: &DropAsked) {
+        let request = asked.request;
+        let nowhere = DropTarget {
+            request,
+            ..DropTarget::default()
+        };
+        let place = self.origins.place(asked.display, asked.x, asked.y);
+        let looking = self.looking.clone();
+        let (Some((x, y)), false) = (place, looking.swap(true, Ordering::AcqRel)) else {
+            if place.is_none() {
+                looking.store(false, Ordering::Release);
+            }
+            return self.out.now(nowhere);
+        };
+        let (kit, out) = (self.kit.clone(), self.out.clone());
+        thread::spawn(move || {
+            let (kind, folder) = match kit.below(x, y) {
+                Below::Desktop(folder) => (Kind::Desktop, folder),
+                Below::Folder(folder) => (Kind::Folder, folder),
+                Below::Nowhere => (Kind::Nowhere, PathBuf::new()),
+            };
+            looking.store(false, Ordering::Release);
+            // One with a name that is no text cannot be told of.
+            out.now(match folder.into_os_string().into_string() {
+                Ok(folder) => DropTarget {
+                    request,
+                    kind: kind.into(),
+                    folder,
+                },
+                Err(_) => nowhere,
+            });
+        });
     }
 
     fn act(&mut self, body: &Body, received_us: i64) {

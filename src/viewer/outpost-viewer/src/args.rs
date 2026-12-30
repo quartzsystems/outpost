@@ -22,6 +22,7 @@ Outpost Viewer
   --pattern WxH     show a moving test pattern of this size instead of the screen
   --full-screen     open in full screen
   --pop-out         give every monitor but the first a window of its own
+  --drop FILE       drop FILE onto the middle of the picture
   --headless        no window: check the pattern's pictures and say how it went
   --seconds N       stop after so long; 60 with --headless
   --pictures N      with --headless: stop after so many pictures";
@@ -36,6 +37,7 @@ pub struct Options {
     pub pattern: Option<(u32, u32)>,
     pub full_screen: bool,
     pub pop_out: bool,
+    pub drop: Option<PathBuf>,
     pub headless: bool,
     pub pictures: Option<u64>,
     pub seconds: Option<u64>,
@@ -82,6 +84,7 @@ pub fn parse(arguments: &[String]) -> Result<What, String> {
         let wrong = |v: &str| format!("{argument} cannot be {v}.");
         match argument.as_str() {
             "--record" => options.record = Some(value()?.into()),
+            "--drop" => options.drop = Some(value()?.into()),
             "--statistics" => options.statistics = true,
             "--software" => options.software = true,
             "--no-h264" => options.no_h264 = true,

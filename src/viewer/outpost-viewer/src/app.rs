@@ -33,13 +33,15 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
+    keyboard::{Key, NamedKey},
     window::{Window, WindowId},
 };
 use wire::remote::{
-    Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, ForgetCredentials,
-    InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved, PointerWheel, Preview,
-    ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream, StreamStarted, Switch,
-    SwitchState, TypeText, Usage, ViewerMessage, What, blob_part, pointer_button::Button,
+    Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, DropAsked, DropTarget,
+    ForgetCredentials, InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved,
+    PointerWheel, Preview, ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream,
+    StreamStarted, Switch, SwitchState, TypeText, Usage, ViewerMessage, What, blob_part,
+    drop_target::Kind, pointer_button::Button,
 };
 
 use crate::{
@@ -52,7 +54,7 @@ use crate::{
     prints::{self, PrintWish},
     sharing::{self, ShareWish},
     shots::{self, ShotWish, To},
-    transfers::{self, Next, Purpose},
+    transfers::{self, Next, Purpose, sentence},
     typing::{Counted, Typing, Why},
     ui::{
         credentials::{CredentialsWish, Form},
@@ -75,6 +77,8 @@ const TOO_LONG: &str = "What is on the clipboard is longer than the 10,000 chara
 /// was not asked about.
 #[cfg(windows)]
 const UNASKED: Duration = Duration::from_secs(2);
+/// How long the device has to say what files were dropped onto.
+const FALLS: Duration = Duration::from_secs(1);
 /// How long the session gets to say goodbye when the window is closed.
 const GOODBYE: Duration = Duration::from_secs(3);
 
@@ -126,6 +130,8 @@ pub struct Plan {
     pub full_screen: bool,
     /// Every monitor but the first gets a window of its own, for measuring.
     pub pop_out: bool,
+    /// Dropped onto the middle of the first picture, for tests.
+    pub drop: Option<PathBuf>,
     /// When it is to close by itself, for measuring.
     pub until: Option<Instant>,
     /// Starts the viewer again after an update, with the same arguments.
@@ -141,6 +147,14 @@ enum Asking {
     Type(String),
     /// Whether to restart the device, in safe mode or not.
     Restart(bool),
+}
+
+/// Files that were dropped, until it is known what onto.
+struct Falling {
+    request: u32,
+    sources: Vec<PathBuf>,
+    /// Nobody waits longer for the answer.
+    until: Instant,
 }
 
 /// One display whose pictures arrive.
@@ -163,6 +177,9 @@ pub struct App {
     focused: Option<WindowId>,
     /// Somebody gave the keyboard back to this computer.
     keys_freed: bool,
+    /// Escape has closed a panel, and is still held.
+    #[cfg(windows)]
+    escaping: bool,
     /// The device's displays, as it arranges them.
     displays: Vec<Display>,
     choice: Choice,
@@ -196,8 +213,13 @@ pub struct App {
     /// What the device can do; `None` until it has said.
     abilities: Option<Abilities>,
     credentials: Option<CredentialsState>,
-    /// These were just dropped onto the picture.
+    /// These were just dropped onto a window, at this place in it.
     dropped: Vec<PathBuf>,
+    dropped_at: Option<(WindowId, (f32, f32))>,
+    /// Those the device is asked about: where they were dropped is a folder,
+    /// or not.
+    falling: Vec<Falling>,
+    drops: u32,
     state: State,
     /// A newer viewer is being fetched.
     updating: bool,
@@ -251,6 +273,8 @@ impl App {
             panes: Vec::new(),
             focused: None,
             keys_freed: false,
+            #[cfg(windows)]
+            escaping: false,
             displays: Vec::new(),
             choice: Choice::default(),
             memory: None,
@@ -273,6 +297,9 @@ impl App {
             abilities: None,
             credentials: None,
             dropped: Vec::new(),
+            dropped_at: None,
+            falling: Vec::new(),
+            drops: 0,
             state: State::Connecting,
             updating: false,
             device: String::new(),
@@ -773,6 +800,7 @@ impl App {
                 });
             }
             Event::Transfer(transfer) => self.files.transfer(transfer),
+            Event::DropTarget(target) => self.landed(target),
             Event::FileFailed(outcome) => self.files.failed(&outcome),
             Event::Exists(exists) => self.files.exists(exists),
             Event::Folder(folder) => {
@@ -1066,6 +1094,47 @@ impl App {
         }
     }
 
+    /// Files were dropped onto a window: asks the device what is there.
+    fn fall(&mut self, sources: Vec<PathBuf>) {
+        let at = self.dropped_at.take();
+        let pane = at.and_then(|(id, _)| self.panes.iter().find(|p| p.window.id() == id));
+        let pixel = pane.zip(at).and_then(|(p, (_, at))| p.pixel_at(at));
+        let can = self.state == State::Joined && self.lacks(|a| a.drop_targets).is_none();
+        let Some((display, x, y)) = pixel.filter(|_| can) else {
+            return self.send(sources);
+        };
+        self.drops += 1;
+        let request = self.drops;
+        self.falling.push(Falling {
+            request,
+            sources,
+            until: Instant::now() + FALLS,
+        });
+        self.tell(DropAsked {
+            request,
+            display,
+            x,
+            y,
+        });
+    }
+
+    /// The device has said what they were dropped onto. After its time was up
+    /// that is of no use any more.
+    fn landed(&mut self, target: DropTarget) {
+        let mut falling = self.falling.iter();
+        let Some(i) = falling.position(|f| f.request == target.request) else {
+            return;
+        };
+        let sources = self.falling.remove(i).sources;
+        if target.kind() == Kind::Nowhere || target.folder.is_empty() {
+            return self.send(sources);
+        }
+        if target.kind() == Kind::Desktop {
+            self.files.desktop = Some(target.folder.clone());
+        }
+        self.next(Next::Do(client::Files::Send(sources, target.folder)));
+    }
+
     /// Asks for the folder on the device to put these into.
     fn send(&mut self, sources: Vec<PathBuf>) {
         if let Some(why) = self.lacks(|a| a.files) {
@@ -1073,7 +1142,7 @@ impl App {
         }
         let next = self.files.browse(Purpose::Send(sources));
         if let Some(main) = self.panes.first_mut() {
-            main.strip.open = None;
+            main.strip.close();
             main.window.focus_window();
         }
         self.next(next);
@@ -1361,12 +1430,43 @@ impl App {
             .map_or(0, |d| d.id)
     }
 
+    /// Escape closes an open panel of the window it is pressed in, and is then not
+    /// for the device: neither that it goes down nor that it comes up again.
+    #[cfg(windows)]
+    fn escapes(&mut self, code: u16, extended: bool, down: bool) -> bool {
+        const ESCAPE: u16 = 1;
+        if code != ESCAPE || extended {
+            return false;
+        }
+        if !down {
+            return std::mem::take(&mut self.escaping);
+        }
+        self.escaping |= self.closes_panel();
+        self.escaping
+    }
+
+    /// Closes the panel that is open in the window with the keyboard, if any is.
+    fn closes_panel(&mut self) -> bool {
+        let focused = self.focused;
+        let mut panes = self.panes.iter_mut();
+        let pane = panes.find(|p| Some(p.window.id()) == focused && p.strip.open.is_some());
+        let Some(pane) = pane else { return false };
+        pane.strip.close();
+        pane.redraw(Duration::ZERO);
+        true
+    }
+
     #[cfg(windows)]
     fn key(&mut self, pressed: window::Pressed) {
         for pane in &mut self.panes {
             pane.deaf = false;
         }
         match pressed {
+            window::Pressed::Key {
+                code,
+                extended,
+                down,
+            } if self.escapes(code, extended, down) => {}
             window::Pressed::Key {
                 code,
                 extended,
@@ -1432,7 +1532,7 @@ impl App {
             if self.state != State::Joined || !pane.at_picture() {
                 return;
             }
-            pane.strip.open = None;
+            pane.strip.close();
             if self.suspended {
                 self.redraw();
                 return;
@@ -1854,7 +1954,22 @@ impl App {
         }
     }
 
+    /// As if somebody had dropped a file onto the middle of the first window.
+    fn drop_for_a_test(&mut self) {
+        let can = self.state == State::Joined && self.abilities.is_some();
+        if !can || self.plan.drop.is_none() {
+            return;
+        }
+        if let (Some(file), Some(main)) = (self.plan.drop.take(), self.panes.first()) {
+            let at = main.placed.at;
+            let middle = (at.x + at.width / 2.0, at.y + at.height / 2.0);
+            self.dropped_at = Some((main.window.id(), middle));
+            self.dropped.push(file);
+        }
+    }
+
     fn shown(&mut self, shown: &Shown) {
+        self.drop_for_a_test();
         self.stats.add(shown);
         let report = &mut self.report;
         if report.pictures == 0 {
@@ -1897,26 +2012,12 @@ impl App {
     }
 }
 
-/// A reason as a sentence.
 #[cfg(windows)]
 fn handle(window: &Window) -> Option<isize> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
-    }
-}
-
-fn sentence(reason: &str) -> String {
-    let mut letters = reason.chars();
-    let Some(first) = letters.next() else {
-        return String::new();
-    };
-    let text: String = first.to_uppercase().chain(letters).collect();
-    if text.ends_with('.') {
-        text
-    } else {
-        text + "."
     }
 }
 
@@ -2027,12 +2128,18 @@ impl ApplicationHandler<Happened> for App {
                 pane.moved = true;
             }
             WindowEvent::CursorLeft { .. } => pane.pointed = false,
-            #[cfg(windows)]
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,
                 ..
-            } if event.state == ElementState::Pressed => self.heard_key(i),
+            } if event.state == ElementState::Pressed => {
+                // While keys stay here they come this way.
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    self.closes_panel();
+                }
+                #[cfg(windows)]
+                self.heard_key(i);
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 // On its way there the pointer was here.
                 self.moves();
@@ -2042,7 +2149,15 @@ impl ApplicationHandler<Happened> for App {
                 self.moves();
                 self.wheel(i, delta);
             }
-            WindowEvent::DroppedFile(path) => self.dropped.push(path),
+            WindowEvent::DroppedFile(path) => {
+                // While something is dragged no movement is told.
+                #[cfg(windows)]
+                if let Some((x, y)) = handle(&pane.window).and_then(window::pointer_in) {
+                    pane.pointer = (x as f32, y as f32);
+                }
+                self.dropped_at = Some((id, pane.pointer));
+                self.dropped.push(path);
+            }
             WindowEvent::Focused(true) => self.focused = Some(id),
             WindowEvent::Focused(false) => {
                 pane.pressed.clear();
@@ -2059,12 +2174,18 @@ impl ApplicationHandler<Happened> for App {
         // Windows tells of them one after the other.
         if !self.dropped.is_empty() {
             let dropped = std::mem::take(&mut self.dropped);
-            self.send(dropped);
+            self.fall(dropped);
+        }
+        let now = Instant::now();
+        while let Some(i) = self.falling.iter().position(|f| f.until <= now) {
+            let sources = self.falling.remove(i).sources;
+            self.send(sources);
         }
         if self.plan.until.is_some_and(|at| at <= Instant::now()) {
             return event_loop.exit();
         }
-        let mut next = self.plan.until;
+        let falls = self.falling.iter().map(|f| f.until);
+        let mut next = self.plan.until.into_iter().chain(falls).min();
         for pane in &mut self.panes {
             if pane.draw_again.is_some_and(|at| at <= Instant::now()) {
                 pane.draw_again = None;
