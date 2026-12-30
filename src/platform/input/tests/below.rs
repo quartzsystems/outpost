@@ -22,7 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use input::below::{Below, below};
+use input::{
+    Act, Button,
+    below::{Below, below},
+};
 use windows::{
     Win32::{
         System::{
@@ -133,6 +136,13 @@ fn real(path: &Path) -> PathBuf {
     path.to_str().unwrap().trim_start_matches(r"\\?\").into()
 }
 
+fn press(down: bool) -> Act {
+    Act::Button {
+        button: Button::Left,
+        down,
+    }
+}
+
 struct Gone(PathBuf);
 
 impl Drop for Gone {
@@ -164,6 +174,12 @@ fn a_drop_goes_where_explorer_says() {
     );
     shell(&zip);
 
+    // Windows 11 may have its Start menu open, which a click beside it closes.
+    let mut hands = input::by_hand();
+    for act in [Act::Move { x: 150, y: 300 }, press(true), press(false)] {
+        hands.act(act).unwrap();
+        sleep(Duration::from_millis(50));
+    }
     let minimize = "(New-Object -ComObject Shell.Application).MinimizeAll()";
     shell(minimize);
     let desktop = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Desktop");

@@ -113,6 +113,21 @@ impl Person {
         }
     }
 
+    /// And the device gets it: anywhere else in the window it would not.
+    async fn clicks_there(&mut self, window: &Found) {
+        self.real.input.acts().clear();
+        self.clicks_picture(window).await;
+        let until = Instant::now() + LIMIT;
+        let released = Act::Button {
+            button: Button::Left,
+            down: false,
+        };
+        while !self.real.input.acts().contains(&released) {
+            assert!(Instant::now() < until, "it was no click on the picture");
+            sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     async fn clicks_picture(&mut self, window: &Found) {
         // Below any panel, but not on the border below a wide picture.
         let (x, y) = (window.width / 2, window.height * 7 / 10);
@@ -191,17 +206,18 @@ async fn what_is_typed_in_the_window_reaches_the_device(pool: PgPool) {
     let main = windows.iter().find(|w| !is_popped(w)).cloned().unwrap();
     person.begins(&main).await;
 
-    // A panel is opened, and closed by a click on the picture.
+    // A panel is opened, and closed by a click on the picture. Sound's leaves
+    // room for that in a window this narrow.
     person
-        .clicks(main.x + main.width / 2 - 115, main.y + 20)
+        .clicks(main.x + main.width / 2 + 69, main.y + 20)
         .await;
     assert!(person.types(SOON).await, "with a panel open");
-    person.clicks_picture(&main).await;
+    person.clicks_there(&main).await;
     assert!(person.types(SOON).await, "after a panel was closed");
 
-    person.clicks_picture(&popped).await;
+    person.clicks_there(&popped).await;
     assert!(person.types(SOON).await, "in a monitor's own window");
-    person.clicks_picture(&main).await;
+    person.clicks_there(&main).await;
     assert!(person.types(SOON).await, "back in the first one");
 
     // Nobody clicks anything after that.
@@ -217,9 +233,8 @@ async fn what_is_typed_in_the_window_reaches_the_device(pool: PgPool) {
         person.key(code, false).await;
     }
     assert!(!person.types(Duration::from_secs(1)).await, "it was freed");
-    person.clicks_picture(&main).await;
-    // A viewer that draws without a graphics adapter takes a moment to notice.
-    assert!(person.types_at_last().await, "a click takes it again");
+    person.clicks_there(&main).await;
+    assert!(person.types(SOON).await, "a click takes it again");
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]
