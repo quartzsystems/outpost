@@ -16,7 +16,7 @@ use std::{
     thread,
 };
 
-use session::bulk::{Behind, Item};
+use session::bulk::{Behind, Item, Turn};
 use sha2::{Digest, Sha256};
 use wire::remote::{AllSent, FileBegin, FileEnd, FilePiece, GoOnFrom};
 
@@ -41,6 +41,7 @@ type Known = Arc<Mutex<HashSet<u64>>>;
 /// Sends until it is dropped or all is sent.
 pub struct Giver {
     transfer: u64,
+    turn: Turn,
     behind: Arc<Behind>,
     known: Known,
     ended: Arc<AtomicBool>,
@@ -53,7 +54,7 @@ impl Giver {
         let transfer = give.transfer;
         // It counts from the beginning again.
         give.progress.bytes.store(0, Ordering::Relaxed);
-        behind.begin(transfer);
+        let turn = behind.begin(transfer);
         {
             let (sources, progress, ended) =
                 (give.sources.clone(), give.progress.clone(), ended.clone());
@@ -61,6 +62,7 @@ impl Giver {
         }
         let work = Work {
             give,
+            turn,
             behind: behind.clone(),
             known: known.clone(),
             ended: ended.clone(),
@@ -73,6 +75,7 @@ impl Giver {
         });
         Self {
             transfer,
+            turn,
             behind,
             known,
             ended,
@@ -93,7 +96,7 @@ fn lock(known: &Known) -> MutexGuard<'_, HashSet<u64>> {
 impl Drop for Giver {
     fn drop(&mut self) {
         self.ended.store(true, Ordering::Relaxed);
-        self.behind.forget(self.transfer);
+        self.behind.forget(self.transfer, self.turn);
     }
 }
 
@@ -105,6 +108,7 @@ enum Stop {
 
 struct Work {
     give: Give,
+    turn: Turn,
     behind: Arc<Behind>,
     known: Known,
     ended: Arc<AtomicBool>,
@@ -184,7 +188,7 @@ impl Work {
     }
 
     fn say(&self, item: Item) -> Result<(), Stop> {
-        if self.behind.send_file(item) {
+        if self.behind.send_file(self.turn, item) {
             Ok(())
         } else {
             Err(Stop::Ended)

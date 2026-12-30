@@ -343,13 +343,19 @@ impl Item {
 /// So much of files is read ahead.
 const READ_AHEAD: usize = 2 << 20;
 
+/// Who sends a transfer's files. A transfer keeps its number when it goes on
+/// after a lost connection, but whoever sent it before must not send any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turn(u64);
+
 struct Lanes {
     /// By [`Kind`].
     lanes: [VecDeque<Item>; 3],
     /// Bytes in the lane of files.
     ahead: usize,
-    /// Transfers whose files may wait in it.
-    transfers: Vec<u64>,
+    /// Transfers whose files may wait in it, each with the turn it was begun in.
+    transfers: Vec<(u64, Turn)>,
+    begun: u64,
     window: Window,
     turns: Turns,
     /// Whether the other side says how much has come. One that does not is an
@@ -373,6 +379,7 @@ impl Behind {
                 lanes: Default::default(),
                 ahead: 0,
                 transfers: Vec::new(),
+                begun: 0,
                 window: Window::default(),
                 turns: Turns::default(),
                 counted: false,
@@ -431,28 +438,33 @@ impl Behind {
         (self.wake)();
     }
 
-    /// Files of this transfer may be sent from now on.
-    pub fn begin(&self, transfer: u64) {
-        self.lanes().transfers.push(transfer);
+    /// Files of this transfer may be sent from now on, by whoever has this turn
+    /// and by nobody who had one before.
+    pub fn begin(&self, transfer: u64) -> Turn {
+        let mut lanes = self.lanes();
+        lanes.forget(transfer);
+        lanes.begun += 1;
+        let turn = Turn(lanes.begun);
+        lanes.transfers.push((transfer, turn));
+        turn
     }
 
-    /// Nothing more of this transfer is.
-    pub fn forget(&self, transfer: u64) {
+    /// Nothing more of this transfer is, unless somebody else has begun it anew.
+    pub fn forget(&self, transfer: u64, turn: Turn) {
         let mut lanes = self.lanes();
-        let lanes = &mut *lanes;
-        lanes.transfers.retain(|t| *t != transfer);
-        let files = &mut lanes.lanes[Kind::Files as usize];
-        files.retain(|i| i.transfer() != Some(transfer));
-        lanes.ahead = files.iter().map(Item::bytes).sum();
+        if lanes.transfers.contains(&(transfer, turn)) {
+            lanes.forget(transfer);
+        }
+        drop(lanes);
         self.room.notify_all();
     }
 
     /// Sends a part of a transfer's files, once there is room; `false` if the
     /// transfer is not to go on.
-    pub fn send_file(&self, item: Item) -> bool {
+    pub fn send_file(&self, turn: Turn, item: Item) -> bool {
         let mut lanes = self.lanes();
         loop {
-            let begun = |t: u64| lanes.joined && lanes.transfers.contains(&t);
+            let begun = |t: u64| lanes.joined && lanes.transfers.contains(&(t, turn));
             if !item.transfer().is_some_and(begun) {
                 return false;
             }
@@ -580,6 +592,13 @@ impl Drop for Receipt {
 }
 
 impl Lanes {
+    fn forget(&mut self, transfer: u64) {
+        self.transfers.retain(|(t, _)| *t != transfer);
+        let files = &mut self.lanes[Kind::Files as usize];
+        files.retain(|i| i.transfer() != Some(transfer));
+        self.ahead = files.iter().map(Item::bytes).sum();
+    }
+
     fn clear(&mut self) {
         self.lanes.iter_mut().for_each(VecDeque::clear);
         self.transfers.clear();
@@ -628,10 +647,10 @@ mod tests {
         let behind = Behind::new(|| {});
         behind.joined();
         behind.counted();
-        behind.begin(1);
-        assert!(!behind.send_file(piece(2, 0, 10)), "it was not begun");
+        let turn = behind.begin(1);
+        assert!(!behind.send_file(turn, piece(2, 0, 10)), "it was not begun");
         for i in 0..40 {
-            assert!(behind.send_file(piece(1, i * 32_768, 32_768)));
+            assert!(behind.send_file(turn, piece(1, i * 32_768, 32_768)));
         }
         let (mut offset, mut now) = (0, 0);
         while offset < 40 * 32_768 {
@@ -647,6 +666,29 @@ mod tests {
             }
         }
         assert_eq!(behind.next(now + 100), None);
+    }
+
+    #[test]
+    fn whoever_sent_it_before_a_lost_connection_sends_no_more() {
+        let behind = Behind::new(|| {});
+        behind.joined();
+        let before = behind.begin(1);
+        assert!(behind.send_file(before, piece(1, 0, 10)));
+        behind.apart();
+        behind.joined();
+        assert!(!behind.send_file(before, piece(1, 10, 10)));
+        // It goes on, with the number it had.
+        let now = behind.begin(1);
+        assert!(
+            !behind.send_file(before, piece(1, 10, 10)),
+            "it is too late"
+        );
+        assert!(behind.send_file(now, piece(1, 5, 10)));
+        behind.forget(1, before);
+        assert!(behind.send_file(now, piece(1, 15, 10)));
+        assert_eq!(behind.next(0), Some(piece(1, 5, 10)));
+        assert_eq!(behind.next(0), Some(piece(1, 15, 10)));
+        assert_eq!(behind.next(0), None);
     }
 
     #[test]
@@ -685,19 +727,19 @@ mod tests {
         use std::{sync::Arc, thread};
         let behind = Arc::new(Behind::new(|| {}));
         behind.joined();
-        behind.begin(1);
+        let turn = behind.begin(1);
         let reader = {
             let behind = behind.clone();
             thread::spawn(move || {
                 (0..)
-                    .take_while(|i| behind.send_file(piece(1, i * 65_536, 65_536)))
+                    .take_while(|i| behind.send_file(turn, piece(1, i * 65_536, 65_536)))
                     .count()
             })
         };
         while behind.lanes().ahead < READ_AHEAD {
             thread::yield_now();
         }
-        behind.forget(1);
+        behind.forget(1, turn);
         assert_eq!(reader.join().unwrap(), READ_AHEAD / 65_536);
         assert_eq!(behind.next(0), None);
     }
