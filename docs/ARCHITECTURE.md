@@ -165,7 +165,10 @@ devices), `0009_monitoring` (policies, packages, metrics, inventory and alerts),
 `0012_device_groups`, `0013_tasks` (tasks, jobs and their runs, schedules and
 terminal sessions) and `0014_updates` (updates, exclusions and installs), whose counting
 `0015_update_counts` replaces. `0016_companies` drops what companies no longer have:
-types, statuses, favorites, visits, quick notes and sidebars.
+types, statuses, favorites, visits, quick notes and sidebars. `0017` to `0020` are remote
+sessions. `0021_device_storage`, `0022_device_search`, `0023_device_views`,
+`0024_device_sections` (more of the inventory) and `0025_uninstalls` belong to the tables
+and pages of devices.
 
 ## Devices and their agents
 
@@ -204,9 +207,34 @@ one's place. If it has not within 2 minutes, the old one goes on and reports it,
 which writes `device.update_rolled_back`. A manifest that does not verify is reported
 as `device.update_refused`. A version that failed is tried again after 6 hours.
 
+**Uninstalling.** An order to remove Outpost waits in `rmm_uninstalls`, one for a device at
+most, and is sent, signed anew, when it is given and whenever the device connects. An agent
+that does not know it ignores it, and gets it again after updating itself. The agent checks
+that its `outpost-setup` runs and answers that it starts; the server archives the device in
+the transaction that ends the order, and closes its connections. Only that refusal makes the
+agent start the uninstaller, detached, and note the order as carried out. So neither side is
+left with a device that the other has given up.
+
 **Which agents a server has.** The packages carry the binaries and the signed
 manifest in `/usr/share/outpost/agents`, always of the server's own version: a release
 build does not start with others. See `docs/releasing.md` for the key.
+
+## Tables of devices
+
+One list (`db/device_list.rs`) serves the devices, those of a company and those of a group. It
+filters, sorts and pages in the database. A column is one of `model::DeviceColumn`, which
+decides the SQL; whatever a person types is a bound parameter. What the person may see comes
+first, and nothing else widens it.
+
+**Searching.** `GET /rmm/device-search` suggests companies, sites, users, devices, addresses,
+systems and models, at most five of each with their number. Choosing one narrows the list
+down by the same fields. Trigram indexes serve "contains" where `pg_trgm` can be created;
+without it the search works and is slower.
+
+**Views.** A person's own columns, conditions and settings are in `rmm_device_views` and
+nobody else reads them. The list is given a view's id and takes the conditions from the
+database. General and Patching are part of the web UI (`devices/views.ts`), not rows. Which view
+is shown, and what was searched for, is in the address.
 
 ## Monitoring
 
@@ -240,7 +268,10 @@ While anybody watches, the server has the agent send its samples, passes them to
 event streams of the sessions that watch, and stores none.
 
 **Inventory.** The agent sends a hash of it when connecting and every hour, and the
-inventory itself only if the server asks for it because it has another one.
+inventory itself only if the server asks for it because it has another one. Lease times
+change by themselves, so they are sent beside the hash and are not part of it. A section
+that the system has no equivalent for is named as such; one the server never got is from an
+agent that is too old.
 
 **Checks** run in the agent on its own samples, so they need no connection; only Offline
 runs in the server, every 10 seconds, from "last seen" and the hub. An alert opens once a
@@ -613,8 +644,11 @@ data key, with the owning row id as associated data.
 5. `install.sh` fetches the newest package, verifies its checksum, and hands it to
    `apt-get`/`dnf`. Package scripts own all install and upgrade behaviour.
 
-`ci/agent-test.sh` installs, updates, breaks, rolls back and removes real services on
-a runner of each system, compares their inventory with what the system says, and fills a
+`just browser-test` opens pages of the web UI in an installed Chrome or Edge, for what jsdom
+does not lay out: scrolling and hovering.
+
+`ci/agent-test.sh` installs, updates, breaks, rolls back and removes real services, by hand and by the
+server's order, on a runner of each system, compares their inventory with what the system says, and fills a
 volume with and without a connection. `ci/load-test.sh` has 2,000 simulated agents work
 for ten minutes against the packaged server, stay away for five and return, and then
 compares every stored row with what was measured. `ci/load-test.sh BIN tasks` runs a task

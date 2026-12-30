@@ -3,8 +3,8 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md` and `docs/R0.md` to
-`docs/R2A.md` the ones after it;
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md`, `docs/R0.md` to
+`docs/R2A.md` and `docs/UI1.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their
@@ -93,7 +93,8 @@ src/database/migrations  NNNN_name.sql, forward-only
 src/platform/facts   what a device is, how it is doing and what it is made of: facts,
                      measuring, inventory
 src/platform/service services on Windows, macOS and Linux; programs that end with all
-                     they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode
+                     they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode; accounts, shares and
+                     attached devices
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back
@@ -130,7 +131,7 @@ src/rmm/rmm          the RMM component: its routes under /api/v1/rmm
 src/remote/remote    the remote desktop component: its routes under /api/v1/remote
 src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
 src/server/outpost   the binary: config, CLI, tracing, embedded UI
-src/web/app          Vite + React + TypeScript
+src/web/app          Vite + React + TypeScript; browser/ has the tests in a real browser
 src/packaging        systemd unit, sysusers, example config, package scripts;
                      agents/ has the agents' units, plists and install scripts
 ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh,
@@ -159,6 +160,7 @@ just test           Rust tests with cargo-nextest, then doc tests (needs just db
 just prepare        refresh the .sqlx/ offline query cache
 just gen-api        regenerate src/web/app/src/api/schema.d.ts
 just web-test       web app tests in watch mode
+just browser-test   the few web tests that need a real browser (Chrome or Edge)
 just build          web build + static musl binary (Linux)
 just package        .deb, .rpm and SHA256SUMS into dist/ (Linux)
 just package-next   the same build as the next patch version, into dist-next/
@@ -167,6 +169,7 @@ just load-test      2,000 simulated agents against a release build, about 20 min
                     `just load-test tasks` for tasks and terminals, about 2;
                     `just load-test updates` for updates, about 5;
                     `just load-test remote` for remote desktop sessions, about 7
+just measure-tables the tables of devices and their search with 10,000 devices, a minute
 just measure-remote this Windows computer's screen in the viewer, and how long each stage took
 just measure-files  how fast files go in a session, and what that does to the pictures
 ```
