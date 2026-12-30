@@ -568,4 +568,92 @@ mod tests {
             assert!((wide(panel, &monitors) - first).abs() < 1.0, "{panel}");
         }
     }
+
+    /// Where `text` is written in `shape`, the last time that it is.
+    fn written(shape: &egui::Shape, text: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == text => {
+                Some(t.visual_bounding_rect().center())
+            }
+            egui::Shape::Vec(all) => all.iter().rev().find_map(|s| written(s, text)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn what_is_shared_is_chosen_below_its_tile() {
+        let context = Context::default();
+        theme::apply(&context).unwrap();
+        let sharing = State {
+            offers: vec![::capture::Offer {
+                what: Shared::Display(7),
+                name: "Monitor 1".into(),
+            }],
+            now: None,
+        };
+        let (files, shots) = Default::default();
+        let (sessions, facts) = Default::default();
+        let mut strip = Strip {
+            open: Some(VIEW),
+            ..Strip::default()
+        };
+        let mut draw = |events: Vec<egui::Event>| {
+            let about = About {
+                scale: 1.0,
+                monitors: &[],
+                shows: Shows::All,
+                quality: Quality::High,
+                sessions: &sessions,
+                suspended: false,
+                may_restart: true,
+                switches: &[],
+                files: &files,
+                no_files: None,
+                credentials: None,
+                no_credentials: None,
+                sharing: &sharing,
+                no_sharing: None,
+                shots: &shots,
+                no_shots: None,
+                shot_of: 1,
+                facts: &facts,
+                volume: 100,
+            };
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 760.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut wish = None;
+            let mut drawn = context.run_ui(input, |ui| {
+                let wished = show(ui.ctx(), &mut strip, &mut View::default(), &about);
+                wish = wished.or(wish.take());
+            });
+            drawn.textures_delta.clear();
+            (wish, drawn.shapes, strip.open, strip.unfolded)
+        };
+        let mut click = |text: &str| {
+            draw(Vec::new());
+            let (_, shapes, ..) = draw(Vec::new());
+            let found = shapes.iter().rev().find_map(|s| written(&s.shape, text));
+            let pos = found.unwrap();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            draw(vec![egui::Event::PointerMoved(pos)]);
+            draw(vec![button(true)]);
+            let (wish, _, open, unfolded) = draw(vec![button(false)]);
+            assert_eq!(open, Some(VIEW));
+            (wish, unfolded)
+        };
+        let (wish, unfolded) = click("Share My Desktop");
+        assert!(unfolded && matches!(wish, Some(Wish::Share(ShareWish::Look))));
+        let (wish, unfolded) = click("Monitor 1");
+        assert!(!unfolded);
+        assert!(matches!(wish, Some(Wish::Share(ShareWish::Begin(o))) if o.name == "Monitor 1"));
+    }
 }
