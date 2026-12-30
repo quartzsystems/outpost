@@ -174,7 +174,7 @@ bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, T
     FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
     StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped,
     PrintedArrived);
-bodies!(DeviceMessage, device_message: Displays, StreamStarted, FramePart, CursorShape,
+bodies!(DeviceMessage, device_message: Paused, Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
     AllSent, FileOutcome, GoOnFrom, StopTransfer, FileExists, CredentialsState, SoundPart,

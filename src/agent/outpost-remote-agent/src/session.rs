@@ -39,7 +39,8 @@ use wire::{
         AWAY_LIMIT, Abilities, About, Codec, CredentialsState, DeviceKey, DeviceMessage, Ended,
         Frame, Happened, LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder,
         RestartRefused, Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch,
-        SwitchState, Switches, Time, ViewerMessage, What, device_message, relay, viewer_message,
+        SwitchState, Switches, Time, ViewerMessage, What, blob_part, device_message, relay,
+        viewer_message,
     },
 };
 
@@ -284,6 +285,9 @@ async fn talk(
                     Some(Say::Joined(s)) => {
                         // What was meant for before is of no use now.
                         while let Ok(message) = shown.try_recv() {
+                            if helpers.is_from_before(&message) {
+                                continue;
+                            }
                             if let Some(device_message::Body::ShareEnded(_)) = message.body {
                                 helpers.shares(None);
                             }
@@ -330,6 +334,9 @@ async fn talk(
                     }
                 }
                 Some(mut message) = shown.recv() => {
+                    if helpers.is_from_before(&message) {
+                        continue;
+                    }
                     // What was copied has its turn behind the pictures.
                     let message = match message.body.take() {
                         Some(device_message::Body::ClipboardPart(part)) => {
@@ -390,7 +397,10 @@ async fn talk(
                 Ok(Some(Frame::Relay(body))) => match body {
                     relay::Body::Joined(j) => match agreed.enter(j.epoch) {
                         Ok((sealer, o)) => {
-                            opener = Some(o);
+                            if opener.replace(o).is_some() {
+                                // Nobody has said that the one before is gone.
+                                helpers.pause();
+                            }
                             greeted = false;
                             line.joined();
                             line.say(Say::Joined(sealer));
@@ -705,6 +715,9 @@ struct Helpers {
     /// were given up.
     sent: AtomicU64,
     dropped: AtomicU64,
+    /// How often the helper was told to pause and has not yet said that it has:
+    /// what it shows until then is not for a viewer that is back already.
+    pausing: AtomicU32,
 }
 
 impl Helpers {
@@ -721,6 +734,7 @@ impl Helpers {
             last_switches: Mutex::default(),
             sent: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
+            pausing: AtomicU32::new(0),
         }
     }
 
@@ -735,7 +749,39 @@ impl Helpers {
     /// Nobody is watching for now.
     fn pause(&self) {
         *self.start.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        self.tell(ViewerMessage { body: None });
+        let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(helper) = &*current {
+            self.pausing.fetch_add(1, Ordering::Relaxed);
+            let _ = helper.tell.send(ViewerMessage { body: None });
+        }
+    }
+
+    /// Whether the helper said this before it had paused. A picture of which
+    /// the viewer gets only the end would end the session.
+    fn is_from_before(&self, message: &DeviceMessage) -> bool {
+        use device_message::Body;
+        match &message.body {
+            Some(Body::Paused(_)) => {
+                let less = |n: u32| n.checked_sub(1);
+                let _ = self
+                    .pausing
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, less);
+                true
+            }
+            Some(
+                Body::Displays(_)
+                | Body::StreamStarted(_)
+                | Body::FramePart(_)
+                | Body::CursorShape(_)
+                | Body::CursorMoved(_)
+                | Body::Preview(_),
+            ) => self.pausing.load(Ordering::Relaxed) > 0,
+            Some(Body::BlobPart(part)) => {
+                part.kind() == blob_part::Kind::Screenshot
+                    && self.pausing.load(Ordering::Relaxed) > 0
+            }
+            _ => false,
+        }
     }
 
     /// The technician's screen is shown here from now on, or not any more.
@@ -1000,6 +1046,8 @@ impl Helpers {
             let again = true;
             let _ = tell.send(ShareStarted { again, ..shared }.into());
         }
+        // This one was not told to pause.
+        self.pausing.store(0, Ordering::Relaxed);
         *current = Some(Current {
             session,
             tell,
@@ -1029,6 +1077,34 @@ mod tests {
             clipboard: input::clipboard::Pretend::default(),
             ..Pretend::default()
         }))
+    }
+
+    #[test]
+    fn pictures_from_before_a_pause_are_left_out() {
+        let helpers = Helpers::new(Arc::new(stage()), mpsc::channel(1).0);
+        let (tell, told) = blocking::channel();
+        *helpers.current.lock().unwrap() = Some(Current {
+            session: 1,
+            tell,
+            _guard: Box::new(()),
+        });
+        let part = DeviceMessage::from(wire::remote::FramePart::default());
+        let notice = DeviceMessage::from(Notice::default());
+        let paused = DeviceMessage::from(wire::remote::Paused {});
+        assert!(!helpers.is_from_before(&part));
+        // The viewer was gone twice before the helper had paused once.
+        helpers.pause();
+        helpers.pause();
+        assert_eq!(told.try_iter().count(), 2);
+        for _ in 0..2 {
+            assert!(helpers.is_from_before(&part));
+            assert!(!helpers.is_from_before(&notice));
+            assert!(helpers.is_from_before(&paused));
+        }
+        assert!(!helpers.is_from_before(&part));
+        // One that is not asked for changes nothing.
+        assert!(helpers.is_from_before(&paused));
+        assert!(!helpers.is_from_before(&part));
     }
 
     #[tokio::test]

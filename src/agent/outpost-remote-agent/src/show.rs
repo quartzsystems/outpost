@@ -20,8 +20,8 @@ use session::{
 };
 use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Quality, ScreenshotWanted, Side,
-    StartStream, StreamStarted, Usage,
+    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Paused, Quality,
+    ScreenshotWanted, Side, StartStream, StreamStarted, Usage,
 };
 
 use crate::{
@@ -204,6 +204,7 @@ impl Director {
                     self.stop(|_| true);
                     self.shots.clear();
                     self.out.clear();
+                    self.out.now(Paused {});
                     // Whoever comes back has to be told again.
                     self.displays.clear();
                     wanted = None;

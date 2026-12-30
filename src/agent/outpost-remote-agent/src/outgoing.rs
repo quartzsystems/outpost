@@ -44,6 +44,14 @@ struct Waiting {
     ended: bool,
 }
 
+fn was_copied(message: &DeviceMessage) -> bool {
+    match &message.body {
+        Some(Body::ClipboardPart(_)) => true,
+        Some(Body::BlobPart(part)) => part.kind() == Kind::ClipboardPicture,
+        _ => false,
+    }
+}
+
 impl Outgoing {
     /// Its frames are numbered on from `sent`, of which `dropped` were given
     /// up.
@@ -96,11 +104,7 @@ impl Outgoing {
 
     fn copied(&self, parts: impl Iterator<Item = DeviceMessage>) {
         let mut waiting = self.waiting();
-        waiting.behind.retain(|m| match &m.body {
-            Some(Body::ClipboardPart(_)) => false,
-            Some(Body::BlobPart(part)) => part.kind() != Kind::ClipboardPicture,
-            _ => true,
-        });
+        waiting.behind.retain(|m| !was_copied(m));
         waiting.behind.extend(parts);
         self.changed.notify_one();
     }
@@ -179,12 +183,21 @@ impl Outgoing {
         waiting.rate.forget(display);
     }
 
-    /// The viewer is gone, and with it all that was on its way there.
+    /// The viewer is gone, and what was copied before is not for one that comes
+    /// back. Apart from [`Self::clear`], which has its turn only after the
+    /// pictures have stopped: by then the viewer may be back, and something new
+    /// copied.
+    pub fn forget_copied(&self) {
+        self.waiting().behind.retain(|m| !was_copied(m));
+    }
+
+    /// The viewer is gone, and with it all that was on its way there, but for
+    /// what was copied.
     pub fn clear(&self) {
         let mut waiting = self.waiting();
         waiting.parts.clear();
         waiting.sound.clear();
-        waiting.behind.clear();
+        waiting.behind.retain(was_copied);
         waiting.rate.reconnected();
     }
 
@@ -218,5 +231,37 @@ impl Outgoing {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn what_is_copied_once_the_viewer_is_back_is_not_lost() {
+        let out = Outgoing::new(0, 0);
+        let copied = || -> Vec<Vec<u8>> {
+            let waiting = out.waiting();
+            let parts = waiting.behind.iter().filter_map(|m| match &m.body {
+                Some(Body::ClipboardPart(part)) => Some(part.data.to_vec()),
+                _ => None,
+            });
+            parts.collect()
+        };
+        out.text("before".into());
+        out.behind(Blob {
+            kind: Kind::Screenshot,
+            data: vec![1].into(),
+            ..Blob::default()
+        });
+        out.forget_copied();
+        assert!(copied().is_empty());
+        out.text("after".into());
+        out.clear();
+        assert_eq!(copied(), [b"after"]);
+        assert_eq!(out.waiting().behind.len(), 1);
     }
 }

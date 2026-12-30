@@ -203,6 +203,7 @@ impl Actor {
                 self.typing.clear();
                 self.keys.clear();
                 self.hands.release();
+                self.out.forget_copied();
                 Order::Pause
             }
             Some(Body::StartStream(s)) => {

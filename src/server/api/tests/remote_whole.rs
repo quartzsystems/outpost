@@ -1625,3 +1625,82 @@ async fn a_viewer_without_h264_is_sent_our_own_codec(pool: PgPool) {
     options.start.codecs = vec![Codec::Tiles.into()];
     in_our_own(&real, options, "viewer").await;
 }
+
+/// A moving picture in place of the technician's screen, through the system's
+/// own encoder.
+#[cfg(windows)]
+struct Shares;
+
+#[cfg(windows)]
+impl client::share::Screen for Shares {
+    fn open(&self) -> Result<Box<dyn capture::Source>, capture::Error> {
+        Ok(Box::new(capture::pattern::Pattern::new(1920, 1080)))
+    }
+
+    fn encoder(
+        &self,
+        settings: video::Settings,
+        device: Option<&capture::Device>,
+        failed: &[String],
+    ) -> Result<Box<dyn video::Encoder>, video::Error> {
+        video::encoder(settings, device, false, failed)
+    }
+}
+
+#[cfg(windows)]
+static SHARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// What a session takes with nothing on, and with everything: sound, printing,
+/// the technician's screen and files on their way. The device's memory is that
+/// of this program, in which both ends are.
+#[cfg(windows)]
+#[sqlx::test(migrator = "db::MIGRATOR")]
+#[ignore = "measures"]
+async fn measure_everything_on(pool: PgPool) {
+    let (input, held) = (Recorder::default(), Held::default());
+    let sound = sound::Pretend::default();
+    let kit = Encoded(Pretend {
+        desk: Desk::of(&[(1920, 1080)]),
+        input: input.clone(),
+        held: held.clone(),
+        sound: sound.clone(),
+        ..Pretend::default()
+    });
+    let real = Real::with(pool, kit, input).await;
+    let places = tempfile::tempdir().unwrap();
+    let (there, here) = (places.path().join("device"), places.path().join("here"));
+    std::fs::create_dir(&there).unwrap();
+    real.stage.has_files_in(&there);
+    let file = std::fs::File::create(&here).unwrap();
+    file.set_len(8 << 30).unwrap();
+    sound.play(true);
+    for all in [false, true] {
+        let options = real.start(&real.bed.server).await;
+        let (say, commands) = mpsc::unbounded_channel();
+        let tell = say.clone();
+        let (parts, begun) = (Mutex::new(0), Mutex::new(false));
+        let report = headless::view_with(options, 600, LIMIT, say, commands, |event| match event {
+            Event::Sound(_) => *parts.lock().unwrap() += 1,
+            Event::Displays(_) if all && !std::mem::replace(&mut begun.lock().unwrap(), true) => {
+                tell.send(set(Switch::Sound, true)).unwrap();
+                tell.send(set(Switch::Printing, true)).unwrap();
+                let shows = client::share::Shows(Arc::new(Shares));
+                tell.send(Command::Share(Some(shows))).unwrap();
+                let to = there.to_str().unwrap().to_owned();
+                let files = client::Files::Send(vec![here.clone()], to);
+                tell.send(Command::Files(files)).unwrap();
+            }
+            Event::Picture(_) if all => {
+                let seen = held.get().board.as_ref().map_or(0, |b| b.pictures);
+                SHARED.fetch_max(seen, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        })
+        .await;
+        let shared = SHARED.load(std::sync::atomic::Ordering::Relaxed);
+        let parts = parts.into_inner().unwrap();
+        println!("--- everything on: {all}, {parts} parts of sound, {shared} shared\n{report}");
+        assert_eq!((parts > 0, shared > 0), (all, all));
+        real.reason().await;
+    }
+}

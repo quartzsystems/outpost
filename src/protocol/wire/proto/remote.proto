@@ -459,12 +459,17 @@ message DeviceMessage {
     FileExists file_exists = 39;
     CredentialsState credentials_state = 40;
     SoundPart sound_part = 45;
+    // Only from the device's helper to its service, once nobody is watching:
+    // whatever is shown after this is for whoever comes next.
+    Paused paused = 46;
     // About the technician's own screen, which is shown here.
     FrameSeen share_seen = 50;
     KeyFrameWanted share_key_frame_wanted = 51;
     ShareEnded share_ended = 52;
   }
 }
+
+message Paused {}
 
 // Said at the start, and whenever the desktop changes: before anything that is
 // shown of it.

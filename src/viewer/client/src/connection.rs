@@ -797,8 +797,8 @@ impl Coming {
                 | Body::FileExists(_)
                 | Body::StopTransfer(_)),
             ) => files.tell(transfers::Do::Heard(body, receipt)),
-            // Something newer than this viewer.
-            None => {}
+            // Something newer than this viewer, or not for it.
+            Some(Body::Paused(_)) | None => {}
         }
         Ok(None)
     }
