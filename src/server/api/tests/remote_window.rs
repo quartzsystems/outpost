@@ -217,7 +217,8 @@ async fn what_is_typed_in_the_window_reaches_the_device(pool: PgPool) {
     }
     assert!(!person.types(Duration::from_secs(1)).await, "it was freed");
     person.clicks_picture(&main).await;
-    assert!(person.types(SOON).await, "a click takes it again");
+    // A viewer that draws without a graphics adapter takes a moment to notice.
+    assert!(person.types_at_last().await, "a click takes it again");
 }
 
 #[sqlx::test(migrator = "db::MIGRATOR")]

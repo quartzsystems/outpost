@@ -4,8 +4,8 @@
 
 //! File Explorer itself is asked: which folder its windows show and what the
 //! items in them are, through the interfaces it has for that. Which item is at
-//! the point is known to UI Automation only, by its place in the list and its
-//! name; both have to agree with what Explorer says.
+//! the point is known to UI Automation only, by its name and mostly its place in
+//! the list; they have to agree with what Explorer says.
 //!
 //! What Explorer answers is worked out in Explorer, for whoever is signed in.
 //! Nothing here may turn an item into a path by itself: this process belongs
@@ -53,6 +53,9 @@ const ANSWERS_WITHIN_MS: u32 = 700;
 /// The item at a point is this far above what is pointed at: its icon, its
 /// name or one of its columns.
 const ABOVE: usize = 4;
+/// In a folder with more items than these none is looked for by its name: there
+/// is not the time.
+const SEARCHED: i32 = 1000;
 /// Of a drive on the network, which only the person signed in has.
 const DRIVE_REMOTE: u32 = 4;
 
@@ -101,7 +104,10 @@ fn look(at: POINT) -> Result<Below> {
     let desktop = match class_of(top).as_str() {
         "Progman" | "WorkerW" => true,
         "CabinetWClass" => false,
-        _ => return Ok(Below::Nowhere),
+        other => {
+            tracing::debug!(window = other, "this is not File Explorer's");
+            return Ok(Below::Nowhere);
+        }
     };
     // Its folders have places of their own, beside the folder that is shown.
     if !desktop && class_of(window) == "SysTreeView32" {
@@ -245,20 +251,40 @@ impl View {
         Ok(String::from_utf16_lossy(&name[..length]))
     }
 
-    /// The item that is pointed at, if it is certain which one that is.
+    /// The item that is pointed at, if it is certain which one that is: the one
+    /// at its place, if that has its name, or the only one of that name.
     fn item(&self, pointed: &Pointed) -> Result<Option<Item>> {
-        let Some(place) = pointed.place else {
-            return Ok(None);
-        };
-        // SAFETY: calls of an interface that is live.
-        let item = unsafe {
-            if place >= self.view.ItemCount(SVGIO_ALLVIEW)? {
+        // SAFETY: a call of an interface that is live.
+        let count = unsafe { self.view.ItemCount(SVGIO_ALLVIEW) }?;
+        if let Some(place) = pointed.place.filter(|p| (0..count).contains(p)) {
+            let item = self.at_place(place)?;
+            if self.name(item.0, SHGDN_NORMAL)? == pointed.name {
+                return Ok(Some(item));
+            }
+        }
+        let mut found = None;
+        for place in 0..count.min(SEARCHED) {
+            let item = self.at_place(place)?;
+            if self.name(item.0, SHGDN_NORMAL)? != pointed.name {
+                continue;
+            }
+            if found.is_some() {
+                tracing::debug!("two items have the name of what is there");
                 return Ok(None);
             }
-            Item(self.view.Item(place)?)
-        };
-        let is_it = self.name(item.0, SHGDN_NORMAL)? == pointed.name;
-        Ok(is_it.then_some(item))
+            found = Some(item);
+        }
+        if found.is_none() || count > SEARCHED {
+            let has_place = pointed.place.is_some();
+            tracing::debug!(count, has_place, "it is not certain which item is there");
+            return Ok(None);
+        }
+        Ok(found)
+    }
+
+    fn at_place(&self, place: i32) -> Result<Item> {
+        // SAFETY: a call of an interface that is live.
+        unsafe { self.view.Item(place) }.map(Item)
     }
 
     /// Where an item is, if it is a real folder.

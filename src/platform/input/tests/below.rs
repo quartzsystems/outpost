@@ -144,6 +144,12 @@ fn a_drop_goes_where_explorer_says() {
         eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
         return;
     }
+    // Why it is nowhere is all there is to go by when this fails.
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .init();
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let shown = real(dir.path()).join("Dropped here # 100% ü");

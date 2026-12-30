@@ -405,7 +405,7 @@ Files that are dropped onto the picture go where they are dropped. The viewer fi
 is at that pixel, and the helper answers with a folder or with nothing: it asks File Explorer
 itself, through the interfaces of its windows, and has every path worked out there, since the
 helper belongs to the system, whose desktop is another one. Which item of a list is pointed at is known to UI
-Automation, and has to agree with what Explorer says of it. Whatever is not certain counts as
+Automation by name and place, and has to agree with what Explorer says of it. Whatever is not certain counts as
 nowhere, as does no answer within a second, and the viewer then asks for the folder. Only the
 folder's path travels, inside the session, and the service writes the files as it does all others.
 
