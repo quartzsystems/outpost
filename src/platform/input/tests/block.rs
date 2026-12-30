@@ -54,9 +54,12 @@ fn is_for_a_runner() -> bool {
     is
 }
 
+/// Fails where this thread's desktop is not the one that is shown.
 fn cursor() -> (i32, i32) {
+    service::desktop::follow().unwrap();
     let mut at = POINT::default();
-    assert_ne!(unsafe { GetCursorPos(&raw mut at) }, 0);
+    let done = unsafe { GetCursorPos(&raw mut at) };
+    assert_ne!(done, 0, "{}", std::io::Error::last_os_error());
     (at.x, at.y)
 }
 

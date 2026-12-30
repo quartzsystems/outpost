@@ -382,9 +382,9 @@ log as well, whatever ended it.
 Blocking is held twice, since `BlockInput` alone lets some laptops' touchpads through: beside it
 the helper has a keyboard hook and a mouse hook that drop whatever does not carry the
 technician's mark. Whether the block still holds is found out without touching it: ten times a
-second the helper sends the release of a key that no keyboard has. While Windows blocks, no hook
-sees that; once one does, the block was lifted, by Ctrl+Alt+Del at the device, and the helper
-gives up its hooks as well and says so.
+second another thread of the helper sends the release of a key that no keyboard has. While
+Windows blocks, it does not take that, and says so; once it does, the block was lifted, by
+Ctrl+Alt+Del at the device, and the helper gives up its hooks as well and says so.
 
 **What travels behind the pictures.** Files, copied pictures, screenshots and printed pages
 share the sealed channel with the screen and may not make it wait. Pictures, input and sound

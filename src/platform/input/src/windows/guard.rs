@@ -10,8 +10,8 @@
 //! thread notices when Windows' block is over, as after Ctrl+Alt+Del. There is
 //! no question to ask Windows for that, and blocking again to see whether it
 //! works would be more than a question. So it now and then lets go of a key
-//! that no keyboard has: while the block holds, Windows drops that. If it
-//! comes by here, the block is gone.
+//! that no keyboard has: while another thread blocks the input, Windows does
+//! not take that, and says so. Once it takes it, the block is gone.
 
 #![allow(unsafe_code)]
 
@@ -82,9 +82,8 @@ fn drops(mark: usize) -> bool {
             return true;
         };
         if let Some(shared) = &*shared {
-            if mark == PROBE {
-                shared.lifted.store(true, Ordering::Release);
-            } else {
+            // Windows shows even what it does not take.
+            if mark != PROBE {
                 shared.stopped.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -143,8 +142,9 @@ impl Drop for Hooks {
     }
 }
 
-/// Lets go of a key that nobody has pressed and no keyboard has.
-fn probe() {
+/// Lets go of a key that nobody has pressed and no keyboard has. Whether
+/// Windows takes it, which it does unless another thread blocks the input.
+fn probe() -> bool {
     let ki = KEYBDINPUT {
         wVk: NO_KEY,
         wScan: 0,
@@ -156,15 +156,13 @@ fn probe() {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki },
     };
-    // SAFETY: one live structure of that size. That Windows does not take it
-    // is what is hoped for.
-    unsafe {
-        SendInput(
-            1,
-            &raw const input,
-            i32::try_from(size_of::<INPUT>()).unwrap_or(0),
-        )
-    };
+    sends(&input)
+}
+
+fn sends(input: &INPUT) -> bool {
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    // SAFETY: one live structure of that size.
+    unsafe { SendInput(1, input, size) == 1 }
 }
 
 /// Drops all input that is not this session's, for as long as it is there.
@@ -249,17 +247,13 @@ fn keep(shared: &Arc<Shared>, say: &mpsc::Sender<io::Result<u32>>) {
             // The ones before go only when these are there.
             hooks = Hooks::new().ok().or(hooks);
         }
-        if shared.armed.load(Ordering::Acquire) {
-            probe();
-        }
-        if shared.lifted.load(Ordering::Acquire) {
+        if shared.armed.load(Ordering::Acquire) && probe() {
+            shared.lifted.store(true, Ordering::Release);
             break;
         }
         if !told && shared.stopped.load(Ordering::Relaxed) > 0 {
             told = true;
-            tracing::info!(
-                "Windows lets input of this device through its block: it is stopped here"
-            );
+            tracing::info!("somebody uses this device's own keyboard or mouse: it is stopped");
         }
     }
     drop(hooks);
@@ -278,7 +272,15 @@ mod tests {
 
     use std::time::Duration;
 
-    use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::{
+            Input::KeyboardAndMouse::{
+                BlockInput, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, VIRTUAL_KEY,
+            },
+            WindowsAndMessaging::GetCursorPos,
+        },
+    };
 
     use super::*;
     use crate::{Act, Input};
@@ -294,6 +296,62 @@ mod tests {
         hands.act(Act::Move { x, y: 200 }).unwrap();
         thread::sleep(Duration::from_millis(30));
         cursor() == (x, 200)
+    }
+
+    fn key(flags: u32) -> INPUT {
+        let ki = KEYBDINPUT {
+            wVk: VIRTUAL_KEY::from(NO_KEY),
+            dwFlags: flags,
+            ..KEYBDINPUT::default()
+        };
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki },
+        }
+    }
+
+    /// What the look is built on: whether Windows takes what another thread
+    /// sends. What the hooks see of it is only said, for whoever changes this.
+    #[test]
+    fn windows_takes_nothing_from_others_while_it_blocks() {
+        if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
+            eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
+            return;
+        }
+        let guard = Guard::new().unwrap();
+        let seen = || {
+            thread::sleep(Duration::from_millis(30));
+            guard.shared.stopped.load(Ordering::Relaxed)
+        };
+        for blocked in [false, true, false] {
+            // SAFETY: takes a yes or no. Off when it is off is no success.
+            unsafe { BlockInput(i32::from(blocked)) };
+            let mi = MOUSEINPUT {
+                dx: 1,
+                dwFlags: MOUSEEVENTF_MOVE,
+                ..MOUSEINPUT::default()
+            };
+            let moves = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 { mi },
+            };
+            for (what, input) in [
+                ("pressed", key(0)),
+                ("let go", key(KEYEVENTF_KEYUP)),
+                ("moved", moves),
+            ] {
+                let before = seen();
+                let taken = thread::scope(|s| s.spawn(|| sends(&input)).join().unwrap());
+                let seen = seen() - before;
+                eprintln!("blocked: {blocked}, {what}: taken {taken}, seen {seen} times");
+            }
+            let looks: Vec<bool> = thread::scope(|s| {
+                s.spawn(|| (0..20).map(|_| probe()).collect())
+                    .join()
+                    .unwrap()
+            });
+            assert!(looks.iter().all(|taken| *taken != blocked), "{looks:?}");
+        }
     }
 
     /// As where Windows' own block stops nothing: that is not on here. Takes the
