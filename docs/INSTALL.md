@@ -448,7 +448,13 @@ Agent** whether its screen can be shown now. What happens depends on what draws 
   login or lock screen it types only the password: choose the user there first.
 - **Lock Screen**: use the desktop's own keys, mostly Super+L.
 - There is no safe mode, and no remote printing yet.
-- Pictures are encoded by the processor, as **Outpost Tiles**.
+- Pictures are encoded by the graphics adapter, as **H.264**, where the system has VA-API with a
+  driver that encodes: `libva2`, `libva-drm2` and `mesa-va-drivers` or `intel-media-va-driver` on
+  Debian and Ubuntu, `libva` and `mesa-va-drivers` or `libva-intel-media-driver` on Fedora. Some
+  distributions leave H.264 out of these packages and have it in others: `vainfo` lists
+  `VAProfileH264` with `VAEntrypointEncSlice` or `VAEntrypointEncSliceLP` where it is there. NVIDIA's own
+  driver has none. Without it the processor encodes them, as **Outpost Tiles**, which needs nothing
+  installed. **Statistics** in the viewer says which of them a session uses.
 - The logs: `journalctl -u outpost-remote-agent`. Its sessions run in a unit of their own,
   `outpost-remote-agent-worker`, which has the rights to reach desktops and files that the
   service itself does not.

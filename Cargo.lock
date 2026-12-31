@@ -896,6 +896,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cros-codecs"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80f7441b4f31c17b6b6b7f57f6c202944aad11d0ab23739a9ff88d8d34dec621"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "crossbeam-queue"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5759,6 +5768,8 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "capture",
+ "cros-codecs",
+ "libloading 0.9.1",
  "miniz_oxide 0.9.1",
  "openh264",
  "thiserror 2.0.27",

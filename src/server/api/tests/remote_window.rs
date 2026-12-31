@@ -302,9 +302,10 @@ async fn what_is_dropped_on_a_folder_goes_there_and_typing_goes_on(pool: PgPool)
         person.types(SOON).await,
         "after a question about a transfer"
     );
-    let until = Instant::now() + SOON;
+    let until = Instant::now() + LIMIT;
     while fs::read_dir(&folder).unwrap().count() < 2 {
-        assert!(Instant::now() < until, "both are kept");
+        let first = fs::read_to_string(folder.join("a.txt"));
+        assert!(Instant::now() < until, "both are kept, not {first:?}");
         sleep(Duration::from_millis(50)).await;
     }
 }

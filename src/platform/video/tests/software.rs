@@ -3,7 +3,8 @@
 // root directory of this project.
 
 //! What the encoders of devices make is read without any help of the system's.
-//! The streams in `h264` are the test pattern, as Windows' encoders wrote it:
+//! The streams in `h264` are the test pattern, as encoders of Windows and one of
+//! Linux wrote it:
 //! for each picture its number, its size and what it was encoded to.
 
 #![cfg(feature = "openh264")]
@@ -49,7 +50,7 @@ fn what_devices_encode_is_read_picture_by_picture() {
         let stream = fs::read(&path).unwrap();
         let pictures = pictures(&stream);
         assert_eq!(pictures.len(), 12);
-        let mut decoder = decoder(Codec::H264, SIZE.0, SIZE.1, None).unwrap();
+        let mut decoder = decoder(Codec::H264, SIZE.0, SIZE.1, None, true).unwrap();
         let began = Instant::now();
         for (number, data) in &pictures {
             // None is held back for the next one.
@@ -58,7 +59,7 @@ fn what_devices_encode_is_read_picture_by_picture() {
         }
         eprintln!("{} in {:?}", path.display(), began.elapsed());
         // From a picture that stands alone it begins anew.
-        let mut decoder = video::decoder(Codec::H264, SIZE.0, SIZE.1, None).unwrap();
+        let mut decoder = video::decoder(Codec::H264, SIZE.0, SIZE.1, None, true).unwrap();
         for (number, data) in &pictures[8..] {
             assert_eq!(shows(&mut *decoder, data), Some(*number));
         }

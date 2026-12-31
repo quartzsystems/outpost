@@ -269,7 +269,12 @@ impl H264Decoder {
             return Err(Error("the picture is smaller than it should be".into()));
         }
         let read = |bytes: &[u8], row| {
-            Pixels::Memory(Arc::new(from_nv12(bytes, row, h, self.width, self.height)))
+            Pixels::Memory(Arc::new(from_nv12(
+                [bytes, &bytes[row * h..]],
+                [row; 2],
+                self.width,
+                self.height,
+            )))
         };
         if let Ok(flat) = buffer.cast::<IMF2DBuffer>() {
             let (mut start, mut pitch) = (std::ptr::null_mut(), 0);

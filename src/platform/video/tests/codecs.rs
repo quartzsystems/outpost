@@ -52,7 +52,7 @@ fn round_trip(
     to: Option<&Device>,
 ) {
     let mut pattern = Pattern::new(width, height);
-    let mut decoder = decoder(Codec::H264, width, height, to).unwrap();
+    let mut decoder = decoder(Codec::H264, width, height, to, false).unwrap();
     let (mut encoding, mut decoding) = (Duration::ZERO, Duration::ZERO);
     let (mut bytes, mut keys, mut worst) = (0, Vec::new(), 0.0f64);
     for i in 0..PICTURES {
@@ -157,7 +157,7 @@ fn software_encodes_pictures_on_the_adapter() {
 
 #[test]
 fn nonsense_is_refused_and_does_no_harm() {
-    let mut decoder = decoder(Codec::H264, 640, 360, None).unwrap();
+    let mut decoder = decoder(Codec::H264, 640, 360, None, false).unwrap();
     for length in [0, 1, 5, 4000] {
         let _ = decoder.decode(&vec![0x5a; length]);
     }

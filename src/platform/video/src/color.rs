@@ -21,7 +21,7 @@ fn clamp(v: i32) -> u8 {
 }
 
 /// Rounds up to what video can have: its colors are shared by four pixels.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn even(v: u32) -> u32 {
     v.next_multiple_of(2)
 }
@@ -32,20 +32,20 @@ fn threads(rows: usize) -> usize {
 }
 
 /// One pixel's brightness.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn luma(p: [u8; 4]) -> u8 {
     let [b, g, r, _] = p.map(i32::from);
     clamp(((47 * r + 157 * g + 16 * b + 128) >> 8) + 16)
 }
 
 /// The size in bytes of an NV12 picture whose rows are `row` bytes.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn nv12_size(row: usize, height: u32) -> usize {
     row * height as usize * 3 / 2
 }
 
 /// Writes a picture as NV12 of the next even size, without gaps.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn to_nv12(from: &Bitmap, to: &mut [u8]) {
     let (width, height) = (from.width as usize, from.height as usize);
     let (w, h) = (width.next_multiple_of(2), height.next_multiple_of(2));
@@ -124,14 +124,13 @@ fn rows(width: u32, height: u32, row: impl Fn(usize, &mut [[u8; 4]]) + Sync) -> 
     bitmap
 }
 
-/// Reads an NV12 picture whose rows are `row` bytes and whose colors begin
-/// after `rows` of them.
-#[cfg(any(windows, test))]
-pub fn from_nv12(from: &[u8], row: usize, lines: usize, width: u32, height: u32) -> Bitmap {
-    let (y_plane, uv_plane) = from.split_at(row * lines);
+/// Reads an NV12 picture whose rows of brightness and of colors have so many
+/// bytes each.
+#[cfg(any(windows, target_os = "linux", test))]
+pub fn from_nv12(planes: [&[u8]; 2], row: [usize; 2], width: u32, height: u32) -> Bitmap {
     rows(width, height, |y, to| {
-        let light = &y_plane[y * row..];
-        let color = &uv_plane[y / 2 * row..];
+        let light = &planes[0][y * row[0]..];
+        let color = &planes[1][y / 2 * row[1]..];
         for (x, to) in to.iter_mut().enumerate() {
             *to = pixel(light[x], color[x & !1], color[x | 1]);
         }
@@ -170,7 +169,7 @@ mod tests {
             let (w, h) = (even(width) as usize, even(height));
             let mut nv12 = vec![0; nv12_size(w, h)];
             to_nv12(&bitmap, &mut nv12);
-            let back = from_nv12(&nv12, w, h as usize, width, height);
+            let back = from_nv12([&nv12, &nv12[w * h as usize..]], [w; 2], width, height);
             for (a, b) in bitmap.data.iter().zip(&back.data) {
                 assert!(a.abs_diff(*b) <= 4, "{a} {b} at {width} x {height}");
             }

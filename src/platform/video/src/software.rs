@@ -10,10 +10,11 @@ use std::sync::Arc;
 use capture::Pixels;
 use openh264::{OpenH264API, decoder::DecoderConfig, formats::YUVSource};
 
-use crate::{Decoder, Error, color};
+use crate::{Decoder, Error, color, units::Flat};
 
 pub struct Software {
     decoder: openh264::decoder::Decoder,
+    order: Flat,
     /// Of the stream, which may be less than the video has.
     width: u32,
     height: u32,
@@ -25,6 +26,7 @@ impl Software {
         openh264::decoder::Decoder::with_api_config(api, DecoderConfig::new())
             .map(|decoder| Self {
                 decoder,
+                order: Flat::default(),
                 width,
                 height,
             })
@@ -44,7 +46,7 @@ impl Decoder for Software {
     fn decode(&mut self, data: &[u8]) -> Result<Option<Pixels>, Error> {
         let decoded = self
             .decoder
-            .decode(data)
+            .decode(&self.order.read(data))
             .map_err(|e| Error(format!("decoding H.264: {e}")))?;
         let Some(decoded) = decoded else {
             return Ok(None);

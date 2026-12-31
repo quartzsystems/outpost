@@ -143,7 +143,7 @@ impl Shower {
             Codec::Tiles => video::Codec::Tiles,
             _ => video::Codec::Plain,
         };
-        let decoder = video::decoder(codec, width, height, None).map_err(|e| e.0)?;
+        let decoder = video::decoder(codec, width, height, None, false).map_err(|e| e.0)?;
         self.decoder = Some(decoder);
         self.assembler = Assembler::default();
         self.waits = true;

@@ -6,16 +6,21 @@
 //!
 //! H.264 through the system's own codecs: on Windows Media Foundation, with
 //! the graphics adapter's encoders and decoders first and Microsoft's own
-//! after them. Where there is none, Outpost's own takes its place ([`tiles`]),
+//! after them; on Linux VA-API, which is the graphics adapter's. Where there is
+//! none, Outpost's own takes its place ([`tiles`]),
 //! which needs nothing of the system. Where the system reads no H.264, the feature
 //! `openh264` does, which is for the viewer. [`Plain`] leaves pictures as they are,
 //! for tests on every system.
 
-#[cfg(any(windows, feature = "openh264", test))]
+#[cfg(any(windows, target_os = "linux", feature = "openh264", test))]
 mod color;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(feature = "openh264")]
 mod software;
 pub mod tiles;
+#[cfg(any(target_os = "linux", feature = "openh264"))]
+mod units;
 #[cfg(windows)]
 mod windows;
 
@@ -140,7 +145,9 @@ impl Decoder for Plain {
 pub fn encoders() -> Vec<(String, bool)> {
     #[cfg(windows)]
     return windows::encoders();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::encoders();
+    #[cfg(not(any(windows, target_os = "linux")))]
     Vec::new()
 }
 
@@ -154,7 +161,9 @@ pub fn encoder(
 ) -> Result<Box<dyn Encoder>, Error> {
     #[cfg(windows)]
     return windows::encoder(settings, device, software, failed);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::encoder(settings, device, software, failed);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (settings, device, software, failed);
         Err(Error("not on this system yet".into()))
@@ -162,21 +171,26 @@ pub fn encoder(
 }
 
 /// A decoder for pictures of this size, which it leaves on `device` if there
-/// is one and that can decode.
+/// is one and that can decode. `software`: not with a graphics adapter.
 pub fn decoder(
     codec: Codec,
     width: u32,
     height: u32,
     device: Option<&Device>,
+    software: bool,
 ) -> Result<Box<dyn Decoder>, Error> {
     match codec {
         Codec::Plain => Ok(Box::new(Plain::new(width, height))),
         Codec::Tiles => Ok(Box::new(tiles::TileDecoder::new(width, height)?)),
         #[cfg(windows)]
-        Codec::H264 => windows::decoder(width, height, device),
+        Codec::H264 => windows::decoder(width, height, device.filter(|_| !software)),
         #[cfg(not(windows))]
         Codec::H264 => {
-            let _ = device;
+            let _ = (device, software);
+            #[cfg(target_os = "linux")]
+            if !software && let Ok(decoder) = linux::decoder(width, height) {
+                return Ok(decoder);
+            }
             #[cfg(feature = "openh264")]
             return Ok(Box::new(software::Software::new(width, height)?));
             #[cfg(not(feature = "openh264"))]

@@ -1158,9 +1158,14 @@ impl Kit for Encoded {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
+    // Linux has only what its adapter does.
+    if cfg!(not(windows)) && std::env::var_os("OUTPOST_TEST_ADAPTER").is_none() {
+        eprintln!("skipped: OUTPOST_TEST_ADAPTER is not set");
+        return;
+    }
     let input = Recorder::default();
     let kit = Encoded(Pretend {
         desk: Desk::of(&[(1280, 720)]),
@@ -1170,7 +1175,12 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         ..Pretend::default()
     });
     let real = Real::with(pool, kit, input).await;
-    for software in [true, false] {
+    let all: &[bool] = if cfg!(windows) {
+        &[true, false]
+    } else {
+        &[false]
+    };
+    for &software in all {
         let mut options = real.start(&real.bed.server).await;
         options.start.software = software;
         let report = headless::view(options, 90, LIMIT).await;

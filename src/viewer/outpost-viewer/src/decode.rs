@@ -28,7 +28,7 @@ pub enum Work {
 pub fn codecs(no_h264: bool) -> Vec<i32> {
     // Windows' decoder settles what kind of thread it is asked on, for good, and
     // the one that has the windows has to be of the other kind.
-    let looks = || video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+    let looks = || video::decoder(video::Codec::H264, 1280, 720, None, false).is_ok();
     let has = !no_h264 && thread::spawn(looks).join().unwrap_or(false);
     let h264 = has.then_some(Codec::H264);
     h264.into_iter()
@@ -133,7 +133,7 @@ fn decode(works: &Receiver<Work>, mut bench: Box<dyn Bench>, tell: &impl Fn(Made
                     }
                 };
                 let device = if in_memory { None } else { bench.device() };
-                match video::decoder(codec, stream.width, stream.height, device) {
+                match video::decoder(codec, stream.width, stream.height, device, in_memory) {
                     Ok(made) => {
                         tell(Made::Decoder {
                             display: stream.display,

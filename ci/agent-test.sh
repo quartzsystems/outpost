@@ -52,8 +52,20 @@ fail() {
 
 show_logs() {
   echo "--- server"; tail -n 30 "$work/server.log" || true
+  if [ -e "$work/session" ]; then echo "--- the viewer"; tail -n 30 "$work/session"; fi
   case "$system" in
-    linux) journalctl --no-pager -n 40 -u outpost-agent -u outpost-remote-agent || true ;;
+    linux)
+      journalctl --no-pager -n 40 -u outpost-agent -u outpost-remote-agent || true
+      # Who signs in at the login screen, and what became of their desktop.
+      if id pat > /dev/null 2>&1; then
+        echo "--- the desktop"
+        loginctl list-sessions --no-legend || true
+        ps -u pat -o pid,args || true
+        ls -la /home/pat /home/pat/.config || true
+        tail -n 40 /home/pat/.xsession-errors /var/log/lightdm/lightdm.log || true
+        journalctl --no-pager -n 40 _UID="$(id -u pat)" || true
+      fi
+      ;;
     macos) tail -n 40 "/Library/Application Support/Outpost/"*.log || true ;;
     windows) tail -n 40 /c/ProgramData/Outpost/*.log || true ;;
   esac
@@ -1063,7 +1075,7 @@ technician_comes() {
 opens_viewer() {
   local link window
   link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
-  DISPLAY=:99 HOME="$work/home" "$work/outpost-viewer" "$link" --seconds 90 > "$work/session" 2>&1 &
+  DISPLAY=:99 HOME="$work/home" OUTPOST_LOG=outpost_viewer=debug "$work/outpost-viewer" "$link" --seconds 90 > "$work/session" 2>&1 &
   technicians+=("$!")
   until_it 20 "the viewer's window is there" viewer_window
   window="$(viewer_window | tail -n 1)"

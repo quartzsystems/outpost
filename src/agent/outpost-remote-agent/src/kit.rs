@@ -55,7 +55,7 @@ pub trait Kit: Send + Sync {
     fn can(&self, what: Can) -> Result<(), String>;
     /// What of the technician's own screen it can decode. It may take a while.
     fn decodes(&self) -> Vec<Codec> {
-        let h264 = video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+        let h264 = video::decoder(video::Codec::H264, 1280, 720, None, false).is_ok();
         let h264 = h264.then_some(Codec::H264);
         h264.into_iter().chain([Codec::Tiles]).collect()
     }

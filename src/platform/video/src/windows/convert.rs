@@ -387,7 +387,12 @@ mod tests {
             held: back.hold(),
         };
         let theirs_back = Pixels::Texture(screen).to_memory().unwrap();
-        let ours_back = from_nv12(&theirs, row, height as usize, width, height);
+        let ours_back = from_nv12(
+            [&theirs, &theirs[row * height as usize..]],
+            [row; 2],
+            width,
+            height,
+        );
         for (i, color) in colors.iter().enumerate() {
             let x = i * 32 + 16;
             let (y, uv) = (32 * row + x, (height as usize + 16) * row + x);

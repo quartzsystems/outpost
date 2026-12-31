@@ -284,7 +284,7 @@ fn look(
                     Codec::Tiles => video::Codec::Tiles,
                     _ => video::Codec::Plain,
                 };
-                match video::decoder(codec, stream.width, stream.height, None) {
+                match video::decoder(codec, stream.width, stream.height, None, false) {
                     Ok(d) => {
                         report.decoder = d.name();
                         decoders.insert(stream.display, (d, 0));

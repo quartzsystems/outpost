@@ -57,6 +57,8 @@ All notable changes to Outpost are recorded here. Add entries under
 - **Remote desktop to Linux devices with Wayland** (GNOME and KDE Plasma), once somebody at the device
   has allowed it: the desktop asks them the first time and remembers the answer. The viewer
   says what it waits for.
+- Linux devices whose graphics adapter encodes H.264 through VA-API do, and the viewer for Linux has
+  the adapter decode where it can. Without either they do as before.
 - **Share My Desktop** from a Linux computer with Wayland, whose desktop asks what to show.
 - The viewer's packages for Linux ask for the libraries it needs, and the viewer names one
   that is missing instead of just ending.

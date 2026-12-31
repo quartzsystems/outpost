@@ -63,7 +63,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
 | `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none; an X server's screen and windows through shared memory on Linux; and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
-| `platform/video` | H.264 through the system's codecs, hardware first (Media Foundation on Windows); reading it without the system's help (OpenH264, only its decoder, where the feature `openh264` is on: in the viewer for Linux); Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
+| `platform/video` | H.264 through the system's codecs, hardware first (Media Foundation on Windows, VA-API on Linux, whose libraries are looked for when it runs); reading it without the system's help (OpenH264, only its decoder, where the feature `openh264` is on: in the viewer for Linux); Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
 | `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard: Windows, X servers (XTest, device grabs, selections), Wayland desktops through their portal, and the clipboard of a Wayland window; and one that only writes down what it was told | `platform/service`, `platform/portal` |
 | `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback, or the monitor of a PulseAudio or PipeWire output); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
 | `platform/window` | What the viewer's window needs of the system: the keys that the system would keep, pictures shared between two graphics interfaces (Windows), windows to be shown to somebody else, printing a PDF, and opening a folder or an address | `platform/capture`, `platform/portal` |
@@ -526,6 +526,13 @@ tiles, only those that changed are sent, and each is kept exactly if it is text 
 made coarser if it is not. The session's record says which side lacks H.264. The frame is cut into parts of 32 KB, sealed and sent. The viewer decodes it on
 its adapter and draws that texture. A picture that stands still is sent a few times more,
 sharper each time, and then nothing is sent. The cursor travels by itself.
+
+On Linux pictures pass through main memory, from the X server or PipeWire to the adapter, which
+encodes them through VA-API. There is no encoder of the processor's there: Outpost's own codec takes
+its place. Drivers differ in what they write themselves, so the sequence's parameters are always
+written anew, with the colors and with the promise that no picture is held back, and each picture's
+number is checked: one a driver has lost is encoded again as one that stands alone. The viewer
+decodes on the adapter as well, and with OpenH264 where it cannot.
 
 **Rate.** The viewer says when it has a frame; one that took longer than the quickest lately
 has waited somewhere. When frames wait the helper lowers quality, then frames per second,
