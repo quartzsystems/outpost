@@ -273,11 +273,9 @@ async fn a_desktop_that_becomes_a_server_gives_its_policy_up(pool: PgPool) {
         })
         .await
         .unwrap();
-        let (_, content) = told(&mut c, &device).await;
-        assert_eq!(
-            content.settings.is_empty(),
-            device_type == wire::DeviceType::Server
-        );
+        // What it was told at first may come a second time before this.
+        let gives_up = device_type == wire::DeviceType::Server;
+        while told(&mut c, &device).await.1.settings.is_empty() != gives_up {}
     }
 }
 

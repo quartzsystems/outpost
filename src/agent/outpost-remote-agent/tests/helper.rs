@@ -242,6 +242,12 @@ fn on_top(server: &RustConnection) -> Vec<u32> {
     all.into_iter().filter(is_ours).collect()
 }
 
+/// `None` once it is gone.
+fn size(server: &RustConnection, window: u32) -> Option<(u16, u16)> {
+    let at = server.get_geometry(window).unwrap().reply().ok()?;
+    Some((at.width, at.height))
+}
+
 /// The one window that was not there before, once it is.
 fn appears(server: &RustConnection, before: &[u32]) -> u32 {
     let until = Instant::now() + WITHIN;
@@ -300,6 +306,7 @@ fn whoever_is_there_is_asked_and_told() {
         allow_unanswered: false,
     })));
     let question = appears(&server, &before);
+    let asked = size(&server, question).unwrap();
     // Another window does not stay on top of it.
     let root = server.setup().roots[0].root;
     let cover = server.generate_id().unwrap();
@@ -323,7 +330,11 @@ fn whoever_is_there_is_asked_and_told() {
         banner: true,
         may_end: true,
     })));
-    waits_for("closed", || !on_top(&server).contains(&question));
+    // By its size: the banner's window may be given the same number.
+    waits_for("closed", || {
+        let sizes = on_top(&server).into_iter().map(|w| size(&server, w));
+        !sizes.flatten().any(|s| s == asked)
+    });
     let banner = appears(&server, &before);
     clicks_until(&mut helper, &server, banner, &[What::Ended(true)]);
     helper.child.kill().unwrap();
