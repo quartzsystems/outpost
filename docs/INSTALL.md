@@ -463,7 +463,7 @@ Agent** whether its screen can be shown now. What happens depends on what draws 
 
 A Wayland desktop shows its screens to a program only if somebody at the device allows it. The first
 session with an account waits up to a minute for that, and the viewer says so. The desktop
-remembers the answer, and the next sessions begin at once, also after a restart.
+remembers the answer, and the next sessions begin at once.
 
 - **GNOME** (Ubuntu, Debian, Fedora Workstation) has a switch in its question, **Allow Remote
   Interaction**, that is off at first. Without it you only see the screen, and the next session asks

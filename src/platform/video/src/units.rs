@@ -39,6 +39,13 @@ mod whole {
         .filter(|unit| !unit.is_empty())
     }
 
+    /// Without its repetition: a driver of NVIDIA's for Linux writes the picture's
+    /// parameters twice into one unit, and macOS then takes neither.
+    pub fn once(unit: &[u8]) -> &[u8] {
+        let (first, second) = unit.split_at(unit.len() / 2);
+        if first == second { first } else { unit }
+    }
+
     fn after_mark(stream: &[u8]) -> Option<&[u8]> {
         let at = stream.windows(3).position(|w| w == [0, 0, 1])?;
         Some(&stream[at + 3..])
@@ -69,6 +76,8 @@ mod whole {
             let units: Vec<&[u8]> = split(&stream).collect();
             assert_eq!(units, [&[0x67, 1][..], &[0x68, 2], &[0x65, 0, 3]]);
             assert_eq!(units.iter().map(|u| kind(u)).collect::<Vec<_>>(), [7, 8, 5]);
+            assert_eq!(once(&[0x68, 2, 0x68, 2]), [0x68, 2]);
+            assert_eq!(once(&[0x68, 2, 0x68]), [0x68, 2, 0x68]);
             assert_eq!(split(&[]).count(), 0);
             assert_eq!(split(&[0x5a; 40]).count(), 0);
             assert_eq!(split(&[0, 0, 1]).count(), 0);

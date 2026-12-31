@@ -238,7 +238,9 @@ impl Decoder for System {
         let (mut parameters, mut picture) = (Vec::new(), Vec::new());
         for unit in units::split(data) {
             match units::kind(unit) {
-                units::SEQUENCE | units::PICTURE => parameters.push(unit.to_vec()),
+                units::SEQUENCE | units::PICTURE => {
+                    parameters.push(units::once(unit).to_vec());
+                }
                 units::DELIMITER => {}
                 _ => {
                     let size = u32::try_from(unit.len());

@@ -170,7 +170,10 @@ impl Person {
     async fn types_at_last(&mut self) -> bool {
         let until = Instant::now() + LIMIT;
         while Instant::now() < until {
-            if self.types(Duration::from_millis(500)).await {
+            // Twice: letting go of a key that was held as the connection was
+            // lost looks like one that was typed.
+            let first = self.types(Duration::from_millis(500)).await;
+            if first && self.types(Duration::from_millis(500)).await {
                 return true;
             }
         }
@@ -274,7 +277,9 @@ impl Person {
         );
         for y in (middle..middle + 280).step_by(14) {
             self.clicks(x, y).await;
-            if self.types(Duration::from_millis(250)).await {
+            // A slow computer takes its time to close it, and the next click would
+            // be for what is there then, such as the card that stops transfers.
+            if self.types(Duration::from_secs(1)).await {
                 return;
             }
         }
