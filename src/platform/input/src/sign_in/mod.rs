@@ -13,6 +13,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -57,12 +59,13 @@ pub trait Prompts {
 }
 
 /// The screen of this process's session.
-#[cfg(any(windows, target_os = "linux"))]
 pub fn open() -> Box<dyn Prompts> {
     #[cfg(windows)]
     return Box::new(windows::Screen::new());
     #[cfg(target_os = "linux")]
-    Box::new(linux::Screen)
+    return Box::new(linux::Screen);
+    #[cfg(target_os = "macos")]
+    Box::new(macos::Screen::default())
 }
 
 /// The screen may take this long to show where a password goes.

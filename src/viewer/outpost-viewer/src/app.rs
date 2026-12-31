@@ -1764,10 +1764,14 @@ impl App {
                         } else {
                             ""
                         };
+                        let before = match self.abilities.before_restart.as_str() {
+                            "" => String::new(),
+                            before => format!("{before} "),
+                        };
                         return Some(Message {
                             title: format!("Restart {device}?"),
                             more: format!(
-                                "{then}Programs that are open there are closed, and what was not \
+                                "{before}{then}Programs that are open there are closed, and what was not \
                                  saved in them is lost. The picture comes back by itself."
                             ),
                             busy: false,

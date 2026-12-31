@@ -4,7 +4,89 @@
 
 //! The units an H.264 stream is made of, byte by byte.
 
+#[cfg(target_os = "macos")]
+pub use whole::*;
+
+/// Reading a stream's units one by one, however they are kept apart.
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod whole {
+    /// What a unit begins with in a stream.
+    pub const START: [u8; 4] = [0, 0, 0, 1];
+
+    /// A part of a picture that stands alone.
+    pub const ALONE: u8 = 5;
+    pub const SEQUENCE: u8 = 7;
+    pub const PICTURE: u8 = 8;
+    pub const DELIMITER: u8 = 9;
+
+    pub fn kind(unit: &[u8]) -> u8 {
+        unit.first().map_or(0, |b| b & 0x1f)
+    }
+
+    /// The units of a stream that begins each with a mark.
+    pub fn split(stream: &[u8]) -> impl Iterator<Item = &[u8]> {
+        let mut rest = after_mark(stream);
+        std::iter::from_fn(move || {
+            let from = rest?;
+            let end = from.windows(3).position(|w| w == [0, 0, 1]);
+            rest = end.map(|end| &from[end + 3..]);
+            let unit = &from[..end.unwrap_or(from.len())];
+            // A unit never ends with a zero: those belong to the next mark.
+            let length = unit.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+            Some(&unit[..length])
+        })
+        .filter(|unit| !unit.is_empty())
+    }
+
+    fn after_mark(stream: &[u8]) -> Option<&[u8]> {
+        let at = stream.windows(3).position(|w| w == [0, 0, 1])?;
+        Some(&stream[at + 3..])
+    }
+
+    /// The units of a stream that has each one's length before it; `None` if it is
+    /// none.
+    pub fn with_lengths(mut stream: &[u8]) -> Option<Vec<&[u8]>> {
+        let mut units = Vec::new();
+        while let Some((length, rest)) = stream.split_first_chunk::<4>() {
+            let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+            let (unit, rest) = rest.split_at_checked(length)?;
+            units.push(unit);
+            stream = rest;
+        }
+        stream.is_empty().then_some(units)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_stream_is_read_unit_by_unit() {
+            let stream = [
+                0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 0, 3,
+            ];
+            let units: Vec<&[u8]> = split(&stream).collect();
+            assert_eq!(units, [&[0x67, 1][..], &[0x68, 2], &[0x65, 0, 3]]);
+            assert_eq!(units.iter().map(|u| kind(u)).collect::<Vec<_>>(), [7, 8, 5]);
+            assert_eq!(split(&[]).count(), 0);
+            assert_eq!(split(&[0x5a; 40]).count(), 0);
+            assert_eq!(split(&[0, 0, 1]).count(), 0);
+        }
+
+        #[test]
+        fn lengths_are_believed_only_as_far_as_there_is_data() {
+            let stream = [0, 0, 0, 2, 0x65, 9, 0, 0, 0, 1, 0x41];
+            assert_eq!(with_lengths(&stream), Some(vec![&[0x65, 9][..], &[0x41]]));
+            assert_eq!(with_lengths(&stream[..5]), None);
+            assert_eq!(with_lengths(&[0, 0]), None);
+            assert_eq!(with_lengths(&[]), Some(vec![]));
+        }
+    }
+}
+
 /// Has nothing in a unit look like the beginning of another one.
+#[cfg(any(target_os = "linux", feature = "openh264"))]
 pub fn escape(unit: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(unit.len() + 16);
     let mut zeros = 0;

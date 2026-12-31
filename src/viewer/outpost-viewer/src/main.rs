@@ -60,6 +60,9 @@ fn main() -> ExitCode {
     if let Ok(program) = std::env::current_exe() {
         home::tidy(&program);
     }
+    // Those that come later go to whichever viewer runs.
+    #[cfg(target_os = "macos")]
+    home::open_links();
     let done = match args::parse(&arguments) {
         Ok(What::Help) => {
             say(args::HELP);

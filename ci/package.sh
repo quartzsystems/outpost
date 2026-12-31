@@ -70,11 +70,14 @@ given_agents() {
       cp "$1/$file" "$AGENTS/"
     done
   done
-  # There is none for macOS yet: see docs/releasing.md.
   for file in outpost-viewer-windows-x86_64.exe outpost-viewer-linux-x86_64{,.deb,.rpm}; do
     [ -s "$1/$file" ] || die "$1/$file is missing"
     cp "$1/$file" "$AGENTS/"
   done
+  # Only with OUTPOST_MACOS_SESSIONS: see docs/releasing.md.
+  if [ -s "$1/outpost-viewer-macos-universal.dmg" ]; then
+    cp "$1/outpost-viewer-macos-universal.dmg" "$AGENTS/"
+  fi
   cp "$1/manifest.json" "$1/manifest.sig" "$AGENTS/"
 }
 

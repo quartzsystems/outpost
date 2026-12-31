@@ -114,6 +114,52 @@ next one by themselves: they must be installed again. If the key was exposed, wh
 has it still needs to control a server (or its address and certificate) to reach a
 device; replace it, release, and reinstall the agents.
 
+## macOS
+
+Remote desktop on Macs, the viewer for them and showing them as devices, is **off** in releases: the
+agents say "Not available on macOS yet" and there is no viewer to download. Tests in CI have it on, signed
+locally. macOS keeps what somebody allowed in System Settings only for a program that is
+signed with a certificate, and warns about others, so it needs an Apple Developer
+membership first.
+
+To turn it on, with that membership:
+
+1. In the Apple Developer account, under Certificates, make a **Developer ID Application**
+   certificate, and a **Developer ID Installer** one (for a `.pkg`; nothing we ship is one yet, so it may wait).
+   In Keychain Access export each with its private key as `.p12`, both with the same password.
+2. In App Store Connect, under Users and Access, Integrations, make a team API key with the role
+   **Developer**. It can be downloaded once, as `AuthKey_….p8`. Note its key ID and the issuer ID.
+3. Set the repository's secrets. Each command asks for the value or reads the file; nobody else
+   needs to see them:
+
+   ```
+   base64 -i application.p12 | gh secret set APPLE_DEVELOPER_ID_APPLICATION
+   base64 -i installer.p12 | gh secret set APPLE_DEVELOPER_ID_INSTALLER
+   gh secret set APPLE_CERTIFICATE_PASSWORD
+   gh secret set APPLE_API_KEY < AuthKey_XXXXXXXXXX.p8
+   gh secret set APPLE_API_KEY_ID
+   gh secret set APPLE_API_ISSUER_ID
+   ```
+
+   Keep offline backups of the files and delete them.
+4. Turn the switch on: `gh variable set OUTPOST_MACOS_SESSIONS --body 1`.
+5. Run a [dry run](#dry-run). Its `packages` artifact has the disk image and the agents. On a Mac that has
+   never seen them, check that `spctl -a -vv -t open --context context:primary-signature` accepts the disk image, that
+   the viewer opens without a warning, and hold a session in both directions. Go through
+   "What only a real Mac shows" in `docs/R3.md`.
+6. Release as usual. Update the first paragraph of "Remote desktop on macOS" in `docs/INSTALL.md`.
+
+Only the step of `ci.yml` that builds a release's agents on macOS sees these secrets.
+`ci/apple.sh` takes the certificates into a keychain that is deleted after it, signs the agents before they go into
+`outpost-setup`, the bundle and the disk image, all with the hardened runtime, has Apple notarize them, and staples the
+disk image. Without the secrets it signs locally and notarizes nothing, and the build goes on; with the
+switch on and no certificate it fails, so an unsigned viewer is never released.
+
+`com.apple.developer.persistent-content-capture` would spare people the question that macOS 15 asks about once a
+month. Apple gives that entitlement on request, to programs for remote desktop. Ask for it once the
+membership is there (it needs a provisioning profile, for which the helper would have to become a bundle);
+nothing here depends on it.
+
 ## If something fails
 
 - **Nothing published, run red.** Fix the problem on `main` and push. The gate sees

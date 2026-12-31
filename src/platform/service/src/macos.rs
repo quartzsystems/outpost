@@ -84,6 +84,10 @@ pub fn stop(service: &Service) -> Result<(), Error> {
 }
 
 pub fn remove(service: &Service) -> Result<(), Error> {
+    if service.program == crate::REMOTE_AGENT.program {
+        crate::desktops::remove()?;
+        crate::desktops::forget_all_in_keychain();
+    }
     match fs::remove_file(definition_file(service)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),

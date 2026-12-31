@@ -60,6 +60,10 @@ pub trait Kit: Send + Sync {
         h264.into_iter().chain([Codec::Tiles]).collect()
     }
     fn input(&self) -> Box<dyn Input + Send>;
+    /// Locks the screen, where keys do that, see `Stage::lock_is_keys`.
+    fn lock_screen(&self) -> Result<(), String> {
+        Err("this device has nothing for it".into())
+    }
     /// Covers the displays for whoever is in front of them, for as long as
     /// what this gives is there. `lost` is told if that ends before.
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String>;

@@ -19,6 +19,18 @@ on:
     secrets:
       AGENT_SIGNING_KEY:
         required: false
+      APPLE_DEVELOPER_ID_APPLICATION:
+        required: false
+      APPLE_DEVELOPER_ID_INSTALLER:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER_ID:
+        required: false
 
 permissions:
   contents: read
@@ -231,17 +243,28 @@ jobs:
           OUTPOST_TEST_PRINTER: 1
         run: >-
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
-          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup
-          ${{ matrix.system == 'windows' && '-p outpost-viewer' || '' }}
+          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup -p outpost-viewer
       - name: Build for the tests, as this version and the next
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
+          # Tests have remote desktop on macOS, whether a release does or not.
+          OUTPOST_MACOS_SESSIONS: 1
         run: |
           next="$(ci/version.sh | awk -F. '{ print $1 "." $2 "." $3 + 1 }')"
           ci/agents.sh build agents-test
           ci/agents.sh build agents-next --version "$next"
       - name: Build for the release
         if: inputs.release
+        env:
+          # The switch, and what it needs: see docs/releasing.md. All of it is
+          # empty until the project has an Apple Developer membership.
+          OUTPOST_MACOS_SESSIONS: ${{ vars.OUTPOST_MACOS_SESSIONS }}
+          APPLE_DEVELOPER_ID_APPLICATION: ${{ matrix.system == 'macos' && secrets.APPLE_DEVELOPER_ID_APPLICATION || '' }}
+          APPLE_DEVELOPER_ID_INSTALLER: ${{ matrix.system == 'macos' && secrets.APPLE_DEVELOPER_ID_INSTALLER || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ matrix.system == 'macos' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ matrix.system == 'macos' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ matrix.system == 'macos' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER_ID: ${{ matrix.system == 'macos' && secrets.APPLE_API_ISSUER_ID || '' }}
         run: ci/agents.sh build agents-release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

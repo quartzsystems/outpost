@@ -16,10 +16,9 @@
 //! real ones, or for tests ones without a screen.
 
 mod abilities;
-#[cfg(any(windows, target_os = "linux"))]
 mod console;
 mod credentials;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(unix, test))]
 mod device_key;
 mod glance;
 mod hearing;
@@ -38,7 +37,6 @@ mod stage;
 mod switches;
 mod transfers;
 
-#[cfg(any(windows, target_os = "linux"))]
 pub use console::{Screen, kit};
 pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Missing, Pretend, Seen, Tell, Told};
 pub use orders::{sessions, sessions_on};

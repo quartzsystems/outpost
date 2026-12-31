@@ -580,8 +580,12 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
                 }
             });
         }
-        Some(Body::LockScreen(_)) => {
+        Some(Body::LockScreen(asked)) => {
             parts.used(What::LockScreen);
+            if helpers.stage.lock_is_keys() {
+                helpers.tell(asked.into());
+                return;
+            }
             let (stage, line) = (helpers.stage.clone(), line.clone());
             spawn_blocking(move || {
                 if let Err(reason) = stage.lock_screen() {

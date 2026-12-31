@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -30,8 +32,8 @@ pub fn below(x: i32, y: i32) -> Below {
     let found = windows::below(x, y);
     #[cfg(target_os = "linux")]
     let found = linux::below(x, y);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let found = Err(format!("nobody looks at {x}, {y}"));
+    #[cfg(target_os = "macos")]
+    let found = macos::below(x, y);
     found.unwrap_or_else(|why| {
         tracing::warn!(why, "it is not known what is there");
         Below::Nowhere

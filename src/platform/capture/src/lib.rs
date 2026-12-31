@@ -10,10 +10,12 @@
 //! Duplication, or plain GDI where there is no graphics adapter that has it;
 //! [`pattern`] is a moving picture that stands in for a screen, to measure and
 //! to test with, on every system. On Linux it is an X server's shared memory,
-//! or what a Wayland desktop sends through PipeWire.
+//! or what a Wayland desktop sends through PipeWire; on macOS ScreenCaptureKit.
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod pattern;
 mod still;
 #[cfg(windows)]
@@ -25,6 +27,11 @@ use std::{sync::Arc, time::Duration};
 pub use linux::{
     Board, Cast, Chosen, Lit, Seen, Spot, cannot_share, displays, has_pipewire, offers, open,
     open_plain, open_shared,
+};
+#[cfg(target_os = "macos")]
+pub use macos::{
+    Board, Cover, Place, Sound, ask, ask_to_see, brightest, can_cover, cannot_share, displays,
+    may_see, offers, open, open_shared, places, run_app,
 };
 #[cfg(windows)]
 pub use windows::{
@@ -260,7 +267,6 @@ pub fn now_us() -> i64 {
 /// Gives each display a number that no other has and that it always gets
 /// again, from what it is known by. None gets the one that stands for the
 /// primary display. Those that are known by the same go by their names.
-#[cfg(any(windows, target_os = "linux"))]
 fn tell_apart(displays: &mut [Display], known_by: &[String]) {
     // FNV-1a.
     let number = |of: &str| {
@@ -274,35 +280,6 @@ fn tell_apart(displays: &mut [Display], known_by: &[String]) {
             displays[i].id = number(&format!("{} {}", displays[i].name, displays[i].id));
         }
     }
-}
-
-/// The displays of the desktop that has the input now.
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn displays() -> Result<Vec<Display>, Error> {
-    Err(Error::Failed("not on this system yet".into()))
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn cannot_share() -> Option<&'static str> {
-    Some("Nothing of this computer can be shown on this system yet.")
-}
-
-/// All that can be shared.
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn offers() -> Result<Vec<Offer>, Error> {
-    Err(Error::Failed("not on this system yet".into()))
-}
-
-/// Opens something that is shared.
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn open_shared(_what: Shared) -> Result<Box<dyn Source>, Error> {
-    Err(Error::Failed("not on this system yet".into()))
-}
-
-/// Opens a display; 0 is the primary one.
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn open(_display: u32) -> Result<Box<dyn Source>, Error> {
-    Err(Error::Failed("not on this system yet".into()))
 }
 
 #[cfg(test)]

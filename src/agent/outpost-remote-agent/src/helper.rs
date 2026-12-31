@@ -57,12 +57,15 @@ const ATTENTION: [(u16, bool); 3] = [(0x1d, false), (0x38, false), (0x53, true)]
 /// `outpost-remote-agent helper SENT DROPPED`, as the service starts it, or
 /// `outpost-remote-agent helper abilities`, which only says what one could do.
 pub fn main(arguments: &[String]) -> ExitCode {
+    #[cfg(not(target_os = "macos"))]
     let number = |i: usize| arguments.get(i).and_then(|a| a.parse().ok()).unwrap_or(0);
     #[cfg(target_os = "linux")]
     if arguments == ["abilities"] {
         return say_abilities(&*crate::console::kit());
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    return crate::console::helper(arguments);
+    #[cfg(not(target_os = "macos"))]
     {
         run(
             crate::console::kit(),
@@ -72,12 +75,6 @@ pub fn main(arguments: &[String]) -> ExitCode {
             number(1),
         );
         ExitCode::SUCCESS
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _: (u64, u64) = (number(0), number(1));
-        eprintln!("this system's screen cannot be shown yet");
-        ExitCode::FAILURE
     }
 }
 
@@ -317,6 +314,15 @@ impl Actor {
                         };
                         self.done(key, None, 0);
                     }
+                }
+                return true;
+            }
+            // As above, see `Stage::lock_is_keys`.
+            Some(Body::LockScreen(_)) => {
+                self.hands.release();
+                if let Err(reason) = self.kit.lock_screen() {
+                    let text = format!("The screen was not locked: {reason}.");
+                    self.out.now(Notice { text });
                 }
                 return true;
             }

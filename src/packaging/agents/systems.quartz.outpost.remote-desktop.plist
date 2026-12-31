@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+  licensed under the terms of the MIT license which can be found in the
+  root directory of this project.
+-->
+
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>systems.quartz.outpost.remote-desktop</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Outpost/outpost-remote-agent</string>
+		<string>helper</string>
+		<string>wait</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<array>
+		<string>Aqua</string>
+		<string>LoginWindow</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

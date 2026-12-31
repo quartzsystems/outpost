@@ -20,7 +20,7 @@ use pulseaudio::{
 
 use crate::{CHANNELS, Error, RATE};
 
-/// How often it is looked whether another output is the default one now.
+/// How often it is looked how far behind the ear is.
 const CHECK_EVERY: Duration = Duration::from_secs(1);
 
 fn failed(what: &str) -> impl Fn(pulseaudio::ClientError) -> Error + '_ {

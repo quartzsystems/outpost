@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -19,6 +21,8 @@ use raw_window_handle::HasDisplayHandle;
 
 #[cfg(target_os = "linux")]
 pub use linux::{Now, open, open_for, open_portal};
+#[cfg(target_os = "macos")]
+pub use macos::open;
 #[cfg(windows)]
 pub use windows::open;
 
@@ -83,11 +87,6 @@ pub type Display = Box<dyn HasDisplayHandle + Send>;
 #[cfg(not(target_os = "linux"))]
 pub fn open_for(_display: Display, hear: Hear, _fell: Fell) -> Result<Box<dyn Clipboard>, Error> {
     open(hear)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn open(_hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
-    Err(Error("it cannot be used on this system yet".into()))
 }
 
 /// A clipboard for tests, whose clones are the same one.

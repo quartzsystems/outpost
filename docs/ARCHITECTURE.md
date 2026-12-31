@@ -354,7 +354,8 @@ end with it. `rmm_terminal_sessions` says who had one, not what was typed.
 
 ## Remote desktop
 
-From Windows and Linux to Windows, and to Linux with X11.
+From Windows and Linux to Windows and Linux. macOS is built and tested on both ends, and switched off in
+releases.
 
 **Starting.** `POST /remote/devices/{id}/sessions` checks the right, the company, the
 policy's Remote Access, that the remote agent is online and that nobody else has a session
@@ -411,6 +412,21 @@ only: Linux has nothing that every device could keep it in.
 What a helper of Linux switched on ends with its connection to the X server: the devices it
 holds, the screens it keeps lit, the clipboard. Keys do not, so the next helper first lets go of
 what is still held by the server's devices for programs.
+
+**On macOS** only launchd can start something in a desktop that may see it, so the order is turned
+round: a LaunchAgent for the session types `Aqua` and `LoginWindow` keeps `outpost-remote-agent helper wait`
+running in each. It comes to the service's socket, `/var/run/outpost-remote-agent.sock`, says what can be done
+there (`RemoteDesktop`, as the server gets it), and starts a helper when the service sends a ticket for one.
+The service lets in only its own program, by the path of the process at the other end, and a helper only as
+the account whose desktop it is for. The desktop in front is that of whoever owns `/dev/console`. What
+somebody allows in System Settings counts only for processes that begin after it, so what is allowed is asked of a new
+one each time, every five seconds as long as something is missing. The service writes the LaunchAgent itself
+when it starts, since agents update without their installer. Credentials are sealed with a key from the system's
+keychain. The agent still starts on macOS 12.0, without ScreenCaptureKit, which it is therefore linked to weakly.
+Where the pixels of several displays are is `capture::Place`: macOS counts in points, each display with a scale of its
+own. Whatever a helper switched on macOS takes back when its process is gone: the dark screens are the process's own
+gamma tables, and `caffeinate` watches it. `release::MACOS_SESSIONS` is the switch for all of it, see
+[releasing.md](releasing.md#macos).
 
 A **Wayland** desktop shows and takes nothing unless its portal has asked somebody there
 (`portal::Desktop`), and there is no way around that. The helper asks when a viewer wants to
@@ -545,7 +561,8 @@ the scheme; no administrator is needed. If the server is newer it fetches that v
 verified as agents verify theirs, before it uses the ticket. It says what it runs on, so
 that it is only told of one for its own system. On Linux there are also packages (`.deb`,
 `.rpm`), which put it in `/usr/bin`; that one does not replace itself but says where the
-newer package is. The server lists what it has in the answer that starts a session, and
+newer package is. On a Mac it is a signed bundle in a disk image, and a newer one takes the place of all of
+it. The server lists what it has in the answer that starts a session, and
 serves it under `/download/viewer/`.
 
 Nothing above `platform/` asks which system it is on. Keys are the one difference that

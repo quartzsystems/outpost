@@ -70,6 +70,10 @@ pub trait Stage: Send + Sync {
     fn attention_is_keys(&self) -> bool {
         false
     }
+    /// The screen is locked by keys here, which a helper presses.
+    fn lock_is_keys(&self) -> bool {
+        false
+    }
     /// Locks the screen of whoever is signed in at the console.
     fn lock_screen(&self) -> Result<(), String> {
         Err("this device has nothing for it".into())
@@ -92,6 +96,11 @@ pub trait Stage: Send + Sync {
     /// an agent that ended without doing so. What there is to know about that
     /// is in the directory `state`.
     fn begin(&self, state: &Path);
+    /// What somebody should know, as a sentence, who is about to restart the
+    /// device. It may take a while.
+    fn before_restart(&self) -> Option<String> {
+        None
+    }
     /// Has the device restart in a moment. An error is for the person at the
     /// viewer.
     fn restart(&self, safe_mode: bool, state: &Path) -> Result<(), String>;
@@ -172,6 +181,8 @@ impl Write for Told {
 pub struct Restarts {
     /// Why it would not do it.
     pub refuse: Option<String>,
+    /// What to say before.
+    pub before: Option<String>,
     /// Those it was asked for: in safe mode or not.
     pub asked: Vec<bool>,
 }
@@ -322,6 +333,10 @@ impl Stage for InProcess {
 
     fn begin(&self, _state: &Path) {}
 
+    fn before_restart(&self) -> Option<String> {
+        self.restarts().before.clone()
+    }
+
     fn restart(&self, safe_mode: bool, _state: &Path) -> Result<(), String> {
         let mut restarts = self.restarts();
         if let Some(reason) = &restarts.refuse {
@@ -333,11 +348,11 @@ impl Stage for InProcess {
 }
 
 /// A system whose screen cannot be shown yet. The server offers no sessions
-/// for it.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// for it, see `release::MACOS_SESSIONS`.
+#[cfg(target_os = "macos")]
 pub struct NoScreen;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 impl Stage for NoScreen {
     fn console(&self) -> Option<u32> {
         None

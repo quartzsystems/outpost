@@ -22,6 +22,11 @@ pub const LONG_VERSION: &str = concat!(
     ")"
 );
 
+/// Whether macOS has remote desktop: its viewer, and showing it as a device. It
+/// has not until what we give out is signed for it, see `docs/releasing.md`.
+/// Built with `OUTPOST_MACOS_SESSIONS=1` it is there.
+pub const MACOS_SESSIONS: bool = cfg!(outpost_macos_sessions);
+
 #[cfg(test)]
 mod tests {
     use super::*;

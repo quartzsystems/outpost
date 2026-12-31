@@ -8,6 +8,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -15,6 +17,15 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
 
 #[cfg(target_os = "linux")]
 pub use linux::{
+    find::{Found, in_front, pointer_in, windows_of},
+    keyboard::Keyboard,
+    open::{open_address, reveal},
+    print::print,
+    shares::{Sharing, is_shared, leave_out},
+};
+#[cfg(target_os = "macos")]
+pub use macos::{
+    address::on_address,
     find::{Found, in_front, pointer_in, windows_of},
     keyboard::Keyboard,
     open::{open_address, reveal},
@@ -42,7 +53,7 @@ pub type Display = Box<dyn HasDisplayHandle + Send>;
 /// Whether all keys come to a window as they do to any program's, and
 /// [`Keyboard`] has only those that the desktop would keep. If not, it tells of
 /// all of them.
-pub const KEYS_COME_TO_WINDOWS: bool = !cfg!(windows);
+pub const KEYS_COME_TO_WINDOWS: bool = cfg!(target_os = "linux");
 
 /// What the system calls a window, for the functions here.
 pub fn handle(window: &impl HasWindowHandle) -> Option<isize> {

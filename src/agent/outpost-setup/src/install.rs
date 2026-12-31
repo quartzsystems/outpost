@@ -73,6 +73,12 @@ pub async fn run(options: &Options, voice: Voice, to: &Places) -> Result<(), Fai
     }
     undo.finish();
     voice.say("This device is connected to Outpost.");
+    if cfg!(target_os = "macos") && release::MACOS_SESSIONS {
+        voice.say(
+            "For remote desktop, somebody at this Mac has to allow outpost-remote-agent in System \
+             Settings, under Privacy & Security: in Screen Recording, and in Accessibility.",
+        );
+    }
     Ok(())
 }
 

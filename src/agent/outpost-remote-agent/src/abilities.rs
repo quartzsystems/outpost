@@ -17,6 +17,7 @@ pub struct Known(Mutex<Parts>);
 #[derive(Default)]
 struct Parts {
     service: Option<Vec<Ability>>,
+    before_restart: String,
     /// As the present helper said, or the one before until it does.
     helper: Option<Abilities>,
 }
@@ -28,7 +29,10 @@ impl Known {
 
     /// Looks for the service's part, which may take a while.
     pub fn look(&self, stage: &dyn Stage) {
-        self.parts().service = Some(service(stage));
+        let (service, before) = (service(stage), stage.before_restart());
+        let mut parts = self.parts();
+        parts.service = Some(service);
+        parts.before_restart = before.unwrap_or_default();
     }
 
     pub fn helper(&self, said: Abilities) {
@@ -41,6 +45,7 @@ impl Known {
         let mut list = parts.service.clone()?;
         let mut all = parts.helper.clone().unwrap_or_default();
         list.append(&mut all.list);
+        all.before_restart.clone_from(&parts.before_restart);
         Some(all.with(list))
     }
 }
@@ -51,7 +56,7 @@ pub fn service(stage: &dyn Stage) -> Vec<Ability> {
 }
 
 /// What is said within a sentence, as one.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub fn sentence(why: &str) -> String {
     let mut rest = why.chars();
     let first = rest.next().into_iter().flat_map(char::to_uppercase);
@@ -90,11 +95,14 @@ mod tests {
         let known = Known::default();
         known.helper(abilities(&kit));
         assert_eq!(known.all(), None);
-        known.look(&InProcess::new(Arc::new(kit)));
+        let stage = InProcess::new(Arc::new(kit));
+        stage.restarts().before = Some("Somebody must be there.".into());
+        known.look(&stage);
         let all = known.all().unwrap();
         assert!(all.files && all.screenshots && all.credentials);
         assert_eq!(all.unavailable(Can::BlockInput), Some("No."));
         assert_eq!(all.unavailable(Can::Restart), None);
+        assert_eq!(all.before_restart, "Somebody must be there.");
     }
 
     #[test]

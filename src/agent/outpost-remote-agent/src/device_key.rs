@@ -4,9 +4,11 @@
 
 //! A key that only this device has, for what is kept here on systems that have
 //! nothing of their own for that. It is a file that only root can read, in the
-//! agent's state, and goes with it.
+//! agent's state, and goes with it. On a Mac the system's keychain keeps it.
 
-use std::{fs, io, path::Path};
+use std::io;
+#[cfg(any(target_os = "linux", test))]
+use std::{fs, path::Path};
 
 use chacha20poly1305::{
     Key, XChaCha20Poly1305, XNonce,
@@ -32,7 +34,16 @@ fn wrong() -> io::Error {
 }
 
 impl DeviceKey {
+    /// The one in the system's keychain, which is made if there is none.
+    #[cfg(target_os = "macos")]
+    pub fn of_system() -> io::Result<Self> {
+        let new = Zeroizing::new(random::<32>()?);
+        let key = service::desktops::from_keychain("device-key", &*new)?;
+        Self::with(&Zeroizing::new(key))
+    }
+
     /// The one in this directory, which is made if there is none.
+    #[cfg(any(target_os = "linux", test))]
     pub fn of(state: &Path) -> io::Result<Self> {
         let file = state.join("device-key");
         let key = match fs::read(&file) {
@@ -44,7 +55,11 @@ impl DeviceKey {
             }
             Err(e) => return Err(e),
         };
-        let key = <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new);
+        Self::with(&key)
+    }
+
+    fn with(key: &[u8]) -> io::Result<Self> {
+        let key = <[u8; 32]>::try_from(key).map(Zeroizing::new);
         let key = key.map_err(|_| io::Error::other("the device's key is damaged"))?;
         Ok(Self(XChaCha20Poly1305::new(&Key::from(*key))))
     }

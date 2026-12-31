@@ -12,7 +12,9 @@
 #       (from Git Bash) or macOS, for both of its architectures in one file. On
 #       Windows and Linux also the viewer, outpost-viewer, which technicians
 #       download; on Linux as packages too (needs cargo-deb and
-#       cargo-generate-rpm).
+#       cargo-generate-rpm). With OUTPOST_MACOS_SESSIONS=1 also on macOS, as a
+#       disk image, and the agents there have remote desktop: see
+#       docs/releasing.md.
 #   ci/agents.sh sign DIR [--version X.Y.Z]
 #       Writes manifest.json and manifest.sig for the files in DIR with the
 #       private key in AGENT_SIGNING_KEY, and checks them with the public one.
@@ -43,6 +45,8 @@ build_target() {
   case "$target" in *windows*) suffix=.exe ;; esac
   local built="${CARGO_TARGET_DIR:-target}/$target/release"
   cargo build --release --locked --target "$target" -p outpost-agent -p outpost-remote-agent
+  # Before the installer takes them in.
+  case "$target" in *apple*) for program in "${PROGRAMS[@]:0:2}"; do apple_sign "$built/$program"; done ;; esac
   local agents
   agents="$(cd "$built" && pwd)"
   # Windows' own form of the path, for the compiler.
@@ -52,6 +56,11 @@ build_target() {
   for program in "${PROGRAMS[@]}"; do
     cp "$built/$program$suffix" "$out/$program$suffix"
   done
+}
+
+# Signs one of the programs, $1, by its own name.
+apple_sign() {
+  ci/apple.sh sign "systems.quartz.outpost.$(basename "$1" -macos-universal | sed "s/^outpost-//")" "$1"
 }
 
 # Fails if the program $1 needs a library that a computer may not have.
@@ -89,6 +98,42 @@ build_viewer() {
     --set-metadata "version = \"$version\"" --output "$dir/outpost-viewer-linux-x86_64.rpm"
 }
 
+# Builds the viewer for macOS as version $2: its bundle, in a disk image in
+# directory $1. $3 is a directory to work in.
+build_mac_viewer() {
+  local dir="$1" version="$2" work="$3" target built="${CARGO_TARGET_DIR:-target}"
+  local image="$dir/outpost-viewer-macos-universal.dmg" app="$3/image/Outpost Viewer.app"
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --locked --target "$target" -p outpost-viewer
+  done
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  lipo -create -output "$app/Contents/MacOS/outpost-viewer" \
+    "$built/aarch64-apple-darwin/release/outpost-viewer" "$built/x86_64-apple-darwin/release/outpost-viewer"
+  cp src/packaging/viewer/outpost-viewer.icns "$app/Contents/Resources/"
+  sed "s/@VERSION@/$version/" src/packaging/viewer/Info.plist > "$app/Contents/Info.plist"
+  plutil -lint "$app/Contents/Info.plist"
+  ci/apple.sh sign systems.quartz.outpost.viewer "$app"
+  ln -s /Applications "$work/image/Applications"
+  # It fails now and then because something still looks at the files.
+  local try
+  for try in 1 2 3 4 5; do
+    if hdiutil create -quiet -ov -volname "Outpost Viewer" -srcfolder "$work/image" -format UDZO "$image"; then break; fi
+    [ "$try" -lt 5 ] || die "the disk image cannot be made"
+    sleep 5
+  done
+  ci/apple.sh sign systems.quartz.outpost.viewer.image "$image"
+}
+
+# Fails unless the program $1 starts on a macOS that has no ScreenCaptureKit yet.
+starts_on_older_macs() {
+  local arch needs
+  for arch in arm64 x86_64; do
+    needs="$(otool -arch "$arch" -l "$1" | grep -B 2 ScreenCaptureKit)"
+    grep -q LC_LOAD_WEAK_DYLIB <<< "$needs" ||
+      die "$1 does not start on macOS 12.0: it needs ScreenCaptureKit"
+  done
+}
+
 build() {
   local dir="$1" version="$2" program stage
   [ -n "${OUTPOST_AGENT_PUBLIC_KEY:-}" ] || [ -s "$KEY_FILE" ] ||
@@ -119,13 +164,29 @@ build() {
       ;;
     Darwin)
       export MACOSX_DEPLOYMENT_TARGET=12.0
+      # shellcheck disable=SC2064
+      trap "ci/apple.sh close; rm -rf '$stage'" EXIT
+      ci/apple.sh open
+      # What people allow in System Settings is only kept for a program that is
+      # signed with a certificate.
+      if [ "${OUTPOST_MACOS_SESSIONS:-}" = 1 ] && [ -z "${OUTPOST_AGENT_PUBLIC_KEY:-}" ] &&
+        ! ci/apple.sh is-signing; then
+        die "OUTPOST_MACOS_SESSIONS is on, but there is no Apple certificate: see docs/releasing.md"
+      fi
       build_target aarch64-apple-darwin "$stage/arm"
       build_target x86_64-apple-darwin "$stage/intel"
       # An installer contains the agents of its own architecture.
       for program in "${PROGRAMS[@]}"; do
         lipo -create -output "$dir/$program-macos-universal" \
           "$stage/arm/$program" "$stage/intel/$program"
+        apple_sign "$dir/$program-macos-universal"
       done
+      starts_on_older_macs "$dir/outpost-remote-agent-macos-universal"
+      if [ "${OUTPOST_MACOS_SESSIONS:-}" = 1 ]; then
+        build_mac_viewer "$dir" "$version" "$stage"
+        ci/apple.sh notarize "$dir/outpost-viewer-macos-universal.dmg"
+      fi
+      for program in "${PROGRAMS[@]}"; do ci/apple.sh notarize "$dir/$program-macos-universal"; done
       ;;
     *) die "there are no agents for $(uname -s)" ;;
   esac

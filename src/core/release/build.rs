@@ -24,6 +24,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // OUTPOST_VERSION_OVERRIDE exists only for the install/update test, which
     // needs a second, higher-versioned build of the same commit.
+    println!("cargo:rerun-if-env-changed=OUTPOST_MACOS_SESSIONS");
+    println!("cargo:rustc-check-cfg=cfg(outpost_macos_sessions)");
+    if env::var("OUTPOST_MACOS_SESSIONS").is_ok_and(|v| v.trim() == "1") {
+        println!("cargo:rustc-cfg=outpost_macos_sessions");
+    }
+
     let version = match env::var("OUTPOST_VERSION_OVERRIDE") {
         Ok(v) if !v.trim().is_empty() => v.trim().to_owned(),
         _ => fs::read_to_string(&version_file)

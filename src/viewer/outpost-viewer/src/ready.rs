@@ -23,6 +23,11 @@ use crate::{
     ui::{overlay, theme},
 };
 
+/// Where a link comes as a message to a program that was started for it, it is
+/// here by then: such a viewer has nothing to say.
+#[cfg(target_os = "macos")]
+const LINK_COMES_WITHIN: std::time::Duration = std::time::Duration::from_millis(700);
+
 struct Small {
     title: String,
     more: String,
@@ -88,6 +93,30 @@ impl Small {
 }
 
 impl ApplicationHandler for Small {
+    #[cfg(target_os = "macos")]
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let until = std::time::Instant::now() + LINK_COMES_WITHIN;
+        event_loop.set_control_flow(ControlFlow::WaitUntil(until));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if home::has_opened() {
+            return event_loop.exit();
+        }
+        let is_due = match event_loop.control_flow() {
+            ControlFlow::WaitUntil(until) => until <= std::time::Instant::now(),
+            _ => false,
+        };
+        if is_due {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            if self.open(event_loop).is_err() {
+                event_loop.exit();
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.open.is_none() && self.open(event_loop).is_err() {
             event_loop.exit();

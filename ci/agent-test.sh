@@ -202,7 +202,11 @@ expect_nothing_left() {
     macos)
       paths=(/Library/Outpost "/Library/Application Support/Outpost"
         /Library/LaunchDaemons/systems.quartz.outpost.agent.plist
-        /Library/LaunchDaemons/systems.quartz.outpost.remote-agent.plist)
+        /Library/LaunchDaemons/systems.quartz.outpost.remote-agent.plist
+        /Library/LaunchAgents/systems.quartz.outpost.remote-desktop.plist
+        /var/run/outpost-remote-agent.sock)
+      ! security find-generic-password -s systems.quartz.outpost.remote-desktop \
+        /Library/Keychains/System.keychain > /dev/null 2>&1 || fail "$1: a key is left in the keychain"
       ;;
     windows)
       paths=("/c/Program Files/Outpost" /c/ProgramData/Outpost)
@@ -219,7 +223,7 @@ expect_nothing_left() {
   if [ "$system" = windows ]; then
     running="$(powershell.exe -NoProfile -Command '(Get-Process outpost-*agent*).Name' | tr -d '\r')"
   else
-    running="$(pgrep -f 'outpost-(remote-)?agent( worker)?$' || true)"
+    running="$(pgrep -f 'outpost-(remote-)?agent( worker| helper .*)?$' || true)"
   fi
   [ -z "$running" ] || fail "$1: an agent still runs: $running"
   echo "ok: $1: nothing is left"
@@ -1114,6 +1118,8 @@ remote_sessions_linux() {
   printf '%s\n' 'pcmanfm --desktop &' \
     'xterm -geometry 60x8+0+0 -e sh -c "cat > /home/pat/typed" &' > /home/pat/.config/openbox/autostart
   chown pat:pat /home/pat/.config/openbox/autostart
+  # GitHub's image has the runner's own folders in it, for everybody.
+  sed -i '/^XDG_/d' /etc/environment
   systemctl restart lightdm
   desktop_is 60 '.remote_desktop.state == "ready"' "the login screen can be shown"
 
@@ -1305,13 +1311,52 @@ picture() {
     technician import -window root "$OUTPOST_TEST_PICTURES/$1.png" || true
 }
 
+waits_again() {
+  local now
+  now="$(pgrep -f 'outpost-remote-agent helper wait' | head -n 1)"
+  [ -n "$now" ] && [ "$now" != "$1" ]
+}
+
+# What can be tried without allowing anything in System Settings, which only a
+# person can do.
+remote_sessions_macos() {
+  local label=systems.quartz.outpost.remote-desktop uid app="/Applications/Outpost Viewer.app"
+  uid="$(stat -f %u /dev/console)"
+
+  say "the helper that waits in the Mac's desktop"
+  desktop_is 60 '.remote_desktop.state | . == "ready" or . == "needs_permission"' "it says how it stands"
+  call GET "/rmm/devices/$id" | jq .remote_desktop
+  grep -q "state = running" <<< "$(launchctl print "gui/$uid/$label")" || fail "it does not run in the desktop of $uid"
+  [ "$(ps -o uid= -p "$(pgrep -f 'outpost-remote-agent helper wait' | head -n 1)" | xargs)" = "$uid" ] ||
+    fail "it is not that person's"
+  [ "$(stat -f '%Su %Lp' /var/run/outpost-remote-agent.sock)" = "root 666" ] || fail "the socket is not as it should be"
+
+  say "it comes back when it is gone"
+  local before
+  before="$(pgrep -f 'outpost-remote-agent helper wait')"
+  kill -9 "$before"
+  until_it 30 "it runs again" waits_again "$before"
+  desktop_is 60 '.remote_desktop.state | . == "ready" or . == "needs_permission"' "it is back"
+
+  say "the viewer, from the server"
+  curl -sS --fail-with-body -o "$work/viewer.dmg" "${API%/api/v1}/download/viewer/macos"
+  cmp "$work/viewer.dmg" "$work/current/outpost-viewer-macos-universal.dmg" || fail "it is another viewer"
+  mkdir "$work/volume"
+  hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/volume" "$work/viewer.dmg"
+  ditto "$work/volume/Outpost Viewer.app" "$app"
+  hdiutil detach -quiet "$work/volume"
+  codesign --verify --deep --strict "$app" || fail "its signature is broken"
+  [ "$("$app/Contents/MacOS/outpost-viewer" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)" = "$current" ] ||
+    fail "it is another version"
+}
+
 remote_sessions() {
   if [ "$system" = linux ]; then
     remote_sessions_linux
     return
   fi
-  if [ "$system" != windows ]; then
-    say "remote desktop is not available here"
+  if [ "$system" = macos ]; then
+    remote_sessions_macos
     return
   fi
   say "the viewer, from the server"

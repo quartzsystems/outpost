@@ -6,20 +6,21 @@
 //!
 //! H.264 through the system's own codecs: on Windows Media Foundation, with
 //! the graphics adapter's encoders and decoders first and Microsoft's own
-//! after them; on Linux VA-API, which is the graphics adapter's. Where there is
-//! none, Outpost's own takes its place ([`tiles`]),
+//! after them; on Linux VA-API, which is the graphics adapter's; on macOS
+//! VideoToolbox. Where there is none, Outpost's own takes its place ([`tiles`]),
 //! which needs nothing of the system. Where the system reads no H.264, the feature
 //! `openh264` does, which is for the viewer. [`Plain`] leaves pictures as they are,
 //! for tests on every system.
 
-#[cfg(any(windows, target_os = "linux", feature = "openh264", test))]
 mod color;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(feature = "openh264")]
 mod software;
 pub mod tiles;
-#[cfg(any(target_os = "linux", feature = "openh264"))]
+#[cfg(any(target_os = "linux", target_os = "macos", feature = "openh264", test))]
 mod units;
 #[cfg(windows)]
 mod windows;
@@ -147,8 +148,8 @@ pub fn encoders() -> Vec<(String, bool)> {
     return windows::encoders();
     #[cfg(target_os = "linux")]
     return linux::encoders();
-    #[cfg(not(any(windows, target_os = "linux")))]
-    Vec::new()
+    #[cfg(target_os = "macos")]
+    return macos::encoders();
 }
 
 /// The best encoder of H.264 there is, except those that failed. `device` is
@@ -163,11 +164,8 @@ pub fn encoder(
     return windows::encoder(settings, device, software, failed);
     #[cfg(target_os = "linux")]
     return linux::encoder(settings, device, software, failed);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = (settings, device, software, failed);
-        Err(Error("not on this system yet".into()))
-    }
+    #[cfg(target_os = "macos")]
+    return macos::encoder(settings, device, software, failed);
 }
 
 /// A decoder for pictures of this size, which it leaves on `device` if there
@@ -184,10 +182,15 @@ pub fn decoder(
         Codec::Tiles => Ok(Box::new(tiles::TileDecoder::new(width, height)?)),
         #[cfg(windows)]
         Codec::H264 => windows::decoder(width, height, device.filter(|_| !software)),
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         Codec::H264 => {
+            // The system chooses by itself.
             let _ = (device, software);
-            #[cfg(target_os = "linux")]
+            macos::decoder(width, height)
+        }
+        #[cfg(target_os = "linux")]
+        Codec::H264 => {
+            let _ = device;
             if !software && let Ok(decoder) = linux::decoder(width, height) {
                 return Ok(decoder);
             }

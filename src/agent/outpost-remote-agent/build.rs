@@ -20,6 +20,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo::rustc-link-arg-bins=/IGNORE:4199");
     }
 
+    if is("CARGO_CFG_TARGET_OS", "macos") {
+        // macOS has it since 12.3, and the agent is for all of 12: there it
+        // says that its screen cannot be shown.
+        println!("cargo::rustc-link-arg-bins=-Wl,-weak_framework,ScreenCaptureKit");
+    }
+
     println!("cargo::rerun-if-env-changed=OUTPOST_DESKTOP_HELPER");
     let source = match env::var("OUTPOST_DESKTOP_HELPER") {
         Ok(path) if !path.is_empty() && is("CARGO_CFG_TARGET_ENV", "musl") => {

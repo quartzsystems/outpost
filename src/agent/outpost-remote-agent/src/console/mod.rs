@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod program;
 #[cfg(target_os = "linux")]
@@ -17,5 +19,7 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::{Console, Screen, kit};
+#[cfg(target_os = "macos")]
+pub use macos::{Console, Screen, helper, kit};
 #[cfg(windows)]
 pub use windows::{Console, Screen, kit};

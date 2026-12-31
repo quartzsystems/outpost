@@ -2,11 +2,11 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! What a Linux computer's graphics adapter encodes and decodes comes out as it
-//! was. Without one there is nothing to try; `OUTPOST_TEST_ADAPTER` says that
+//! What a Linux computer's graphics adapter or a Mac encodes and decodes comes
+//! out as it was. Without one there is nothing to try; `OUTPOST_TEST_ADAPTER` says that
 //! there is one.
 
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::{
@@ -55,7 +55,8 @@ fn round_trip((width, height): (u32, u32), software: bool) {
         frames_per_second: 60,
     };
     let mut encoder = encoder(settings, None, false, &[]).unwrap();
-    assert!(encoder.hardware());
+    // A Mac without any, like CI's, has one in software.
+    assert!(encoder.hardware() || cfg!(target_os = "macos"));
     let mut decoder = decoder(Codec::H264, width, height, None, software).unwrap();
     let mut pattern = Pattern::new(width, height);
     let (mut encoding, mut decoding) = (Duration::ZERO, Duration::ZERO);
@@ -110,7 +111,8 @@ fn what_the_adapter_encodes_is_read_by_itself_and_by_others() {
     for size in [(1920, 1080), (1366, 768), (641, 363)] {
         #[cfg(feature = "openh264")]
         round_trip(size, true);
-        if decoder(Codec::H264, size.0, size.1, None, false).is_ok_and(|d| d.hardware()) {
+        let reads = decoder(Codec::H264, size.0, size.1, None, false);
+        if reads.is_ok_and(|d| d.hardware()) {
             round_trip(size, false);
         }
     }
@@ -122,6 +124,7 @@ fn what_the_adapter_encodes_is_read_by_itself_and_by_others() {
         frames_per_second: 30,
     };
     assert!(encoder(settings, None, false, &failed).is_err());
+    #[cfg(target_os = "linux")]
     assert!(encoder(settings, None, true, &[]).is_err());
 }
 
@@ -156,7 +159,9 @@ fn the_adapter_reads_what_other_devices_encode() {
         let mut decoder = made().unwrap();
         assert!(decoder.decode(pictures[1].1).is_err());
         decoder.decode(pictures[0].1).unwrap();
-        assert!(decoder.decode(pictures[3].1).is_err(), "one is missing");
+        let missing = decoder.decode(pictures[3].1);
+        // macOS shows what it can.
+        assert!(missing.is_err() || cfg!(target_os = "macos"));
         let half = &pictures[1].1[..pictures[1].1.len() / 2];
         let _ = decoder.decode(half);
         let _ = decoder.decode(b"\0\0\0\x01\x65 not a picture");

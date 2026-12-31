@@ -690,6 +690,9 @@ message Abilities {
   // that says nothing here has an older agent, which can do all of it but what
   // the fields above leave out.
   repeated Ability list = 8;
+  // What somebody should know who is about to restart the device; empty:
+  // nothing.
+  string before_restart = 9;
 }
 
 // What a viewer can ask for: each of its tiles, and what else depends on the

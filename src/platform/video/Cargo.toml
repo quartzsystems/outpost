@@ -34,5 +34,12 @@ windows-core = "0.62"
 cros-codecs = "0.0.6"
 libloading = "0.9.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-video-toolbox = { version = "0.3.2", features = ["block2"] }
+
 [features]
 openh264 = ["dep:cros-codecs", "dep:openh264"]

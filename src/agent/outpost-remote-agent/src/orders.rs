@@ -42,13 +42,11 @@ const STOPPED_AFTER: Duration = Duration::from_secs(120);
 
 /// The agent's sessions, on this device's console.
 pub fn sessions(with: Sessions) -> Monitor {
-    #[cfg(any(windows, target_os = "linux"))]
-    return sessions_on(with, Arc::new(crate::console::Console::default()));
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        use crate::stage::NoScreen;
-        sessions_on(with, Arc::new(NoScreen))
+    #[cfg(target_os = "macos")]
+    if !release::MACOS_SESSIONS {
+        return sessions_on(with, Arc::new(crate::stage::NoScreen));
     }
+    sessions_on(with, Arc::new(crate::console::Console::default()))
 }
 
 struct Current {

@@ -8,12 +8,16 @@ pub mod below;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod sign_in;
 #[cfg(windows)]
 mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::Through;
+#[cfg(target_os = "macos")]
+pub use macos::{adds, ask_to_act, can_block, is_locked, lock_screen, may_act, scan_code};
 
 use std::{
     collections::BTreeSet,
@@ -223,8 +227,8 @@ pub fn open() -> Box<dyn Input + Send> {
     return Box::new(windows::Session::with(MARK));
     #[cfg(target_os = "linux")]
     return Box::new(linux::X11::new());
-    #[cfg(not(any(windows, target_os = "linux")))]
-    Box::new(Recorder::default())
+    #[cfg(target_os = "macos")]
+    Box::new(macos::Mac::with(MARK))
 }
 
 /// Whether [`Input::block`] can do anything here; if not, why.
@@ -235,12 +239,13 @@ pub fn can_block() -> Result<(), Error> {
 
 /// The same, but nobody can tell it from a person's: for tests that use a
 /// program as people do.
-#[cfg(any(windows, target_os = "linux"))]
 pub fn by_hand() -> Box<dyn Input + Send> {
     #[cfg(windows)]
     return Box::new(windows::Session::with(0));
     #[cfg(target_os = "linux")]
-    Box::new(linux::X11::default())
+    return Box::new(linux::X11::default());
+    #[cfg(target_os = "macos")]
+    Box::new(macos::Mac::with(0))
 }
 
 #[cfg(test)]

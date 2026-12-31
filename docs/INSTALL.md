@@ -335,7 +335,7 @@ seconds the page offers it for download, for your own system first.
   `~/.local/share/outpost` and updates itself with the server. The viewer from a package tells
   you when the server has a newer one, and where. Without a graphics driver the picture is
   drawn by the processor, which is slow.
-- **macOS**: not yet.
+- **macOS**: not yet; see [Remote desktop on macOS](#remote-desktop-on-macos).
 
 - A session shows the device's screens as somebody sitting there sees them, also the
   sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
@@ -495,6 +495,112 @@ remembers the answer, and the next sessions begin at once, also after a restart.
   for some of the characters.
 - When somebody at the device ends the sharing there, the session ends. So does a change of the
   monitors, on some desktops. The next session begins as usual.
+
+#### Remote desktop on macOS
+
+**Not available on macOS yet.** Both the viewer for Macs and remote desktop to them are built and
+tested, but switched off in releases until Outpost has an Apple Developer membership: without
+Apple's signature macOS would forget what somebody allowed with every update. Monitoring, tasks
+and the Terminal work on Macs today. What follows is how it will be, on macOS 13 or later.
+
+##### Allowing it on a Mac
+
+macOS shows its screen, and gives its mouse and keyboard, to a program only once somebody has
+allowed that on the Mac. No program can do it for them. In **System Settings > Privacy &
+Security**, switch on **outpost-remote-agent** under
+
+- **Screen Recording** (on newer versions **Screen & System Audio Recording**). Without it nothing can be shown,
+  and the device's page says **Needs permission on the Mac: Screen Recording**.
+- **Accessibility**. Without it the screen can only be looked at.
+
+A small window on the Mac asks for both and opens the right place. An administrator's password may be
+needed. It counts for every account and for the login window, and takes effect within seconds. Whoever
+chooses **Later** is asked again a day later, or when the Mac has restarted.
+
+**With device management** (MDM) an administrator can allow Accessibility for all Macs beforehand, with a
+profile for Privacy Preferences Policy Control. Apple lets no profile allow Screen Recording: it can
+only let people without administrator rights switch it on themselves, which `AllowStandardUserToSetSystemService`
+does here. Install it through the device management; macOS ignores one that is opened by hand. `TEAMID` is
+the ten characters that `codesign -d --verbose=2 /Library/Outpost/outpost-remote-agent` gives as
+`TeamIdentifier`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadIdentifier</key><string>com.example.outpost.privacy</string>
+  <key>PayloadUUID</key><string>6C6E8B0E-6C0B-4C7B-9C39-2E5B0D3E7A11</string>
+  <key>PayloadDisplayName</key><string>Outpost remote desktop</string>
+  <key>PayloadScope</key><string>System</string>
+  <key>PayloadContent</key><array><dict>
+    <key>PayloadType</key><string>com.apple.TCC.configuration-profile-policy</string>
+    <key>PayloadVersion</key><integer>1</integer>
+    <key>PayloadIdentifier</key><string>com.example.outpost.privacy.tcc</string>
+    <key>PayloadUUID</key><string>0B2B6B57-6B3B-4B0E-8E5B-1B8A0A5C2F42</string>
+    <key>Services</key><dict>
+      <key>Accessibility</key><array><dict>
+        <key>Identifier</key><string>/Library/Outpost/outpost-remote-agent</string>
+        <key>IdentifierType</key><string>path</string>
+        <key>CodeRequirement</key><string>identifier "systems.quartz.outpost.remote-agent" and anchor apple generic and certificate leaf[subject.OU] = "TEAMID"</string>
+        <key>Authorization</key><string>Allow</string>
+      </dict></array>
+      <key>ScreenCapture</key><array><dict>
+        <key>Identifier</key><string>/Library/Outpost/outpost-remote-agent</string>
+        <key>IdentifierType</key><string>path</string>
+        <key>CodeRequirement</key><string>identifier "systems.quartz.outpost.remote-agent" and anchor apple generic and certificate leaf[subject.OU] = "TEAMID"</string>
+        <key>Authorization</key><string>AllowStandardUserToSetSystemService</string>
+      </dict></array>
+    </dict>
+  </dict></array>
+</dict></plist>
+```
+
+- **macOS 15 and later ask again**, about once a month, whether outpost-remote-agent may go on seeing
+  the screen. Whoever is at the Mac chooses **Allow**. If nobody does, the next session may show
+  nothing until somebody has.
+- Newer versions may also ask at the Mac whether it may read what was copied, when the
+  clipboard is shared. Under **Privacy & Security**, **Paste from Other Apps** remembers the answer.
+
+##### What is different on a Mac
+
+- The desktop of whoever is signed in is shown, its lock screen, and the login window. Others who are
+  signed in behind it are listed but cannot be shown.
+- **Lock Screen** takes the place of Ctrl+Alt+Del, which a Mac does not have.
+- **Restart** warns if the Mac has **FileVault**: somebody then has to unlock it at its own keyboard
+  before it is back.
+- **Block Guest Input** is not possible: macOS lets what is typed at the Mac through wherever a
+  password is asked for.
+- There is no safe mode, and no remote printing yet.
+- Credentials are kept sealed with a key in the Mac's own system keychain.
+- The log: `/Library/Application Support/Outpost/outpost-remote-agent.log`.
+
+##### The viewer on a Mac
+
+Open the disk image from `/download/viewer/macos` and drag **Outpost Viewer** to Applications. It updates itself
+with the server, or says where the newer one is if you may not change that folder.
+
+macOS keeps some keys, such as Command+Tab, to itself. The first time you use the keyboard in a session it asks
+whether Outpost Viewer may have them, under **Accessibility**. The viewer works without, and Essentials sends
+those keys.
+
+Keys go by their place, whatever is printed on them:
+
+| On your Mac | On the device |
+|---|---|
+| Command | the Windows key; Command on a Mac |
+| Option | Alt; Option on a Mac |
+| Control | Ctrl |
+| Delete, Forward Delete | Backspace, Delete |
+| Help, or Insert on other keyboards | Insert |
+| Clear, on the number pad | Num Lock |
+| F13, F14, F15 | F13, F14 and F15; for Print Screen use a keyboard that has it |
+| the key left of 1, and the one beside the left Shift | the same places |
+| Control+Option+Shift+Q | nothing: it gives the keyboard back to your Mac |
+
+From a computer with Windows or Linux to a Mac it is the other way round: the Windows key is Command and Alt is
+Option. Print Screen, Scroll Lock and Pause are F13, F14 and F15 there.
 
 ### Patching
 

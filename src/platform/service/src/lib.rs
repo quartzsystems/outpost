@@ -32,6 +32,8 @@ pub mod awake;
 pub mod contained;
 #[cfg(windows)]
 pub mod desktop;
+#[cfg(target_os = "macos")]
+pub mod desktops;
 pub mod detached;
 #[cfg(target_os = "linux")]
 pub mod logins;

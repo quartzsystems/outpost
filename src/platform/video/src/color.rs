@@ -21,7 +21,7 @@ fn clamp(v: i32) -> u8 {
 }
 
 /// Rounds up to what video can have: its colors are shared by four pixels.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub fn even(v: u32) -> u32 {
     v.next_multiple_of(2)
 }
@@ -32,20 +32,20 @@ fn threads(rows: usize) -> usize {
 }
 
 /// One pixel's brightness.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 fn luma(p: [u8; 4]) -> u8 {
     let [b, g, r, _] = p.map(i32::from);
     clamp(((47 * r + 157 * g + 16 * b + 128) >> 8) + 16)
 }
 
 /// The size in bytes of an NV12 picture whose rows are `row` bytes.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub fn nv12_size(row: usize, height: u32) -> usize {
     row * height as usize * 3 / 2
 }
 
 /// Writes a picture as NV12 of the next even size, without gaps.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub fn to_nv12(from: &Bitmap, to: &mut [u8]) {
     let (width, height) = (from.width as usize, from.height as usize);
     let (w, h) = (width.next_multiple_of(2), height.next_multiple_of(2));
@@ -126,7 +126,7 @@ fn rows(width: u32, height: u32, row: impl Fn(usize, &mut [[u8; 4]]) + Sync) -> 
 
 /// Reads an NV12 picture whose rows of brightness and of colors have so many
 /// bytes each.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub fn from_nv12(planes: [&[u8]; 2], row: [usize; 2], width: u32, height: u32) -> Bitmap {
     rows(width, height, |y, to| {
         let light = &planes[0][y * row[0]..];

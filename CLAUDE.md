@@ -94,7 +94,7 @@ src/platform/facts   what a device is, how it is doing and what it is made of: f
                      measuring, inventory
 src/platform/service services on Windows, macOS and Linux; programs that end with all
                      they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode; accounts, shares and
-                     attached devices; on Linux the desktops of its logon sessions
+                     attached devices; the desktops of Linux' logon sessions and of a Mac
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back
@@ -135,9 +135,9 @@ src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
 src/server/outpost   the binary: config, CLI, tracing, embedded UI
 src/web/app          Vite + React + TypeScript; browser/ has the tests in a real browser
 src/packaging        systemd unit, sysusers, example config, package scripts;
-                     viewer/ has the viewer's desktop entry, agents/ has the agents' units, plists and install scripts
+                     viewer/ has the viewer's desktop entry and what makes it a bundle on macOS, agents/ has the agents' units, plists and install scripts
 ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh,
-                     agents.sh, agent-test.sh, load-test.sh, test-postgres.sh, desktop.sh
+                     agents.sh, apple.sh, agent-test.sh, load-test.sh, test-postgres.sh, desktop.sh
 ```
 
 Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,
