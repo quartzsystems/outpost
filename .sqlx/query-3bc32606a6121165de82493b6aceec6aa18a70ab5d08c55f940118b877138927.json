@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_policy_icons (policy_id, png) values ($1, $2)\n                 on conflict (policy_id) do update set png = excluded.png, updated_at = now()\n                 where rmm_policy_icons.png is distinct from excluded.png",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3bc32606a6121165de82493b6aceec6aa18a70ab5d08c55f940118b877138927"
+}

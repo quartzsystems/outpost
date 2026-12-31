@@ -32,6 +32,7 @@ function pack(n: number, name: string, over: Partial<PackageView> = {}): Package
     endpoint_policy: null,
     desktop_policy: null,
     server_policy: null,
+    communicator_policy: null,
     is_default: false,
     is_built_in: false,
     sites: 0,
@@ -116,6 +117,7 @@ describe("Packages", () => {
       "The default",
       "None",
       "Machine room",
+      "None",
       "1",
     ]);
 
@@ -136,6 +138,7 @@ describe("Packages", () => {
       endpoint_policy_id: null,
       desktop_policy_id: null,
       server_policy_id: SERVERS.id,
+      communicator_policy_id: null,
     });
   });
 

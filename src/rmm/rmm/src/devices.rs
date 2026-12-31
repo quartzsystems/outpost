@@ -131,6 +131,9 @@ pub struct DevicePolicyView {
     /// The update policy for its type; null when its package has none.
     #[schema(required = true)]
     pub updates: Option<NamedView>,
+    /// The Communicator policy; null when its package has none.
+    #[schema(required = true)]
+    pub communicator: Option<NamedView>,
     /// The package of its site.
     pub package: NamedView,
     /// The site has none of its own: this is the default.
@@ -342,6 +345,7 @@ impl DeviceView {
                 name: d.policy.policy.name,
                 version: d.policy.version,
                 updates: d.policy.updates.map(Into::into),
+                communicator: d.policy.communicator.map(Into::into),
                 package: d.policy.package.into(),
                 package_is_default: d.policy.package_is_default,
                 rmm_version: d.policy.rmm_version,

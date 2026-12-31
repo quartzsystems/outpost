@@ -23,6 +23,7 @@ pub fn package(name: &str, [endpoint, desktop, server]: [Option<&str>; 3]) -> Va
     json!({
         "name": name, "description": "", "endpoint_policy_id": endpoint,
         "desktop_policy_id": desktop, "server_policy_id": server,
+        "communicator_policy_id": null,
     })
 }
 

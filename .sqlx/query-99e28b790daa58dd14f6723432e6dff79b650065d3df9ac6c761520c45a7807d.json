@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select k.id, k.short_id, k.name, k.description, k.is_default, k.is_built_in,\n                      k.created_at, k.updated_at,\n                      e.id as \"endpoint_id?\", e.short_id as \"endpoint_short?\",\n                      e.name as \"endpoint_name?\", d.id as \"desktop_id?\",\n                      d.short_id as \"desktop_short?\", d.name as \"desktop_name?\",\n                      s.id as \"server_id?\", s.short_id as \"server_short?\",\n                      s.name as \"server_name?\"\n               from rmm_packages k\n               left join rmm_policies e on e.id = k.endpoint_policy_id\n               left join rmm_policies d on d.id = k.desktop_policy_id\n               left join rmm_policies s on s.id = k.server_policy_id\n               where k.archived_at is null order by lower(k.name), k.id",
+  "query": "select k.id, k.short_id, k.name, k.description, k.is_default, k.is_built_in,\n                      k.created_at, k.updated_at,\n                      e.id as \"endpoint_id?\", e.short_id as \"endpoint_short?\",\n                      e.name as \"endpoint_name?\", d.id as \"desktop_id?\",\n                      d.short_id as \"desktop_short?\", d.name as \"desktop_name?\",\n                      s.id as \"server_id?\", s.short_id as \"server_short?\",\n                      s.name as \"server_name?\", c.id as \"communicator_id?\",\n                      c.short_id as \"communicator_short?\", c.name as \"communicator_name?\"\n               from rmm_packages k\n               left join rmm_policies e on e.id = k.endpoint_policy_id\n               left join rmm_policies d on d.id = k.desktop_policy_id\n               left join rmm_policies s on s.id = k.server_policy_id\n               left join rmm_policies c on c.id = k.communicator_policy_id\n               where k.archived_at is null order by lower(k.name), k.id",
   "describe": {
     "columns": [
       {
@@ -189,6 +189,39 @@
             "name": "name"
           }
         }
+      },
+      {
+        "ordinal": 17,
+        "name": "communicator_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "communicator_short?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "short_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "communicator_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -211,8 +244,11 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "3612bf07ea39b31a615f5b31b884961da0006ce2b161f056b07acf0504e311d9"
+  "hash": "99e28b790daa58dd14f6723432e6dff79b650065d3df9ac6c761520c45a7807d"
 }

@@ -1895,6 +1895,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/policies/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A Communicator policy's own icon. The address from `icon_url` changes with
+         *     the icon, so the response may be cached for good.
+         */
+        get: operations["getPolicyIcon"];
+        /**
+         * Give a Communicator policy an icon of its own. The body is the picture
+         *     itself, a PNG or SVG of at most 256 KiB; what is kept is a PNG of 64 by 64
+         *     pixels drawn from it.
+         */
+        put: operations["setPolicyIcon"];
+        post?: never;
+        /**
+         * Have a Communicator policy show Outpost's own icon again. Succeeds whether
+         *     or not it had another.
+         */
+        delete: operations["removePolicyIcon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/runs/watch": {
         parameters: {
             query?: never;
@@ -2747,6 +2776,11 @@ export interface components {
             /** @description The volume, where the check covers several; otherwise empty. */
             subject: string;
         };
+        /**
+         * @description When the person at the device is asked before a session.
+         * @enum {string}
+         */
+        AskPermission: "never" | "signed_in" | "always";
         AssignPackage: {
             /**
              * Format: uuid
@@ -3242,6 +3276,7 @@ export interface components {
          *     them. The id, name and version are of the Endpoint policy.
          */
         DevicePolicyView: {
+            communicator: components["schemas"]["NamedView"] | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -4429,6 +4464,7 @@ export interface components {
         };
         /** @description A policy of each kind, for the sites it is assigned to. */
         PackageView: {
+            communicator_policy: components["schemas"]["NamedView"] | null;
             /** Format: date-time */
             created_at: string;
             description: string;
@@ -4577,6 +4613,11 @@ export interface components {
             /** @enum {string} */
             kind: "server_updates";
             updates: components["schemas"]["UpdateSettings"];
+        } | {
+            /** @enum {string} */
+            kind: "communicator";
+            sessions: components["schemas"]["RemoteSessionSettings"];
+            tray: components["schemas"]["TraySettings"];
         };
         PolicyList: {
             items: components["schemas"]["PolicyView"][];
@@ -4585,6 +4626,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             description: string;
+            /**
+             * @description The icon a Communicator policy has of its own, a PNG; null for
+             *     Outpost's, and for policies of other kinds.
+             */
+            icon_url: string | null;
             /** Format: uuid */
             id: string;
             /** @description The one every instance has. It cannot be deleted. */
@@ -4753,6 +4799,26 @@ export interface components {
         };
         RemoteSessionList: {
             items: components["schemas"]["RemoteSessionView"][];
+        };
+        /** @description What a remote session asks and shows on the device. */
+        RemoteSessionSettings: {
+            ask: components["schemas"]["AskPermission"];
+            /** @description A small bar that stays on the screen for the whole session. */
+            banner: boolean;
+            /** @description The person may end the session. */
+            may_end: boolean;
+            /** @description Shown with the question: at most 200 characters. */
+            message: string;
+            notify_end: boolean;
+            notify_start: boolean;
+            /** @description The technician's name, and not only "A technician". */
+            show_who: boolean;
+            unanswered: components["schemas"]["Unanswered"];
+            /**
+             * Format: int32
+             * @description How long the person has to answer: 10 to 120.
+             */
+            wait_seconds: number;
         };
         /** @description The user of a session. */
         RemoteSessionUser: {
@@ -5072,6 +5138,11 @@ export interface components {
         };
         /** @description A package as it should be. */
         SavePackage: {
+            /**
+             * Format: uuid
+             * @description Null: its devices show nothing, and ask nothing.
+             */
+            communicator_policy_id: string | null;
             description: string;
             /**
              * Format: uuid
@@ -5738,6 +5809,37 @@ export interface components {
             present: boolean;
             specification: string;
         };
+        /** @description Something in the tray's menu that the person's browser opens. */
+        TrayLink: {
+            label: string;
+            /** @description Starts with `https://`. */
+            url: string;
+        };
+        /** @description The icon in the tray, and what a click on it offers. */
+        TraySettings: {
+            /**
+             * @description What the device is called, where it belongs, and whether it is
+             *     connected.
+             */
+            about: boolean;
+            /** @description Shows `contact_text`. */
+            contact: boolean;
+            /** @description Of any number of lines: at most 500 characters. */
+            contact_text: string;
+            /** @description At most five. */
+            links: components["schemas"]["TrayLink"][];
+            /** @description With `{company}` and `{device}` for the names of these. */
+            name: string;
+            /** @description Who has a session with the device. */
+            session_status: boolean;
+            /** @description Whether there is an icon at all. */
+            show: boolean;
+        };
+        /**
+         * @description What nobody answering means.
+         * @enum {string}
+         */
+        Unanswered: "deny" | "allow";
         UninstallDevices: {
             /** @description 1 to 10,000. */
             device_ids: string[];
@@ -11437,6 +11539,153 @@ export interface operations {
                 };
             };
             /** @description It is not an Endpoint policy */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPolicyIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The icon */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": number[];
+                };
+            };
+            /** @description No such policy, or it shows Outpost's icon */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setPolicyIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The picture */
+        requestBody: {
+            content: {
+                "image/png": number[];
+                "image/svg+xml": number[];
+            };
+        };
+        responses: {
+            /** @description The policy, with the new icon_url */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The picture is larger than 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not a PNG or SVG picture, or not a Communicator policy */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removePolicyIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Policy id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyView"];
+                };
+            };
+            /** @description Needs policies.manage and access to all companies */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such policy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not a Communicator policy */
             422: {
                 headers: {
                     [name: string]: unknown;

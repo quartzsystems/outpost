@@ -146,6 +146,7 @@ const valuesOf = (p: PackageView): SavePackage => ({
   endpoint_policy_id: p.endpoint_policy?.id ?? null,
   desktop_policy_id: p.desktop_policy?.id ?? null,
   server_policy_id: p.server_policy?.id ?? null,
+  communicator_policy_id: p.communicator_policy?.id ?? null,
 });
 
 function PackageForm({ of, canEdit }: { of: PackageView; canEdit: boolean }) {

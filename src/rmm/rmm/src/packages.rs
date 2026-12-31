@@ -48,6 +48,9 @@ pub struct PackageView {
     /// Null: servers are not patched.
     #[schema(required = true)]
     pub server_policy: Option<NamedView>,
+    /// Null: its devices show nothing, and ask nothing.
+    #[schema(required = true)]
+    pub communicator_policy: Option<NamedView>,
     /// Applies to every site that has none of its own.
     pub is_default: bool,
     /// The one every instance has. It cannot be deleted.
@@ -70,6 +73,7 @@ impl PackageView {
             endpoint_policy: p.endpoint.map(Into::into),
             desktop_policy: p.desktop_updates.map(Into::into),
             server_policy: p.server_updates.map(Into::into),
+            communicator_policy: p.communicator.map(Into::into),
             is_default: p.is_default,
             is_built_in: p.is_built_in,
             sites,
@@ -99,17 +103,20 @@ pub struct SavePackage {
     /// Null: servers are not patched.
     #[schema(required = true)]
     pub server_policy_id: Option<Uuid>,
+    /// Null: its devices show nothing, and ask nothing.
+    #[schema(required = true)]
+    pub communicator_policy_id: Option<Uuid>,
 }
 
 impl SavePackage {
     fn validate(self) -> ApiResult<PackageInput> {
-        Ok(PackageInput::new(
-            &self.name,
-            &self.description,
-            self.endpoint_policy_id.map(PolicyId::from_uuid),
-            self.desktop_policy_id.map(PolicyId::from_uuid),
-            self.server_policy_id.map(PolicyId::from_uuid),
-        )?)
+        Ok(PackageInput {
+            endpoint: self.endpoint_policy_id.map(PolicyId::from_uuid),
+            desktop_updates: self.desktop_policy_id.map(PolicyId::from_uuid),
+            server_updates: self.server_policy_id.map(PolicyId::from_uuid),
+            communicator: self.communicator_policy_id.map(PolicyId::from_uuid),
+            ..PackageInput::new(&self.name, &self.description)?
+        })
     }
 }
 
@@ -194,6 +201,7 @@ fn describe(p: &Package) -> serde_json::Value {
         "endpoint_policy": name(&p.endpoint),
         "desktop_policy": name(&p.desktop_updates),
         "server_policy": name(&p.server_updates),
+        "communicator_policy": name(&p.communicator),
     })
 }
 

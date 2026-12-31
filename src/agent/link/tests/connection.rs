@@ -194,6 +194,7 @@ async fn orders_are_passed_on() {
         Said::ForgetStored(wire::ForgetStored::default()),
         Said::Uninstall(wire::Uninstall::default()),
         Said::CancelUninstall(wire::CancelUninstall::default()),
+        Said::Communicator(wire::Communicator::default()),
     ];
     for order in orders {
         let body = Some(order.clone());

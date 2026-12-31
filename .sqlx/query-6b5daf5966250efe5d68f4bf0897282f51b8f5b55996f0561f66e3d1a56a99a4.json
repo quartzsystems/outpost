@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_policies set version = nextval('rmm_policy_version_seq') where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b5daf5966250efe5d68f4bf0897282f51b8f5b55996f0561f66e3d1a56a99a4"
+}

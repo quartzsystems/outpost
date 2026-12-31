@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, d.name, d.friendly_name, c.name as company, s.name as site,\n                  e.communicator_policy_id as \"policy?\"\n           from rmm_devices d\n           join companies c on c.id = d.company_id\n           join company_sites s on s.id = d.site_id\n           join rmm_device_policies e on e.device_id = d.id\n           where d.id = any($1) and d.archived_at is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "friendly_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "friendly_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "company",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "companies",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "site",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "company_sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "policy?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_device_policies",
+            "name": "communicator_policy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b0eda39f5f78a1f99d7e04457919a5b89c180b031c7bb4d332251a25e75f7d2f"
+}

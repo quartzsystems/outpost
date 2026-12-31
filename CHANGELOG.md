@@ -72,6 +72,8 @@ All notable changes to Outpost are recorded here. Add entries under
 - The question before a restart also says if somebody has to unlock the device at its own keyboard
   afterwards.
 - The viewer for Linux finds a typeface on every distribution, not only Debian's.
+- **Communicator** is a fourth type of policy, with a slot in every package: what the person at a
+  device sees of Outpost. Its page shows a preview of what it says.
 - **Hypervisors** are a device type of their own, beside desktop and server: Proxmox VE, and Windows
   Server with the Hyper-V role. Their page has a tab **Virtual Machines** with what runs on
   them: state, processors, memory, storage, uptime and operating system. One that has an

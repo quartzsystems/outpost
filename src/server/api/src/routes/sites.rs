@@ -211,6 +211,7 @@ pub async fn update(
         .await?;
     }
     tx.commit().await.map_err(ApiError::internal)?;
+    state.rmm.names_changed();
     Ok(StatusCode::NO_CONTENT)
 }
 

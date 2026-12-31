@@ -17,9 +17,9 @@ use signing::{Command, Handshake, Key, PublicKey, Purpose, Role};
 use tokio::{net::TcpStream, time::Instant};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 use wire::{
-    AgentMessage, CommandKeyTrusted, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat, Hello,
-    JobContent, JobContents, Message as _, Policy, ServerMessage, TerminalRequest, TerminalTicket,
-    Welcome, server_message::Body,
+    AgentMessage, CommandKeyTrusted, Communicator, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Heartbeat,
+    Hello, JobContent, JobContents, Message as _, Policy, ServerMessage, TerminalRequest,
+    TerminalTicket, Welcome, server_message::Body,
 };
 
 /// Why a simulated step failed.
@@ -292,6 +292,9 @@ pub struct Connection {
     pub welcome: Welcome,
     /// The policy it sent next.
     pub policy: Policy,
+    /// What it said last of what the device shows. It says so whenever it
+    /// likes: `next` keeps it here, and returns what comes after it.
+    pub communicator: Option<Communicator>,
 }
 
 impl Connection {
@@ -303,6 +306,7 @@ impl Connection {
             socket,
             welcome: Welcome::default(),
             policy: Policy::default(),
+            communicator: None,
         };
         match connection.next_within(HANDSHAKE_LIMIT).await? {
             Body::Challenge(c) => Ok((connection, c.nonce)),
@@ -326,8 +330,10 @@ impl Connection {
         loop {
             match self.socket.next().await {
                 Some(Ok(Message::Binary(frame))) => {
-                    if let Some(body) = ServerMessage::from_frame(&frame).map_err(other)? {
-                        return Ok(body);
+                    match ServerMessage::from_frame(&frame).map_err(other)? {
+                        Some(Body::Communicator(c)) => self.communicator = Some(c),
+                        Some(body) => return Ok(body),
+                        None => {}
                     }
                 }
                 Some(Ok(Message::Close(frame))) => {
@@ -344,6 +350,30 @@ impl Connection {
         tokio::time::timeout(limit, self.next())
             .await
             .map_err(|_| other("the server said nothing in time"))?
+    }
+
+    /// Waits until the device is to show what `ok` says. Other messages are
+    /// skipped.
+    pub async fn shows(
+        &mut self,
+        limit: Duration,
+        ok: impl Fn(&Communicator) -> bool,
+    ) -> Result<Communicator, Error> {
+        let until = Instant::now() + limit;
+        loop {
+            if let Some(c) = self.communicator.as_ref().filter(|c| ok(c)) {
+                return Ok(c.clone());
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(other("the server did not say so in time"));
+            }
+            // In short turns: what is kept ends no call of `next`.
+            let turn = left.min(Duration::from_millis(20));
+            if let Ok(Err(e)) = tokio::time::timeout(turn, self.next()).await {
+                return Err(e);
+            }
+        }
     }
 
     /// The next job for this device, which must come within `limit`. Other

@@ -514,6 +514,7 @@ pub async fn update(
     }
     let view = detail(&mut tx, id).await?;
     tx.commit().await.map_err(ApiError::internal)?;
+    state.rmm.names_changed();
     Ok(axum::Json(view))
 }
 

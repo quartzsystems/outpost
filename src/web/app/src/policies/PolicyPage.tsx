@@ -21,6 +21,7 @@ import { useState } from "react";
 import { ApiProblem } from "../api/problem";
 import { usePageTitle } from "../components/usePageTitle";
 import { PackageLink } from "../packages/PackagePicker";
+import { CommunicatorPolicyForm } from "./CommunicatorPolicyForm";
 import { useCurrentPolicy } from "./currentPolicy";
 import { EndpointPolicyForm } from "./EndpointPolicyForm";
 import { useDeletePolicy, useSetDefaultPolicy, type PolicyView } from "./queries";
@@ -109,6 +110,8 @@ function Policy({ policy }: { policy: PolicyView }) {
         <Tabs.Panel value="settings" pt="md">
           {policy.kind === "endpoint" ? (
             <EndpointPolicyForm policy={policy} canEdit={canEdit} />
+          ) : policy.kind === "communicator" ? (
+            <CommunicatorPolicyForm policy={policy} canEdit={canEdit} />
           ) : (
             <UpdatePolicyForm policy={policy} canEdit={canEdit} />
           )}

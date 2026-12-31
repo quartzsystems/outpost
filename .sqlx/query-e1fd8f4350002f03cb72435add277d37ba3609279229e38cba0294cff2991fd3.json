@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select u.id as \"policy_id!\", k.id, k.short_id, k.name\n           from rmm_packages k\n           cross join lateral unnest(array[k.endpoint_policy_id, k.desktop_policy_id,\n                                           k.server_policy_id]) u (id)\n           where k.archived_at is null and u.id is not null and ($1::uuid is null or u.id = $1)\n           order by lower(k.name), k.id",
+  "query": "select u.id as \"policy_id!\", k.id, k.short_id, k.name\n           from rmm_packages k\n           cross join lateral unnest(array[k.endpoint_policy_id, k.desktop_policy_id,\n                                           k.server_policy_id,\n                                           k.communicator_policy_id]) u (id)\n           where k.archived_at is null and u.id is not null and ($1::uuid is null or u.id = $1)\n           order by lower(k.name), k.id",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       false
     ]
   },
-  "hash": "db96f282f6bc46374b66b10543f663b283166a6c95f8ece0f6facc07cf507247"
+  "hash": "e1fd8f4350002f03cb72435add277d37ba3609279229e38cba0294cff2991fd3"
 }

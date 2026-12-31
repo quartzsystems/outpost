@@ -174,7 +174,8 @@ impl Link {
                             | Body::UpdateReportWanted(_)
                             | Body::ForgetStored(_)
                             | Body::Uninstall(_)
-                            | Body::CancelUninstall(_)),
+                            | Body::CancelUninstall(_)
+                            | Body::Communicator(_)),
                         ) => {
                             let _ = self.events.send(Event::Message(body));
                         }

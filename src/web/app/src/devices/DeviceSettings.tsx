@@ -33,6 +33,14 @@ function policyRows(device: DeviceView): FactRow[] {
       "Update policy",
       policy.updates === null ? "None" : <PolicyLink key="updates" policy={policy.updates} />,
     ],
+    [
+      "Communicator policy",
+      policy.communicator === null ? (
+        "None"
+      ) : (
+        <PolicyLink key="communicator" policy={policy.communicator} />
+      ),
+    ],
     ["Version", String(policy.version)],
     ["Agent runs", runs(policy.rmm_version, policy.version)],
     ["Remote agent runs", runs(policy.remote_version, policy.version)],

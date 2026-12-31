@@ -13,6 +13,7 @@ pub mod alerts;
 pub mod audit;
 pub mod avatars;
 pub mod command_keys;
+pub mod communicators;
 pub mod companies;
 pub mod device_groups;
 pub mod device_list;

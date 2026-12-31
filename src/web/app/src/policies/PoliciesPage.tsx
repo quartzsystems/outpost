@@ -25,7 +25,9 @@ import { useState } from "react";
 import type { Schemas } from "../api/client";
 import { DataTable, type Column } from "../components/DataTable";
 import { PoliciesTabs } from "./PoliciesTabs";
+import { newCommunicator } from "./communicatorWords";
 import {
+  copyIcon,
   policiesQueryOptions,
   useSavePolicy,
   type PolicyKind,
@@ -211,9 +213,13 @@ function AddPolicy({ policies }: { policies: PolicyView[] }) {
 
 /** What a new policy says: a copy of another, or what is usual for its kind. */
 function startWith(kind: PolicyKind, from: PolicyView | undefined): Schemas["PolicyContentView"] {
+  if (kind === "communicator") {
+    const { tray, sessions } = from?.kind === "communicator" ? from : newCommunicator();
+    return { kind, tray, sessions };
+  }
   if (kind !== "endpoint") {
     const updates =
-      from !== undefined && from.kind !== "endpoint"
+      from !== undefined && from.kind !== "endpoint" && from.kind !== "communicator"
         ? from.updates
         : newUpdateSettings(kind === "server_updates");
     return { kind, updates };
@@ -233,7 +239,7 @@ function startWith(kind: PolicyKind, from: PolicyView | undefined): Schemas["Pol
 
 const USUAL = "usual";
 
-/** A new policy begins as a copy of another, or an update policy with the usual settings. */
+/** A new policy begins as a copy of another or, unless it is an Endpoint policy, with the usual settings. */
 function NewPolicy({ kind, policies }: { kind: PolicyKind; policies: PolicyView[] }) {
   const create = useSavePolicy();
   const navigate = useNavigate();
@@ -258,10 +264,14 @@ function NewPolicy({ kind, policies }: { kind: PolicyKind; policies: PolicyView[
       },
       {
         onSuccess: (p) => {
-          void navigate({
-            to: "/policies/$shortId",
-            params: { shortId: String(p.short_id) },
-          });
+          const open = () =>
+            void navigate({
+              to: "/policies/$shortId",
+              params: { shortId: String(p.short_id) },
+            });
+          // The page shows which icon it has got: one that could not be copied is seen there.
+          if (from === undefined) open();
+          else void copyIcon(from, p).then(open, open);
         },
       },
     );

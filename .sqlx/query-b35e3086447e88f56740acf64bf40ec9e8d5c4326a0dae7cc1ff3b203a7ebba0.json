@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_packages (id, name, description, endpoint_policy_id, desktop_policy_id,\n                                   server_policy_id, communicator_policy_id)\n         values ($1, $2, $3, $4, $5, $6, $7)\n         on conflict (id) do update set\n             name = excluded.name, description = excluded.description,\n             endpoint_policy_id = excluded.endpoint_policy_id,\n             desktop_policy_id = excluded.desktop_policy_id,\n             server_policy_id = excluded.server_policy_id,\n             communicator_policy_id = excluded.communicator_policy_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b35e3086447e88f56740acf64bf40ec9e8d5c4326a0dae7cc1ff3b203a7ebba0"
+}

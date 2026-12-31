@@ -96,7 +96,7 @@ export function UpdatePolicyForm({ policy, canEdit }: { policy: UpdatePolicy; ca
       { id: policy.id, body: { ...rest, kind: policy.kind, updates: settings } },
       {
         onSuccess: (p) => {
-          if (p.kind === "endpoint") return;
+          if (p.kind === "endpoint" || p.kind === "communicator") return;
           form.setInitialValues(valuesOf(p));
           form.setValues(valuesOf(p));
           setJustSaved(true);

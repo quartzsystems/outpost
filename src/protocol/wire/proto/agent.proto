@@ -39,6 +39,7 @@ message ServerMessage {
     ForgetStored forget_stored = 21;
     Uninstall uninstall = 22;
     CancelUninstall cancel_uninstall = 23;
+    Communicator communicator = 24;
   }
 }
 
@@ -209,6 +210,37 @@ message Policy {
   // Whether the device runs tasks, and opens terminals.
   bool scripts = 6;
   bool terminal = 7;
+}
+
+// What outpost-agent shows whoever is signed in at the device: sent after the
+// welcome, and again whenever it changes. The agent keeps it on disk. It holds
+// nothing that is a secret, and asks for nothing to be done.
+message Communicator {
+  // Of the policy; 0 if there is none, and with it nothing is shown.
+  uint64 version = 1;
+  // Whether there is an icon in the tray.
+  bool tray = 2;
+  // What it goes by, with all names filled in.
+  string name = 3;
+  // A PNG of 64 by 64 pixels; empty: Outpost's own.
+  bytes icon = 4;
+  // Whether its menu tells about the device, and what.
+  bool about = 5;
+  string host_name = 6;
+  string friendly_name = 7;
+  string company = 8;
+  string site = 9;
+  // Empty: the menu has no such item.
+  string contact = 10;
+  repeated TrayLink links = 11;
+  // Whether it tells who has a session with the device.
+  bool session_status = 12;
+}
+
+message TrayLink {
+  string label = 1;
+  // Starts with "https://".
+  string url = 2;
 }
 
 message PolicyApplied {

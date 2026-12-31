@@ -1308,7 +1308,10 @@ mod tests {
         let content = PolicyContent::DesktopUpdates(settings.clone());
         let policy = PolicyInput::new("Desktops", "", content).unwrap();
         let policy = crate::policies::create(conn, &policy).await.unwrap().id;
-        let package = PackageInput::new("Full", "", None, Some(policy), None).unwrap();
+        let package = PackageInput {
+            desktop_updates: Some(policy),
+            ..PackageInput::new("Full", "").unwrap()
+        };
         let id = PackageId::new();
         crate::packages::save(conn, id, &package).await.unwrap();
         crate::packages::set_default(conn, id).await.unwrap();

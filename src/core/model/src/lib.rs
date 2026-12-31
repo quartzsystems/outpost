@@ -6,6 +6,7 @@
 
 mod access;
 mod avatar;
+mod communicator;
 mod company;
 mod device;
 mod device_group;
@@ -26,6 +27,10 @@ pub use access::{
     MAX_LABEL_CHARS, Permission, PermissionSet, Role, RoleInput,
 };
 pub use avatar::{Avatar, ImageFormat, MAX_AVATAR_BYTES};
+pub use communicator::{
+    AskPermission, CommunicatorSettings, MAX_LINKS, MAX_TRAY_NAME_CHARS, SessionSettings, TrayLink,
+    TraySettings, Unanswered, WAIT_RANGE,
+};
 pub use company::{
     Address, AddressInput, Company, CompanyPatch, MAX_COMPANY_DESCRIPTION_CHARS, NewCompany, Site,
 };

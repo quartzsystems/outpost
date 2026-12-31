@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select png from rmm_policy_icons where policy_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "png",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "rmm_policy_icons",
+            "name": "png"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "593f4b492d1bef7a4fefb1aa02f4b42bc34fc78b3159081676cb455b5a4d3fdf"
+}

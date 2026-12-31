@@ -9,7 +9,7 @@ import type { SavePackage } from "./queries";
 
 export type Slots = Pick<
   SavePackage,
-  "endpoint_policy_id" | "desktop_policy_id" | "server_policy_id"
+  "endpoint_policy_id" | "desktop_policy_id" | "server_policy_id" | "communicator_policy_id"
 >;
 
 const SLOTS: readonly { key: keyof Slots; kind: PolicyKind; label: string; empty: string }[] = [
@@ -30,6 +30,12 @@ const SLOTS: readonly { key: keyof Slots; kind: PolicyKind; label: string; empty
     kind: "server_updates",
     label: "Server Updates Policy",
     empty: "None: servers are not patched",
+  },
+  {
+    key: "communicator_policy_id",
+    kind: "communicator",
+    label: "Communicator Policy",
+    empty: "None: devices show nothing and ask nothing",
   },
 ];
 

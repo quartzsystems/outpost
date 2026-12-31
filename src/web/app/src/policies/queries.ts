@@ -12,7 +12,8 @@ export type PolicyView = Schemas["PolicyView"];
 export type SavePolicy = Schemas["SavePolicy"];
 export type PolicyKind = PolicyView["kind"];
 export type EndpointPolicy = Extract<PolicyView, { kind: "endpoint" }>;
-export type UpdatePolicy = Exclude<PolicyView, { kind: "endpoint" }>;
+export type UpdatePolicy = Extract<PolicyView, { kind: "desktop_updates" | "server_updates" }>;
+export type CommunicatorPolicy = Extract<PolicyView, { kind: "communicator" }>;
 export type UpdateSettings = Schemas["UpdateSettings"];
 export type UpdateSchedule = Schemas["UpdateSchedule"];
 export type UpdateRule = Schemas["UpdateRule"];
@@ -59,6 +60,39 @@ export function useSavePolicy() {
               body,
             }),
       ),
+    onSuccess,
+  });
+}
+
+/** Gives a Communicator policy an icon of its own, or with `null` Outpost's. */
+export async function saveIcon(id: string, icon: Blob | null): Promise<PolicyView> {
+  const params = { params: { path: { id } } };
+  if (icon === null) return unwrap(await api.DELETE("/api/v1/rmm/policies/{id}/icon", params));
+  return unwrap(
+    await api.PUT("/api/v1/rmm/policies/{id}/icon", {
+      ...params,
+      // The picture goes as it is, not as JSON.
+      body: icon as unknown as number[],
+      bodySerializer: (body: unknown) => body as Blob,
+      headers: { "Content-Type": icon.type },
+    }),
+  );
+}
+
+/** Gives one policy the icon of another. */
+export async function copyIcon(from: PolicyView, to: PolicyView): Promise<void> {
+  if (from.icon_url === null) return;
+  const { data } = await api.GET("/api/v1/rmm/policies/{id}/icon", {
+    params: { path: { id: from.id } },
+    parseAs: "blob",
+  });
+  if (data !== undefined) await saveIcon(to.id, data);
+}
+
+export function useSetPolicyIcon() {
+  const onSuccess = useReloadPolicies();
+  return useMutation({
+    mutationFn: ({ id, icon }: { id: string; icon: Blob | null }) => saveIcon(id, icon),
     onSuccess,
   });
 }

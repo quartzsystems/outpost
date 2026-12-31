@@ -18,8 +18,9 @@ use http::{
     extract::{Json, Path},
 };
 use model::{
-    AlertId, Check, CheckId, CheckKind, DeviceId, FreeSpace, Named, OffsetDateTime, PackageId,
-    Policy, PolicyContent, PolicyFeatures, PolicyId, PolicyInput, PolicySettings, Volumes,
+    AlertId, Check, CheckId, CheckKind, CommunicatorSettings, DeviceId, FreeSpace, Named,
+    OffsetDateTime, PackageId, Policy, PolicyContent, PolicyFeatures, PolicyId, PolicyInput,
+    PolicySettings, SessionSettings, TraySettings, Volumes,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -236,6 +237,11 @@ pub enum PolicyContentView {
     DesktopUpdates { updates: patching::Settings },
     /// Updates, for devices whose type is Server.
     ServerUpdates { updates: patching::Settings },
+    /// What the person at a device sees of Outpost, for every device.
+    Communicator {
+        tray: TraySettings,
+        sessions: SessionSettings,
+    },
 }
 
 impl From<PolicyContent> for PolicyContentView {
@@ -252,6 +258,10 @@ impl From<PolicyContent> for PolicyContentView {
             },
             PolicyContent::DesktopUpdates(updates) => Self::DesktopUpdates { updates },
             PolicyContent::ServerUpdates(updates) => Self::ServerUpdates { updates },
+            PolicyContent::Communicator(s) => Self::Communicator {
+                tray: s.tray,
+                sessions: s.sessions,
+            },
         }
     }
 }
@@ -271,6 +281,10 @@ pub struct PolicyView {
     pub is_built_in: bool,
     #[serde(flatten)]
     pub content: PolicyContentView,
+    /// The icon a Communicator policy has of its own, a PNG; null for
+    /// Outpost's, and for policies of other kinds.
+    #[schema(required = true)]
+    pub icon_url: Option<String>,
     /// The packages that hold it.
     pub packages: Vec<NamedView>,
     #[serde(with = "time::serde::rfc3339")]
@@ -280,7 +294,7 @@ pub struct PolicyView {
 }
 
 impl PolicyView {
-    fn new(p: Policy, packages: Vec<Named<PackageId>>) -> Self {
+    fn new(p: Policy, packages: Vec<Named<PackageId>>, icon: Option<OffsetDateTime>) -> Self {
         Self {
             id: p.id.as_uuid(),
             short_id: p.short_id,
@@ -290,6 +304,7 @@ impl PolicyView {
             is_default: p.is_default,
             is_built_in: p.is_built_in,
             content: p.content.into(),
+            icon_url: icon.map(|at| icon_url(p.id, at)),
             packages: packages.into_iter().map(Into::into).collect(),
             created_at: p.created_at,
             updated_at: p.updated_at,
@@ -336,16 +351,25 @@ impl SavePolicy {
             PolicyContentView::ServerUpdates { updates } => {
                 PolicyContent::ServerUpdates(checked(updates)?)
             }
+            PolicyContentView::Communicator { tray, sessions } => {
+                PolicyContent::Communicator(CommunicatorSettings::new(tray, sessions)?)
+            }
         };
         Ok(PolicyInput::new(&self.name, &self.description, content)?)
     }
+}
+
+/// The address of a policy's own icon as of `at`.
+fn icon_url(id: PolicyId, at: OffsetDateTime) -> String {
+    let v = at.unix_timestamp_nanos() / 1_000_000;
+    format!("/api/v1/rmm/policies/{id}/icon?v={v}")
 }
 
 fn no_such_policy() -> ApiError {
     ApiError::not_found("No such policy.")
 }
 
-fn missing(e: db::Error) -> ApiError {
+pub(crate) fn missing(e: db::Error) -> ApiError {
     match e {
         db::Error::NotFound => no_such_policy(),
         db::Error::Conflict(_) => ApiError::conflict("name_taken", "Another policy has this name."),
@@ -353,7 +377,7 @@ fn missing(e: db::Error) -> ApiError {
     }
 }
 
-async fn resolve(conn: &mut db::PgConnection, id: &str) -> ApiResult<PolicyId> {
+pub(crate) async fn resolve(conn: &mut db::PgConnection, id: &str) -> ApiResult<PolicyId> {
     if let Ok(uuid) = id.parse::<Uuid>() {
         return Ok(PolicyId::from_uuid(uuid));
     }
@@ -367,7 +391,7 @@ fn document(content: &PolicyContent) -> ApiResult<serde_json::Value> {
     content.to_json().map_err(ApiError::internal)
 }
 
-fn entry<'a>(
+pub(crate) fn entry<'a>(
     current: &CurrentSession,
     ip: Option<IpAddr>,
     action: &'a str,
@@ -385,12 +409,14 @@ fn entry<'a>(
     }
 }
 
-async fn view(conn: &mut db::PgConnection, id: PolicyId) -> ApiResult<PolicyView> {
+pub(crate) async fn view(conn: &mut db::PgConnection, id: PolicyId) -> ApiResult<PolicyView> {
     let policy = db::policies::get(&mut *conn, id).await.map_err(missing)?;
-    let mut packages = db::policies::packages(conn, Some(id)).await?;
+    let mut packages = db::policies::packages(&mut *conn, Some(id)).await?;
+    let icons = db::communicators::icon_times(conn).await?;
     Ok(PolicyView::new(
         policy,
         packages.remove(&id).unwrap_or_default(),
+        icons.get(&id).copied(),
     ))
 }
 
@@ -414,12 +440,14 @@ pub async fn list(
     current.authorize(Action::PolicyList, Resource::Instance)?;
     let policies = db::policies::list(&rmm.pool).await?;
     let mut packages = db::policies::packages(&rmm.pool, None).await?;
+    let icons = db::communicators::icon_times(&rmm.pool).await?;
     Ok(axum::Json(PolicyList {
         items: policies
             .into_iter()
             .map(|p| {
                 let packages = packages.remove(&p.id).unwrap_or_default();
-                PolicyView::new(p, packages)
+                let icon = icons.get(&p.id).copied();
+                PolicyView::new(p, packages, icon)
             })
             .collect(),
     }))
@@ -491,7 +519,7 @@ pub async fn create(
     )
     .await?;
     tx.commit().await.map_err(ApiError::internal)?;
-    let view = PolicyView::new(policy, Vec::new());
+    let view = PolicyView::new(policy, Vec::new(), None);
     Ok((StatusCode::CREATED, axum::Json(view)).into_response())
 }
 

@@ -23,6 +23,12 @@ export const POLICY_KINDS: readonly { value: PolicyKind; label: string; about: s
     label: "Server Updates",
     about: "How devices of the type Server are kept up to date. For Windows.",
   },
+  {
+    value: "communicator",
+    label: "Communicator",
+    about:
+      "The icon in the tray, and what the person at a device is asked and shown in a remote session.",
+  },
 ];
 
 export const policyKindLabel = (kind: PolicyKind) =>

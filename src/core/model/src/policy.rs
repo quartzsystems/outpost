@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{CheckId, PackageId, PolicyId, ValidationError, device::text_enum};
+use crate::{
+    CheckId, CommunicatorSettings, PackageId, PolicyId, ValidationError, device::text_enum,
+};
 
 const MAX_NAME_CHARS: usize = 100;
 const MAX_DESCRIPTION_CHARS: usize = 500;
@@ -46,6 +48,8 @@ text_enum!(
         DesktopUpdates = "desktop_updates",
         /// Updates, for devices whose type is Server.
         ServerUpdates = "server_updates",
+        /// The tray icon and what a remote session asks, for every device.
+        Communicator = "communicator",
     }
 );
 
@@ -298,6 +302,7 @@ pub enum PolicyContent {
     Endpoint(PolicySettings),
     DesktopUpdates(patching::Settings),
     ServerUpdates(patching::Settings),
+    Communicator(CommunicatorSettings),
 }
 
 impl PolicyContent {
@@ -306,6 +311,7 @@ impl PolicyContent {
             Self::Endpoint(_) => PolicyKind::Endpoint,
             Self::DesktopUpdates(_) => PolicyKind::DesktopUpdates,
             Self::ServerUpdates(_) => PolicyKind::ServerUpdates,
+            Self::Communicator(_) => PolicyKind::Communicator,
         }
     }
 
@@ -321,7 +327,15 @@ impl PolicyContent {
     pub const fn updates(&self) -> Option<&patching::Settings> {
         match self {
             Self::DesktopUpdates(s) | Self::ServerUpdates(s) => Some(s),
-            Self::Endpoint(_) => None,
+            Self::Endpoint(_) | Self::Communicator(_) => None,
+        }
+    }
+
+    /// Of a Communicator policy.
+    pub const fn communicator(&self) -> Option<&CommunicatorSettings> {
+        match self {
+            Self::Communicator(s) => Some(s),
+            _ => None,
         }
     }
 
@@ -330,6 +344,7 @@ impl PolicyContent {
         match self {
             Self::Endpoint(s) => serde_json::to_value(s),
             Self::DesktopUpdates(s) | Self::ServerUpdates(s) => serde_json::to_value(s),
+            Self::Communicator(s) => serde_json::to_value(s),
         }
     }
 
@@ -341,6 +356,7 @@ impl PolicyContent {
             PolicyKind::Endpoint => Self::Endpoint(serde_json::from_value(value)?),
             PolicyKind::DesktopUpdates => Self::DesktopUpdates(serde_json::from_value(value)?),
             PolicyKind::ServerUpdates => Self::ServerUpdates(serde_json::from_value(value)?),
+            PolicyKind::Communicator => Self::Communicator(serde_json::from_value(value)?),
         })
     }
 }
@@ -414,6 +430,8 @@ pub struct DevicePolicy {
     pub version: i64,
     /// The update policy for its type, if the package has one.
     pub updates: Option<Named<PolicyId>>,
+    /// The Communicator policy, if the package has one.
+    pub communicator: Option<Named<PolicyId>>,
     pub package: Named<PackageId>,
     /// Its site has none of its own: this is the instance's default.
     pub package_is_default: bool,
@@ -428,7 +446,8 @@ pub struct DevicePolicy {
 }
 
 /// Validated input for a package. A slot without a policy: the default
-/// Endpoint policy applies, or devices of that type are not patched.
+/// Endpoint policy applies, devices of that type are not patched, or nothing
+/// is shown on them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageInput {
     pub name: String,
@@ -436,23 +455,20 @@ pub struct PackageInput {
     pub endpoint: Option<PolicyId>,
     pub desktop_updates: Option<PolicyId>,
     pub server_updates: Option<PolicyId>,
+    pub communicator: Option<PolicyId>,
 }
 
 impl PackageInput {
-    pub fn new(
-        name: &str,
-        description: &str,
-        endpoint: Option<PolicyId>,
-        desktop_updates: Option<PolicyId>,
-        server_updates: Option<PolicyId>,
-    ) -> Result<Self, ValidationError> {
+    /// With every slot empty.
+    pub fn new(name: &str, description: &str) -> Result<Self, ValidationError> {
         let (name, description) = labels(name, description)?;
         Ok(Self {
             name,
             description,
-            endpoint,
-            desktop_updates,
-            server_updates,
+            endpoint: None,
+            desktop_updates: None,
+            server_updates: None,
+            communicator: None,
         })
     }
 
@@ -462,6 +478,7 @@ impl PackageInput {
             (PolicyKind::Endpoint, self.endpoint),
             (PolicyKind::DesktopUpdates, self.desktop_updates),
             (PolicyKind::ServerUpdates, self.server_updates),
+            (PolicyKind::Communicator, self.communicator),
         ]
         .into_iter()
         .filter_map(|(kind, id)| Some((kind, id?)))
@@ -478,6 +495,7 @@ pub struct Package {
     pub endpoint: Option<Named<PolicyId>>,
     pub desktop_updates: Option<Named<PolicyId>>,
     pub server_updates: Option<Named<PolicyId>>,
+    pub communicator: Option<Named<PolicyId>>,
     /// Applies to every site that has none of its own.
     pub is_default: bool,
     /// The one every instance has. It cannot be deleted.

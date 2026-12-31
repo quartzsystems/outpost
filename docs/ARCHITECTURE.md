@@ -242,7 +242,8 @@ is shown, and what was searched for, is in the address.
 ## Monitoring
 
 **Policies and packages.** A policy is of one kind: Endpoint (the checks, and the
-switches for remote access, scripts and terminals), Desktop Updates or Server Updates. A
+switches for remote access, scripts and terminals), Desktop Updates, Server Updates or
+Communicator (what the person at the device sees of Outpost). A
 package has a slot for each kind. A site has exactly one package, its own or the
 instance's default, and a device takes its policies from there and from nowhere else:
 the Endpoint policy, or the default one if the slot is empty, and the update policy for
@@ -250,6 +251,14 @@ what it is, desktop or server (which a hypervisor is, too), or none (the view `r
 any policy takes the next number of one sequence, so a version alone names a policy in
 one state. The server sends each agent its policies after the welcome and whenever they
 change; the agent keeps them on disk and answers with the version it runs.
+
+**Communicator policies** hold names of the device, its site and its company, so a device
+gets not the policy but what it is to show (`wire::Communicator`), with everything filled
+in. `rmm/communicator.rs` gathers changes for a moment, works this out for the devices they
+concern and tells those for whom it is different from last time; every five minutes it looks
+at all of them. An uploaded icon is drawn by the server into a PNG of 64 by 64 pixels
+(`rmm/icons.rs`, `rmm_policy_icons`), which fits into one message and leaves nothing of
+the file that somebody uploaded.
 
 **Measuring.** `outpost-agent` samples every 5 seconds and keeps two minutes in memory.
 Each minute becomes one record in a queue on disk (`agent/link/queue.rs`), which leaves

@@ -31,11 +31,13 @@ macro_rules! packages {
                       e.name as "endpoint_name?", d.id as "desktop_id?",
                       d.short_id as "desktop_short?", d.name as "desktop_name?",
                       s.id as "server_id?", s.short_id as "server_short?",
-                      s.name as "server_name?"
+                      s.name as "server_name?", c.id as "communicator_id?",
+                      c.short_id as "communicator_short?", c.name as "communicator_name?"
                from rmm_packages k
                left join rmm_policies e on e.id = k.endpoint_policy_id
                left join rmm_policies d on d.id = k.desktop_policy_id
                left join rmm_policies s on s.id = k.server_policy_id
+               left join rmm_policies c on c.id = k.communicator_policy_id
                where k.archived_at is null "# + $rest
             $(, $arg)*
         )
@@ -50,6 +52,11 @@ macro_rules! packages {
             endpoint: named(r.endpoint_id, r.endpoint_short, r.endpoint_name),
             desktop_updates: named(r.desktop_id, r.desktop_short, r.desktop_name),
             server_updates: named(r.server_id, r.server_short, r.server_name),
+            communicator: named(
+                r.communicator_id,
+                r.communicator_short,
+                r.communicator_name,
+            ),
             is_default: r.is_default,
             is_built_in: r.is_built_in,
             created_at: r.created_at,
@@ -124,23 +131,26 @@ pub async fn save(
             PolicyKind::Endpoint => "endpoint_policy_id: no such Endpoint policy",
             PolicyKind::DesktopUpdates => "desktop_policy_id: no such Desktop Updates policy",
             PolicyKind::ServerUpdates => "server_policy_id: no such Server Updates policy",
+            PolicyKind::Communicator => "communicator_policy_id: no such Communicator policy",
         }))?;
     }
     sqlx::query!(
         "insert into rmm_packages (id, name, description, endpoint_policy_id, desktop_policy_id,
-                                   server_policy_id)
-         values ($1, $2, $3, $4, $5, $6)
+                                   server_policy_id, communicator_policy_id)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (id) do update set
              name = excluded.name, description = excluded.description,
              endpoint_policy_id = excluded.endpoint_policy_id,
              desktop_policy_id = excluded.desktop_policy_id,
-             server_policy_id = excluded.server_policy_id",
+             server_policy_id = excluded.server_policy_id,
+             communicator_policy_id = excluded.communicator_policy_id",
         id.as_uuid(),
         input.name,
         input.description,
         input.endpoint.map(|p| p.as_uuid()),
         input.desktop_updates.map(|p| p.as_uuid()),
         input.server_updates.map(|p| p.as_uuid()),
+        input.communicator.map(|p| p.as_uuid()),
     )
     .execute(&mut *conn)
     .await
@@ -345,7 +355,12 @@ mod tests {
             let p = crate::policies::create(conn, &input(name, kind)).await;
             ids.push(p.unwrap().id);
         }
-        let of = |e, d, s| PackageInput::new("Full", "", e, d, s).unwrap();
+        let of = |endpoint, desktop_updates, server_updates| PackageInput {
+            endpoint,
+            desktop_updates,
+            server_updates,
+            ..PackageInput::new("Full", "").unwrap()
+        };
         let full = PackageId::new();
         let wrong = of(Some(ids[1]), None, None);
         assert!(matches!(
@@ -405,7 +420,7 @@ mod tests {
     async fn a_deleted_package_is_not_assigned(pool: PgPool) {
         let conn: &mut PgConnection = &mut pool.acquire().await.unwrap();
         let (_, hq) = site(conn, "Acme", "HQ").await;
-        let input = PackageInput::new("A", "", None, None, None).unwrap();
+        let input = PackageInput::new("A", "").unwrap();
         let id = PackageId::new();
         save(conn, id, &input).await.unwrap();
         assert!(matches!(

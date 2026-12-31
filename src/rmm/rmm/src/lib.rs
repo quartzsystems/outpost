@@ -17,6 +17,7 @@
 mod agent;
 mod alerts;
 mod commands;
+mod communicator;
 mod deliver;
 mod device_views;
 mod devices;
@@ -26,6 +27,7 @@ mod events;
 mod exclusions;
 mod groups;
 mod guests;
+mod icons;
 mod inventory;
 mod jobs;
 mod live;
@@ -94,6 +96,8 @@ pub struct Rmm {
     /// Something may be due sooner than it was.
     schedules_changed: Arc<Notify>,
     terminals: terminals::Terminals,
+    /// Of a company or a site: devices show them.
+    names_changed: Arc<Notify>,
     updates: patching::Updates,
     /// What the task behind it takes.
     for_updates: Arc<Mutex<Option<mpsc::Receiver<patching::Reported>>>>,
@@ -140,6 +144,7 @@ impl Rmm {
             output_days_changed: Arc::new(Notify::new()),
             schedules_changed: Arc::new(Notify::new()),
             terminals: terminals::Terminals::default(),
+            names_changed: Arc::new(Notify::new()),
             updates,
             for_updates: Arc::new(Mutex::new(Some(of_updates))),
         }
@@ -182,12 +187,18 @@ impl Rmm {
                 self.clone().keep_schedules().boxed(),
                 self.clone().keep_groups().boxed(),
                 self.clone().keep_matches().boxed(),
+                self.clone().keep_communicators().boxed(),
                 self.clone().keep_updates().boxed(),
                 self.clone().write_updates(of_updates).boxed(),
                 self.clone().tidy_updates().boxed(),
             ])
             .await;
         }
+    }
+
+    /// A company or a site has another name: call it once that is committed.
+    pub fn names_changed(&self) {
+        self.names_changed.notify_one();
     }
 
     /// Tells the event streams, if there are any.
@@ -310,6 +321,11 @@ where
         .routes(routes!(policies::list, policies::create))
         .routes(routes!(policies::get, policies::update, policies::delete))
         .routes(routes!(policies::set_default))
+        .routes(routes!(
+            communicator::icon,
+            communicator::set_icon,
+            communicator::remove_icon
+        ))
         .routes(routes!(exclusions::list, exclusions::create))
         .routes(routes!(exclusions::delete))
         .routes(routes!(exclusions::get, exclusions::update))

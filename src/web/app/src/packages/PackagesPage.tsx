@@ -71,6 +71,7 @@ const COLUMNS: Column<PackageView>[] = [
   slot("endpoint", "Endpoint Policy", "The default", (p) => p.endpoint_policy),
   slot("desktop", "Desktop Updates Policy", "None", (p) => p.desktop_policy),
   slot("server", "Server Updates Policy", "None", (p) => p.server_policy),
+  slot("communicator", "Communicator Policy", "None", (p) => p.communicator_policy),
   {
     key: "sites",
     header: "Sites",
@@ -145,6 +146,7 @@ function NewPackage() {
       endpoint_policy_id: null,
       desktop_policy_id: null,
       server_policy_id: null,
+      communicator_policy_id: null,
     },
     validate: { name: (v) => (v.trim() === "" ? "Enter a name." : null) },
   });

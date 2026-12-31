@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.id as \"id!\", p.version as \"version!\", p.settings as \"settings!\", i.png as \"png?\"\n           from rmm_policies p left join rmm_policy_icons i on i.policy_id = p.id\n           where p.id = any($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "settings!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "rmm_policies",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "png?",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "rmm_policy_icons",
+            "name": "png"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "ac2b32dae3dcd75605469852168c01cf8bcbd6b4af0b7cdc3f945a039d4fb2f2"
+}

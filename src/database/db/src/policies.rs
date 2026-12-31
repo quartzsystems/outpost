@@ -161,7 +161,8 @@ pub async fn packages<'e>(
         r#"select u.id as "policy_id!", k.id, k.short_id, k.name
            from rmm_packages k
            cross join lateral unnest(array[k.endpoint_policy_id, k.desktop_policy_id,
-                                           k.server_policy_id]) u (id)
+                                           k.server_policy_id,
+                                           k.communicator_policy_id]) u (id)
            where k.archived_at is null and u.id is not null and ($1::uuid is null or u.id = $1)
            order by lower(k.name), k.id"#,
         only.map(|id| id.as_uuid()),
@@ -224,7 +225,7 @@ pub async fn affected<'e>(
            join rmm_device_policies e on e.device_id = d.id
            join rmm_packages k on k.id = e.package_id
            where d.archived_at is null
-             and ($1 in (e.policy_id, e.update_policy_id) or e.package_id = $2
+             and ($1 in (e.policy_id, e.update_policy_id, e.communicator_policy_id) or e.package_id = $2
                   or d.site_id = any($3) or ($4 and k.endpoint_policy_id is null)
                   or ($5 and e.package_is_default))"#,
         policy,
@@ -309,7 +310,10 @@ pub async fn applied<'e>(
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use model::{Check, CheckKind, PolicyFeatures, PolicyKind, PolicySettings, Severity};
+    use model::{
+        Check, CheckKind, CommunicatorSettings, PolicyFeatures, PolicyKind, PolicySettings,
+        SessionSettings, Severity, TraySettings,
+    };
     use sqlx::PgPool;
 
     use super::*;
@@ -340,6 +344,10 @@ pub(crate) mod tests {
             PolicyKind::ServerUpdates => {
                 PolicyContent::ServerUpdates(patching::Settings::new(true))
             }
+            PolicyKind::Communicator => PolicyContent::Communicator(
+                CommunicatorSettings::new(TraySettings::default(), SessionSettings::default())
+                    .unwrap(),
+            ),
         };
         PolicyInput::new(name, "", content).unwrap()
     }

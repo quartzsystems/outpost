@@ -32,6 +32,8 @@ macro_rules! devices {
                       g.id as package_id, g.short_id as package_short_id, g.name as package_name,
                       e.package_is_default as "package_is_default!", w.id as "update_policy_id?",
                       w.short_id as "update_policy_short_id?", w.name as "update_policy_name?",
+                      m.id as "communicator_id?", m.short_id as "communicator_short_id?",
+                      m.name as "communicator_name?",
                       h.available as "patching_available?",
                       coalesce(h.installed, 0) as "updates_installed!",
                       coalesce(h.pending, 0) as "updates_pending!",
@@ -52,6 +54,7 @@ macro_rules! devices {
                join rmm_policies p on p.id = e.policy_id
                join rmm_packages g on g.id = e.package_id
                left join rmm_policies w on w.id = e.update_policy_id
+               left join rmm_policies m on m.id = e.communicator_policy_id
                left join rmm_device_patching h on h.device_id = d.id
                left join rmm_uninstalls o
                  on o.device_id = d.id and o.state in ('pending', 'failed')
@@ -125,6 +128,15 @@ macro_rules! devices {
                         .update_policy_id
                         .zip(r.update_policy_short_id)
                         .zip(r.update_policy_name)
+                        .map(|((id, short_id), name)| Named {
+                            id: PolicyId::from_uuid(id),
+                            short_id,
+                            name,
+                        }),
+                    communicator: r
+                        .communicator_id
+                        .zip(r.communicator_short_id)
+                        .zip(r.communicator_name)
                         .map(|((id, short_id), name)| Named {
                             id: PolicyId::from_uuid(id),
                             short_id,
