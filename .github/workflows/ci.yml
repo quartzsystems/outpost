@@ -245,6 +245,19 @@ jobs:
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
           -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup -p outpost-viewer
           --no-fail-fast ${{ matrix.system == 'macos' && '--success-output final' || '' }}
+      # A program that macOS ends says nothing itself.
+      - name: Show what crashed
+        if: failure() && matrix.system == 'macos'
+        run: |
+          sleep 10
+          find ~/Library/Logs/DiagnosticReports -name '*.ips' -mmin -30 -print0 |
+            while IFS= read -r -d '' report; do
+              echo "== $report"
+              tail -n +2 "$report" | jq -r '
+                .usedImages as $images | (.exception, .termination, .asi, .lastExceptionBacktrace),
+                (.threads[] | "thread \(.name // .queue // "-") \(if .triggered then "CRASHED" else "" end)",
+                  (.frames[:25][] | "  \($images[.imageIndex].name // "?") \(.symbol // .imageOffset)"))' || true
+            done
       - name: Build for the tests, as this version and the next
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}

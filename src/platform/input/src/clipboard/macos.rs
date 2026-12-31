@@ -8,7 +8,7 @@
 
 use std::{
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
@@ -34,6 +34,14 @@ const SECRET: [&str; 2] = [
     "org.nspasteboard.TransientType",
 ];
 
+/// The system has one object for the clipboard in each program, which is not for
+/// several threads at once. Whoever uses it holds this.
+static IN_USE: Mutex<()> = Mutex::new(());
+
+fn in_use() -> MutexGuard<'static, ()> {
+    IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Of the clipboard: the count that was seen last, or that this has made.
 type Seen = Arc<Mutex<isize>>;
 
@@ -44,7 +52,10 @@ struct System {
 }
 
 pub fn open(hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
-    let count = NSPasteboard::generalPasteboard().changeCount();
+    let count = {
+        let _alone = in_use();
+        autoreleasepool(|_| NSPasteboard::generalPasteboard().changeCount())
+    };
     let (seen, over) = (
         Arc::new(Mutex::new(count)),
         Arc::new(AtomicBool::new(false)),
@@ -54,11 +65,13 @@ pub fn open(hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
         .name("clipboard".into())
         .spawn(move || {
             while !ends.load(Ordering::Relaxed) {
-                autoreleasepool(|_| {
-                    if let Some(copied) = news(&last) {
-                        hear(copied);
-                    }
-                });
+                let news = {
+                    let _alone = in_use();
+                    autoreleasepool(|_| news(&last))
+                };
+                if let Some(copied) = news {
+                    hear(copied);
+                }
                 thread::park_timeout(LOOK_EVERY);
             }
         })
@@ -137,6 +150,7 @@ impl Clipboard for System {
             Put::Text(text) => Put::Text(text.replace("\r\n", "\n")),
             picture @ Put::Picture(_) => picture,
         };
+        let _alone = in_use();
         autoreleasepool(|_| {
             let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
             let clipboard = NSPasteboard::generalPasteboard();
@@ -175,6 +189,7 @@ impl Clipboard for System {
     }
 
     fn read(&self) -> Result<Option<Copied>, Error> {
+        let _alone = in_use();
         Ok(autoreleasepool(|_| {
             copied(&NSPasteboard::generalPasteboard())
         }))
