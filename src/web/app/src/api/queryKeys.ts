@@ -37,6 +37,9 @@ export const queryKeys = {
   metrics: ["metrics"],
   hardware: ["hardware"],
   software: ["software"],
+  /** A hypervisor's virtual machines, and the hypervisor a device is on, by device id. */
+  guests: ["guests"],
+  hypervisor: ["hypervisor"],
   /** Policies with the packages that hold them: the prefix of the key below. */
   policies: ["policies"],
   policyDetails: ["policies", "detail"],

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_guests g\n         where g.host_id = $1\n           and not exists (select 1 from jsonb_to_recordset($2) r (kind text, guest_id text)\n                           where r.kind = g.kind and r.guest_id = g.guest_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37b5cdbb06c185cdac8704344ad4b57a7aa1019a05ab64505fe22f947e2c7415"
+}

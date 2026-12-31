@@ -152,6 +152,8 @@ pub struct Sections {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Hardware {
+    /// Empty where its firmware tells none, and from older agents.
+    pub system_uuid: String,
     pub manufacturer: String,
     pub model: String,
     pub serial_number: String,
@@ -247,8 +249,8 @@ pub async fn replace(
         "insert into rmm_device_hardware
            (device_id, sha256, manufacturer, model, serial_number, firmware_version, cpu_model,
             cpu_cores, cpu_threads, memory_bytes, disks, volumes, adapters, ip_addresses,
-            mac_addresses)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+            mac_addresses, system_uuid, uuid_key)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          on conflict (device_id) do update set
             sha256 = excluded.sha256, manufacturer = excluded.manufacturer,
             model = excluded.model, serial_number = excluded.serial_number,
@@ -257,6 +259,7 @@ pub async fn replace(
             memory_bytes = excluded.memory_bytes, disks = excluded.disks,
             volumes = excluded.volumes, adapters = excluded.adapters,
             ip_addresses = excluded.ip_addresses, mac_addresses = excluded.mac_addresses,
+            system_uuid = excluded.system_uuid, uuid_key = excluded.uuid_key,
             reported_at = now(), changed_at = now()",
         device.as_uuid(),
         sha256,
@@ -273,6 +276,8 @@ pub async fn replace(
         json(&h.adapters)?,
         ip_addresses(&h.adapters),
         mac_addresses(&h.adapters),
+        h.system_uuid,
+        model::uuid_key(&h.system_uuid),
     )
     .execute(&mut *conn)
     .await?;
@@ -328,7 +333,7 @@ pub async fn hardware<'e>(
 ) -> Result<Option<(Hardware, OffsetDateTime)>, Error> {
     sqlx::query!(
         "select manufacturer, model, serial_number, firmware_version, cpu_model, cpu_cores,
-                cpu_threads, memory_bytes, disks, volumes, adapters, reported_at
+                cpu_threads, memory_bytes, disks, volumes, adapters, system_uuid, reported_at
          from rmm_device_hardware where device_id = $1",
         device.as_uuid()
     )
@@ -337,6 +342,7 @@ pub async fn hardware<'e>(
     .map(|r| {
         Ok((
             Hardware {
+                system_uuid: r.system_uuid,
                 manufacturer: r.manufacturer,
                 model: r.model,
                 serial_number: r.serial_number,

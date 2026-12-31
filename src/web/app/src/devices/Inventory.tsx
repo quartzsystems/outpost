@@ -182,6 +182,7 @@ export function InventoryTab({ device }: { device: string }) {
             ["Model", or(h.model)],
             ["Serial number", or(h.serial_number)],
             ["Firmware", or(h.firmware_version)],
+            ["System UUID", or(h.system_uuid)],
             ["CPU", or(h.cpu_model)],
             ["Cores", cores(h)],
             ["Memory", h.memory_bytes === 0 ? null : bytes(h.memory_bytes)],

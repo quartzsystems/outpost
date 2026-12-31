@@ -7,9 +7,11 @@
 //! It measures every few seconds. Of each minute one row goes to the server,
 //! by way of the queue on disk; the samples themselves only while somebody
 //! is looking. It runs the policy's checks on them, connected or not. What the
-//! device is made of it reports when that changes.
+//! device is made of it reports when that changes, and so which virtual
+//! machines it has.
 
 mod checks;
+mod guests;
 mod inventory;
 mod minutes;
 
@@ -29,6 +31,7 @@ use wire::{AlertEvent, LiveSamples, SAMPLE_EVERY, Sample, alert_event, record::B
 
 use crate::{
     checks::Checks,
+    guests::Guests,
     inventory::{Inventory, LOOK_EVERY},
     minutes::Minutes,
 };
@@ -50,6 +53,7 @@ pub fn monitor(with: Monitoring) -> Monitor {
             recent: VecDeque::new(),
             live: Live::Off,
             inventory: None,
+            guests: Guests::default(),
             checks: Checks::load(with.state.join("checks.state")),
             with,
         }
@@ -80,6 +84,7 @@ struct Watch {
     recent: VecDeque<Sample>,
     live: Live,
     inventory: Option<Inventory>,
+    guests: Guests,
     checks: Checks,
 }
 
@@ -140,6 +145,9 @@ impl Watch {
         let mut services = interval(SERVICES_EVERY);
         services.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let (found, mut states) = mpsc::channel(1);
+        let mut guests = interval(guests::LOOK_EVERY);
+        guests.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let (listed, mut lists) = mpsc::channel(1);
         self.apply_policy();
         loop {
             tokio::select! {
@@ -151,13 +159,21 @@ impl Watch {
                     let events = self.checks.service_states(&states, Instant::now(), now());
                     self.noticed(events);
                 }
-                _ = look.tick() => take_inventory(&taken),
+                _ = look.tick() => {
+                    take_inventory(&taken);
+                    self.guests.look(true, &listed);
+                }
                 Some(inventory) = inventories.recv() => self.report(inventory),
+                _ = guests.tick() => self.guests.look(false, &listed),
+                Some(found) = lists.recv() => self.guests.found(found, &self.with.outbox),
                 news = self.with.news.recv() => match news {
-                    Some(News::Connected) => match &self.inventory {
-                        Some(i) if i.is_fresh() => self.with.outbox.push(i.hash()),
-                        _ => take_inventory(&taken),
-                    },
+                    Some(News::Connected) => {
+                        match &self.inventory {
+                            Some(i) if i.is_fresh() => self.with.outbox.push(i.hash()),
+                            _ => take_inventory(&taken),
+                        }
+                        self.guests.connected(&self.with.outbox);
+                    }
                     Some(news) => self.heard(news),
                     None => return,
                 },
@@ -168,7 +184,10 @@ impl Watch {
     fn heard(&mut self, news: News) {
         match news {
             News::Stream(seconds) => self.stream(seconds),
-            News::Disconnected => self.live = Live::Off,
+            News::Disconnected => {
+                self.live = Live::Off;
+                self.guests.disconnected();
+            }
             News::InventoryWanted => {
                 for part in self.inventory.iter().flat_map(Inventory::parts) {
                     self.with.outbox.push(part.clone());
@@ -298,6 +317,7 @@ mod tests {
             recent: VecDeque::new(),
             live: Live::Off,
             inventory: None,
+            guests: Guests::default(),
             checks: Checks::load(dir.path().join("checks")),
             with: Monitoring {
                 outbox: outbox.clone(),

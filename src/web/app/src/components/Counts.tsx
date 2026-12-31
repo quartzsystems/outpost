@@ -6,7 +6,7 @@ import { Group, Text } from "@mantine/core";
 
 const COUNT = new Intl.NumberFormat();
 
-function Count({ label, value }: { label: string; value: number }) {
+export function Count({ label, value }: { label: string; value: number }) {
   return (
     <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
       {label}{" "}

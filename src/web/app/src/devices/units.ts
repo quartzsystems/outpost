@@ -46,6 +46,19 @@ export function byteTicks(max: number): number[] {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+/** "12 d 4 h", "4 h 10 min" or "3 min", of milliseconds. */
+export function duration(ms: number): string {
+  const [days, hours, minutes] = [
+    Math.floor(ms / DAY),
+    Math.floor((ms % DAY) / HOUR),
+    Math.floor((ms % HOUR) / MINUTE),
+  ];
+  if (days > 0) return `${String(days)} d ${String(hours)} h`;
+  if (hours > 0) return `${String(hours)} h ${String(minutes)} min`;
+  return `${String(minutes)} min`;
+}
+
 /** What may lie between two ticks of a time axis. */
 const STEPS = [
   MINUTE,

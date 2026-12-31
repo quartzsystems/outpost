@@ -72,6 +72,13 @@ All notable changes to Outpost are recorded here. Add entries under
 - The question before a restart also says if somebody has to unlock the device at its own keyboard
   afterwards.
 - The viewer for Linux finds a typeface on every distribution, not only Debian's.
+- **Hypervisors** are a device type of their own, beside desktop and server: Proxmox VE, and Windows
+  Server with the Hyper-V role. Their page has a tab **Virtual Machines** with what runs on
+  them: state, processors, memory, storage, uptime and operating system. One that has an
+  agent leads to its own page, which names its hypervisor, and so does the new column
+  **Hypervisor** of the device tables. Hypervisors keep the policies, groups and scripts
+  that servers have.
+- A device's inventory has its **System UUID**.
 - The install script says what to set when the reverse proxy is on another machine, and
   how to let it through `firewalld` where that is running.
 

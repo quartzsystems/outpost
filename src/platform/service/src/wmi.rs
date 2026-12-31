@@ -13,8 +13,9 @@ use windows::{
             CoSetProxyBlanket, CoUninitialize, EOAC_NONE, RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
             RPC_C_IMP_LEVEL_IMPERSONATE,
         },
+        Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound},
         Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE},
-        Variant::{VARIANT, VT_BOOL, VT_EMPTY, VT_NULL},
+        Variant::{VARENUM, VARIANT, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY, VT_NULL},
         Wmi::{
             IWbemClassObject, IWbemLocator, WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_FORWARD_ONLY,
             WBEM_FLAG_RETURN_IMMEDIATELY, WbemLocator,
@@ -25,11 +26,12 @@ use windows::{
 
 /// How long one answer may take, in milliseconds.
 const PATIENCE: i32 = 20_000;
-/// More than anything asked for here has.
-const MOST: usize = 100;
+/// More than anything asked for here has: the disks of a full hypervisor.
+const MOST: usize = 20_000;
 
-/// The `fields` of every object of `class`, as text: "true" and "false", and
-/// empty for those that are not set. `Err` says why Windows gave no answer.
+/// The `fields` of every object of `class`, as text: "true" and "false",
+/// several texts with a null character between them, and empty for those that
+/// are not set. `Err` says why Windows gave no answer.
 pub fn ask<const N: usize>(
     namespace: &str,
     class: &str,
@@ -135,10 +137,36 @@ fn field(object: &IWbemClassObject, name: &str) -> String {
     match value.vt() {
         VT_NULL | VT_EMPTY => String::new(),
         VT_BOOL => bool::try_from(&value).unwrap_or(false).to_string(),
+        t if t == VARENUM(VT_ARRAY.0 | VT_BSTR.0) => texts(&value).join("\0"),
         _ => BSTR::try_from(&value)
             .map(|t| t.to_string())
             .unwrap_or_default(),
     }
+}
+
+/// Those in `value`, which must hold an array of texts.
+fn texts(value: &VARIANT) -> Vec<String> {
+    // SAFETY: the caller saw that it holds an array, and it does so for as
+    // long as `value` lives.
+    let array = unsafe { value.Anonymous.Anonymous.Anonymous.parray };
+    if array.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a live array of one dimension, as all of WMI's are; with
+    // another one these calls fail.
+    let (first, last) = unsafe { (SafeArrayGetLBound(array, 1), SafeArrayGetUBound(array, 1)) };
+    let (Ok(first), Ok(last)) = (first, last) else {
+        return Vec::new();
+    };
+    (first..=last)
+        .map(|i| {
+            let mut text = BSTR::new();
+            // SAFETY: an index within the bounds of an array of BSTRs, whose
+            // element is copied into an empty one that is dropped here.
+            let got = unsafe { SafeArrayGetElement(array, &raw const i, (&raw mut text).cast()) };
+            got.map(|()| text.to_string()).unwrap_or_default()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -156,6 +184,9 @@ mod tests {
         assert_eq!(systems.len(), 1);
         assert!(systems[0][0].contains("Windows"), "{systems:?}");
         assert_eq!(systems[0][1], "true");
+        // One with several texts in a field.
+        let bios = ask(r"root\cimv2", "Win32_BIOS", ["BIOSVersion"]).unwrap();
+        assert!(!bios[0][0].is_empty(), "{bios:?}");
         assert!(ask(r"root\cimv2", "Win32_NoSuchThing", ["Name"]).is_err());
     }
 }

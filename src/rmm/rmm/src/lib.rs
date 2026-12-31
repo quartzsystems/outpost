@@ -25,6 +25,7 @@ mod enroll;
 mod events;
 mod exclusions;
 mod groups;
+mod guests;
 mod inventory;
 mod jobs;
 mod live;
@@ -74,6 +75,7 @@ pub struct Rmm {
     to_write: Arc<Mutex<Option<mpsc::Receiver<db::metrics::Batch>>>>,
     live: live::Live,
     arriving: inventory::Arriving,
+    guests_arriving: guests::Arriving,
     events: broadcast::Sender<events::Event>,
     /// The setting for how long metrics are kept.
     retention_changed: Arc<Notify>,
@@ -124,6 +126,7 @@ impl Rmm {
             to_write: Arc::new(Mutex::new(Some(to_write))),
             live: live::Live::default(),
             arriving: inventory::Arriving::default(),
+            guests_arriving: guests::Arriving::default(),
             events: broadcast::Sender::new(EVENTS),
             retention_changed: Arc::new(Notify::new()),
             mail_due: Arc::new(Notify::new()),
@@ -178,6 +181,7 @@ impl Rmm {
                 self.clone().tidy_runs().boxed(),
                 self.clone().keep_schedules().boxed(),
                 self.clone().keep_groups().boxed(),
+                self.clone().keep_matches().boxed(),
                 self.clone().keep_updates().boxed(),
                 self.clone().write_updates(of_updates).boxed(),
                 self.clone().tidy_updates().boxed(),
@@ -233,6 +237,8 @@ where
         .routes(routes!(mail::settings, mail::update_settings))
         .routes(routes!(inventory::hardware))
         .routes(routes!(inventory::software))
+        .routes(routes!(guests::list))
+        .routes(routes!(guests::hypervisor))
         .routes(routes!(tokens::list, tokens::create))
         .routes(routes!(tokens::revoke))
         .routes(routes!(events::stream))

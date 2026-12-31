@@ -20,7 +20,7 @@ mod measure;
 
 pub use inventory::inventory;
 pub use measure::{Meter, is_system_volume, same_volume};
-use wire::Facts;
+use wire::{DeviceType, Facts};
 
 /// Everything that can be found out now. What cannot is empty.
 pub fn look() -> Facts {
@@ -31,11 +31,27 @@ pub fn look() -> Facts {
         os_name,
         os_version,
         arch: std::env::consts::ARCH.to_owned(),
-        device_type: platform::device_type().into(),
+        device_type: match hypervisor() {
+            Some(_) => DeviceType::Hypervisor,
+            None => platform::device_type(),
+        }
+        .into(),
         is_virtual: platform::is_virtual(),
         last_user: platform::last_user().unwrap_or_default(),
         last_restart: platform::last_restart().unwrap_or_default(),
     }
+}
+
+/// What runs virtual machines on this device, when that is its work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hypervisor {
+    Proxmox,
+    HyperV,
+}
+
+/// Looks every time: a server becomes one while it runs.
+pub fn hypervisor() -> Option<Hypervisor> {
+    platform::hypervisor()
 }
 
 /// When the system started, in seconds since 1970.

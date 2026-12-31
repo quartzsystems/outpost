@@ -690,8 +690,14 @@ fn push_place(q: &mut Query, f: &Filter<'_>) {
         q.push(" and d.id = ").push_bind(device.as_uuid());
     }
     if let Some(device_type) = f.device_type {
-        q.push(" and d.device_type = ")
+        q.push(" and (d.device_type = ")
             .push_bind(device_type.as_str());
+        // They take the servers' policy.
+        q.push(if device_type == DeviceType::Server {
+            " or d.device_type = 'hypervisor')"
+        } else {
+            ")"
+        });
     }
 }
 

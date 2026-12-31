@@ -207,11 +207,11 @@ export function UpdateList({
         <Select
           label="Device Type"
           placeholder="Any"
-          w="9rem"
+          w="13rem"
           clearable
           data={[
             { value: "desktop", label: "Desktop" },
-            { value: "server", label: "Server" },
+            { value: "server", label: "Server or Hypervisor" },
           ]}
           value={search.type ?? null}
           onChange={(v) => {

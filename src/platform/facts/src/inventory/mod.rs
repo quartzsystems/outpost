@@ -32,6 +32,7 @@ struct Machine {
     model: String,
     serial_number: String,
     firmware_version: String,
+    system_uuid: String,
     /// 0: what the system can use will do.
     memory_bytes: u64,
     disks: Vec<wire::Disk>,
@@ -89,6 +90,7 @@ fn hardware() -> Hardware {
         model: known(&machine.model),
         serial_number: known(&machine.serial_number),
         firmware_version: known(&machine.firmware_version),
+        system_uuid: known(&machine.system_uuid).to_ascii_lowercase(),
         memory_bytes: machine.memory_bytes,
         disks: machine.disks,
         volumes: volumes(),

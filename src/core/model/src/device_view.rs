@@ -59,7 +59,9 @@ columns! {
     FriendlyName "friendly_name" Text,
     /// Whether a remote desktop session is open, or could be.
     Remote "remote" Choice(&["in_session", "online", "offline"]),
-    DeviceType "device_type" Choice(&["desktop", "server", "virtual_desktop", "virtual_server"]),
+    DeviceType "device_type" Choice(&[
+        "desktop", "server", "hypervisor", "virtual_desktop", "virtual_server", "virtual_hypervisor",
+    ]),
     /// Sorted by name, then version.
     Os "os" Text,
     OsVersion "os_version" Text,
@@ -93,6 +95,8 @@ columns! {
     Package "package" Text,
     EndpointPolicy "endpoint_policy" Text,
     UpdatePolicy "update_policy" Text,
+    /// The name of the one it is a virtual machine on.
+    Hypervisor "hypervisor" Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

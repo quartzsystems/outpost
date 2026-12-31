@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select kind, guest_id, name, state, state_word, processors, memory_bytes,\n                memory_used_bytes, storage_bytes, started_at, os, uuid_key, mac_addresses,\n                device_id\n         from rmm_guests where host_id = $1 order by lower(name), kind, guest_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "guest_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "guest_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state_word",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "state_word"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "processors",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "processors"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "memory_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "memory_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "memory_used_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "memory_used_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "storage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "os",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "os"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "uuid_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "uuid_key"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "mac_addresses",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "mac_addresses"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "device_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_guests",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "743f803102bc6e6b24967900264bdd7f376cdf2d553e8cd25c6e420e4cd4cdb9"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_guest_work default values",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "18b6832c0b512589c5e55080aff2795e83eba7f8eb42405bd8d2ca10934ae422"
+}

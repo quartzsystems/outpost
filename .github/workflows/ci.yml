@@ -200,7 +200,7 @@ jobs:
       matrix:
         include:
           - { system: linux, runner: ubuntu-24.04, facts: '.device_type == "desktop" and .is_virtual' }
-          - { system: windows, runner: windows-2025, facts: '.device_type == "server" and .is_virtual' }
+          - { system: windows, runner: windows-2025, facts: '(.device_type == "server" or .device_type == "hypervisor") and .is_virtual' }
           - { system: macos, runner: macos-15, facts: '.device_type == "desktop" and .is_virtual' }
     defaults:
       run:
@@ -242,9 +242,35 @@ jobs:
           # Adds a printer to the runner, and takes it away again.
           OUTPOST_TEST_PRINTER: 1
         run: >-
-          cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
+          cargo nextest run --locked -p wire -p signing -p facts -p guests -p service -p link -p update
           -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup -p outpost-viewer
           --no-fail-fast ${{ matrix.system == 'macos' && '--success-output final' || '' }}
+      # Where the runner has the role: one that is off, which needs no
+      # virtualization of the runner's own.
+      - name: List a virtual machine of Hyper-V's
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Service vmms -ErrorAction SilentlyContinue)) {
+            Write-Output "::notice::This runner has no Hyper-V: nothing was listed."
+            exit 0
+          }
+          $disk = Join-Path $env:RUNNER_TEMP "outpost-ci.vhdx"
+          $vm = New-VM -Name outpost-ci -MemoryStartupBytes 64MB -Generation 1 -NewVHDPath $disk -NewVHDSizeBytes 3GB
+          Set-VMProcessor -VM $vm -Count 2
+          Set-VMNetworkAdapter -VM $vm -StaticMacAddress 00155D010203
+          Start-VM -VM $vm -ErrorAction Continue
+          $list = cargo run --locked -q -p guests --example list | Out-String
+          Write-Output $list
+          $uuid = (Get-CimInstance -Namespace root/virtualization/v2 Msvm_VirtualSystemSettingData |
+            Where-Object ElementName -eq outpost-ci | Select-Object -First 1).BIOSGUID.Trim("{}").ToLower()
+          foreach ($expected in 'Some(HyperV)', 'name: "outpost-ci"', 'processors: 2', "memory_bytes: $(64MB)",
+              "storage_bytes: $(3GB)", '"00155d010203"', $uuid) {
+            if (-not $list.Contains($expected)) { throw "$expected is not in the list" }
+          }
+          if ($list.Contains($disk)) { throw "the list says where the disk is" }
+          Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
+          Remove-VM -VM $vm -Force
       # A program that macOS ends says nothing itself.
       - name: Show what crashed
         if: failure() && matrix.system == 'macos'

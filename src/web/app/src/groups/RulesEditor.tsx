@@ -79,7 +79,8 @@ function useOptions(value: DraftRules, own: string | undefined): Options {
     ],
     device_type: [
       { value: "desktop", label: "Desktop" },
-      { value: "server", label: "Server" },
+      { value: "server", label: "Server or Hypervisor" },
+      { value: "hypervisor", label: "Hypervisor" },
     ],
   };
 }

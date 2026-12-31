@@ -61,7 +61,12 @@ text_enum!(
     OsFamily("os_family") { Windows = "windows", Macos = "macos", Linux = "linux" }
 );
 text_enum!(
-    DeviceType("device_type") { Desktop = "desktop", Server = "server" }
+    /// In everything but its virtual machines a hypervisor is a server.
+    DeviceType("device_type") {
+        Desktop = "desktop",
+        Server = "server",
+        Hypervisor = "hypervisor",
+    }
 );
 text_enum!(
     /// A device's two agents.

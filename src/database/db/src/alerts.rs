@@ -478,7 +478,8 @@ pub async fn away<'e>(ex: impl PgExecutor<'e>, since: OffsetDateTime) -> Result<
            join rmm_devices d on d.id = e.device_id
            join companies o on o.id = d.company_id
            where c.it ->> 'kind' = 'offline' and (c.it ->> 'enabled')::boolean
-             and (c.it ->> 'devices' = 'all' or c.it ->> 'devices' = d.device_type || 's')
+             and (c.it ->> 'devices' = 'all'
+                  or c.it ->> 'devices' = replace(d.device_type, 'hypervisor', 'server') || 's')
              and d.archived_at is null and o.archived_at is null
              and greatest(d.rmm_last_seen_at, $1)
                  < now() - make_interval(mins => (c.it ->> 'minutes')::integer)

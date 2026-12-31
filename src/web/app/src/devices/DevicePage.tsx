@@ -25,6 +25,7 @@ import { RemoteMenu } from "./RemoteMenu";
 import { Connected, StatusDot } from "./StatusDot";
 import { UninstallModal, UninstallNotice } from "./Uninstall";
 import { useDeviceEvents } from "./useDeviceEvents";
+import { VirtualMachinesTab } from "./VirtualMachines";
 
 /** Everything known about one device. */
 export function DevicePage() {
@@ -110,6 +111,9 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="inventory">Inventory</Tabs.Tab>
           <Tabs.Tab value="software">Software</Tabs.Tab>
+          {device.device_type === "hypervisor" && (
+            <Tabs.Tab value="virtual-machines">Virtual Machines</Tabs.Tab>
+          )}
           <Tabs.Tab
             value="alerts"
             rightSection={device.alerts.open > 0 ? <AlertCount alerts={device.alerts} /> : null}
@@ -130,6 +134,11 @@ function Device({ device, started }: { device: DeviceView; started: number }) {
         <Tabs.Panel value="software" pt="md">
           <SoftwareTab device={device.id} />
         </Tabs.Panel>
+        {device.device_type === "hypervisor" && (
+          <Tabs.Panel value="virtual-machines" pt="md">
+            <VirtualMachinesTab device={device.id} />
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="alerts" pt="md">
           <AlertList deviceId={device.id} />
         </Tabs.Panel>

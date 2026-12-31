@@ -297,7 +297,9 @@ pub async fn pending<'e>(
                 ("device_os", r.os_name),
                 ("device_os_version", r.os_version),
                 ("device_architecture", r.arch),
-                ("device_type", r.device_type),
+                // For a script, a hypervisor is what it was before there was
+                // such a type.
+                ("device_type", r.device_type.replace("hypervisor", "server")),
                 (
                     "device_last_restart",
                     r.last_restart_at

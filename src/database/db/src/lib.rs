@@ -22,6 +22,7 @@ pub mod enrollment;
 mod error;
 pub mod exclusions;
 pub mod groups;
+pub mod guests;
 pub mod instance_keys;
 pub mod inventory;
 pub mod jobs;

@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows_registry::LOCAL_MACHINE;
 use wire::{DeviceType, OsFamily};
 
+use super::Hypervisor;
+
 pub const FAMILY: OsFamily = OsFamily::Windows;
 
 const VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
@@ -44,6 +46,15 @@ pub fn os() -> (String, String) {
         None => format!("{build}{revision}"),
     };
     (name, version)
+}
+
+/// Windows Server with the Hyper-V role. Not a desktop's Windows: there it is
+/// a tool of its user, or only what other features are built on.
+pub fn hypervisor() -> Option<Hypervisor> {
+    let has_role = LOCAL_MACHINE
+        .open(r"SYSTEM\CurrentControlSet\Services\vmms")
+        .is_ok();
+    (has_role && device_type() == DeviceType::Server).then_some(Hypervisor::HyperV)
 }
 
 pub fn device_type() -> DeviceType {

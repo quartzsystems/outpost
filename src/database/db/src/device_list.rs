@@ -10,7 +10,9 @@
 
 use std::collections::HashMap;
 
-use model::{ColumnTest, CompanyId, Device, DeviceColumn, DeviceGroupId, DeviceId, SiteId};
+use model::{
+    ColumnTest, CompanyId, Device, DeviceColumn, DeviceGroupId, DeviceId, LinkedDevice, SiteId,
+};
 use sqlx::{Connection, PgConnection, Postgres, QueryBuilder, Row, Transaction};
 use uuid::Uuid;
 
@@ -132,10 +134,11 @@ enum Table {
     Storage,
     Patching,
     Policies,
+    Hypervisors,
 }
 
 impl Table {
-    const ALL: [(Self, &'static str); 6] = [
+    const ALL: [(Self, &'static str); 7] = [
         (Self::Companies, " join companies c on c.id = d.company_id"),
         (Self::Sites, " join company_sites s on s.id = d.site_id"),
         (
@@ -160,7 +163,13 @@ impl Table {
               join rmm_policies p on p.id = coalesce(k.endpoint_policy_id,
                   (select x.id from rmm_policies x where x.is_default))
               left join rmm_policies w on w.id = case d.device_type
-                  when 'server' then k.server_policy_id else k.desktop_policy_id end",
+                  when 'desktop' then k.desktop_policy_id else k.server_policy_id end",
+        ),
+        (
+            Self::Hypervisors,
+            // Whether the person may see it is added where this is used.
+            " left join rmm_guests q on q.device_id = d.id
+              left join rmm_devices y on y.id = q.host_id and y.archived_at is null",
         ),
     ];
 
@@ -181,6 +190,7 @@ impl Table {
                 Some(Self::Patching)
             }
             C::Package | C::EndpointPolicy | C::UpdatePolicy => Some(Self::Policies),
+            C::Hypervisor => Some(Self::Hypervisors),
             C::Status
             | C::Name
             | C::FriendlyName
@@ -200,12 +210,18 @@ impl Table {
 }
 
 /// `from rmm_devices d` with the tables these columns need.
-fn push_from(q: &mut Query, columns: impl Iterator<Item = DeviceColumn>) {
+fn push_from(q: &mut Query, scope: &Scope<'_>, columns: impl Iterator<Item = DeviceColumn>) {
     let needed: Vec<Table> = columns.filter_map(Table::of).collect();
     q.push(" from rmm_devices d");
     for (table, join) in Table::ALL {
         if needed.contains(&table) {
             q.push(join);
+            // A name that is not theirs to see must not show in what is
+            // found, or where it is sorted, either.
+            if let (Table::Hypervisors, Some(only)) = (table, scope.only) {
+                let only: Vec<Uuid> = only.iter().map(CompanyId::as_uuid).collect();
+                q.push(" and y.company_id = any(").push_bind(only).push(")");
+            }
         }
     }
 }
@@ -254,6 +270,7 @@ const fn value(column: DeviceColumn) -> &'static str {
         C::Package => "k.name",
         C::EndpointPolicy => "p.name",
         C::UpdatePolicy => "w.name",
+        C::Hypervisor => "y.name",
     }
 }
 
@@ -631,7 +648,7 @@ pub async fn list(
 ) -> Result<ListPage, Error> {
     let conditions = || q.filter.conditions.iter().map(|(c, _)| *c);
     let mut page = Query::new("select d.id, count(*) over () as matching");
-    push_from(&mut page, conditions().chain([q.sort]));
+    push_from(&mut page, &q.scope, conditions().chain([q.sort]));
     push_scope(&mut page, &q.scope);
     push_filter(&mut page, &q.filter, now);
     push_order(&mut page, q.sort, q.descending, now);
@@ -649,7 +666,7 @@ pub async fn list(
         // The page is past the last one.
         None => {
             let mut count = Query::new("select count(*)");
-            push_from(&mut count, conditions());
+            push_from(&mut count, &q.scope, conditions());
             push_scope(&mut count, &q.scope);
             push_filter(&mut count, &q.filter, now);
             count.build_query_scalar().fetch_one(&mut *tx).await?
@@ -686,6 +703,8 @@ pub struct Extra {
     pub free_bytes: Option<i64>,
     /// Short id and name of each group it is in.
     pub groups: Vec<(i64, String)>,
+    /// The one it is a virtual machine on.
+    pub hypervisor: Option<LinkedDevice>,
 }
 
 pub async fn extras(conn: &mut PgConnection, ids: &[DeviceId]) -> Result<Vec<Extra>, Error> {
@@ -702,8 +721,12 @@ pub async fn extras(conn: &mut PgConnection, ids: &[DeviceId]) -> Result<Vec<Ext
                         where m.device_id = d.id order by lower(g.name), g.id) as "group_ids!",
                   array(select g.name from rmm_group_members m
                         join rmm_groups g on g.id = m.group_id
-                        where m.device_id = d.id order by lower(g.name), g.id) as "group_names!"
+                        where m.device_id = d.id order by lower(g.name), g.id) as "group_names!",
+                  y.id as "host?", y.short_id as "host_short_id?", y.name as "host_name?",
+                  y.company_id as "host_company?"
            from rmm_devices d
+           left join rmm_guests q on q.device_id = d.id
+           left join rmm_devices y on y.id = q.host_id and y.archived_at is null
            left join rmm_device_hardware h on h.device_id = d.id
            left join rmm_device_storage v on v.device_id = d.id
            where d.id = any($1)"#,
@@ -724,6 +747,14 @@ pub async fn extras(conn: &mut PgConnection, ids: &[DeviceId]) -> Result<Vec<Ext
         storage_bytes: r.total,
         free_bytes: r.free,
         groups: r.group_ids.into_iter().zip(r.group_names).collect(),
+        hypervisor: (|| {
+            Some(LinkedDevice {
+                id: DeviceId::from_uuid(r.host?),
+                short_id: r.host_short_id?,
+                company: CompanyId::from_uuid(r.host_company?),
+                name: r.host_name?,
+            })
+        })(),
     })
     .collect())
 }
@@ -808,7 +839,7 @@ pub async fn suggest(
         } else {
             " as id, null::bigint as short_id, count(*) as devices, count(*) over () as total"
         });
-        push_from(&mut q, conditions.iter().map(|(c, _)| *c));
+        push_from(&mut q, scope, conditions.iter().map(|(c, _)| *c));
         q.push(joins);
         push_scope(&mut q, scope);
         push_filter(

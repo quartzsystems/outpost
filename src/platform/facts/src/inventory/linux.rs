@@ -31,6 +31,12 @@ pub fn machine() -> Machine {
         model: dmi("product_name"),
         serial_number: dmi("product_serial"),
         firmware_version: dmi("bios_version"),
+        // A container is shown its host's.
+        system_uuid: if Path::new("/run/systemd/container").exists() {
+            String::new()
+        } else {
+            dmi("product_uuid")
+        },
         memory_bytes: memory(),
         disks: disks(),
     };

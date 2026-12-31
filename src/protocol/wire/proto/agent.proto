@@ -68,6 +68,7 @@ message AgentMessage {
     CredentialsKept credentials_kept = 20;
     UninstallState uninstall_state = 21;
     RemoteDesktop remote_desktop = 22;
+    GuestsPart guests_part = 23;
   }
 }
 
@@ -175,6 +176,9 @@ enum DeviceType {
   DEVICE_TYPE_UNSPECIFIED = 0;
   DEVICE_TYPE_DESKTOP = 1;
   DEVICE_TYPE_SERVER = 2;
+  // A server whose work is running virtual machines. Older agents say
+  // server.
+  DEVICE_TYPE_HYPERVISOR = 3;
 }
 
 // An update that was not applied, or was undone.
@@ -433,6 +437,53 @@ message Hardware {
   repeated Section not_available = 17;
   // Not in the hash.
   repeated Lease leases = 18;
+  // The firmware's, by which a hypervisor knows the machine. Empty in a
+  // container, which sees its host's, and from older agents.
+  string system_uuid = 19;
+}
+
+// The virtual machines on a hypervisor, all of them each time: on every
+// connection, when one is there, gone or in another state, and every hour.
+// In parts small enough for one message each.
+message GuestsPart {
+  uint32 index = 1;
+  bool last = 2;
+  repeated Guest guests = 3;
+}
+
+// What the hypervisor does not tell is empty or 0.
+message Guest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_VIRTUAL_MACHINE = 1;
+    KIND_CONTAINER = 2;
+  }
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_RUNNING = 1;
+    STATE_STOPPED = 2;
+    STATE_PAUSED = 3;
+    STATE_SAVED = 4;
+    // What it is instead is in `state_word`.
+    STATE_OTHER = 5;
+  }
+  Kind kind = 1;
+  // The hypervisor's own.
+  string id = 2;
+  string name = 3;
+  State state = 4;
+  string state_word = 5;
+  uint32 processors = 6;
+  uint64 memory_bytes = 7;
+  // Absent where the hypervisor does not tell.
+  optional uint64 memory_used_bytes = 8;
+  uint64 storage_bytes = 9;
+  // While it runs.
+  optional uint64 uptime_seconds = 10;
+  string os = 11;
+  // What it sees as its own.
+  string system_uuid = 12;
+  repeated string mac_addresses = 13;
 }
 
 enum Section {

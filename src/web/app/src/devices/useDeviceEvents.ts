@@ -9,7 +9,7 @@ import { queryKeys } from "../api/queryKeys";
 import { patchAlert } from "../alerts/queries";
 import { addOutput } from "../jobs/output";
 import { patchCounts, patchRuns } from "../jobs/queries";
-import { addSamples } from "./metrics";
+import { addSamples, patchGuest } from "./metrics";
 import { patchDevice } from "./queries";
 
 type DeviceStreamEvent = Schemas["DeviceStreamEvent"];
@@ -106,6 +106,13 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
       reloadGroupsSoon();
       return;
     }
+    if (event.type === "guests") {
+      for (const id of event.device_ids) {
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.guests, id] });
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.hypervisor, id] });
+      }
+      return;
+    }
     if (event.type === "update_progress") {
       queryClient.setQueryData<Schemas["DeviceUpdateSummary"]>(
         [...queryKeys.deviceUpdates, event.device_id],
@@ -122,6 +129,8 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
         // The stream has just started, or missed something.
         reloadLists();
         void queryClient.invalidateQueries({ queryKey: queryKeys.deviceGroups });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.guests });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.hypervisor });
         void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
         void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
@@ -145,10 +154,21 @@ function follow(queryClient: QueryClient, onStart: () => void): () => void {
             },
           },
         }));
+        if (event.agent === "rmm") {
+          patchGuest(queryClient, event.device_id, (d) => ({
+            ...d,
+            agent: { ...d.agent, online: event.online, last_seen_at: event.last_seen_at },
+          }));
+        }
         break;
       case "updated":
         // One no list shows may be new.
         if (!patchDevice(queryClient, event.device.id, () => event.device)) reloadSoon();
+        patchGuest(queryClient, event.device.id, (d) => ({
+          ...d,
+          agent: event.device.agents.rmm,
+          open_alerts: event.device.alerts.open,
+        }));
         break;
       case "patching":
         for (const { device_id, patching } of event.devices) {

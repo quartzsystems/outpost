@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_guests where host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4cf611e269e1e57ddd9201e69f91ad8a7e674e76cfb7cdeeaba77f0ccd7df877"
+}

@@ -30,6 +30,10 @@ pub fn device_type() -> DeviceType {
     DeviceType::Desktop
 }
 
+pub fn hypervisor() -> Option<super::Hypervisor> {
+    None
+}
+
 pub fn is_virtual() -> bool {
     sysctl("kern.hv_vmm_present").as_deref() == Some("1")
 }

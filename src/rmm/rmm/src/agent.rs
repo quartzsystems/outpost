@@ -56,6 +56,7 @@ fn facts(f: wire::Facts) -> Option<DeviceFacts> {
     let device_type = match f.device_type() {
         wire::DeviceType::Desktop => DeviceType::Desktop,
         wire::DeviceType::Server => DeviceType::Server,
+        wire::DeviceType::Hypervisor => DeviceType::Hypervisor,
         wire::DeviceType::Unspecified => return None,
     };
     Some(
@@ -84,6 +85,9 @@ impl Rmm {
                     && db::devices::set_facts(&self.pool, peer.device, &f).await?
                 {
                     self.updated(db::devices::get(&self.pool, peer.device).await?);
+                    if f.device_type != DeviceType::Hypervisor {
+                        self.no_hypervisor(peer).await?;
+                    }
                 }
                 Ok(())
             }
@@ -107,6 +111,7 @@ impl Rmm {
             }
             Body::InventoryHash(h) => self.inventory_hash(peer, &h).await,
             Body::InventoryPart(p) => self.inventory_part(peer, p).await,
+            Body::GuestsPart(p) => self.guests_part(peer, p).await,
             Body::CommandKeyTrusted(t) => self.command_key_trusted(peer, &t.public_key).await,
             Body::CommandRefused(r) => self.command_refused(peer, &r).await,
             Body::UninstallState(s) => self.uninstall_state(peer, &s).await,

@@ -212,7 +212,7 @@ function Notices({ device, summary: s }: { device: DeviceView; summary: UpdateSu
       {s.policy === null ? (
         <Notice color="gray">
           No update policy applies, so Outpost patches nothing here. To change that, give {where} a{" "}
-          {device.device_type === "server" ? "Server" : "Desktop"} Updates policy.
+          {device.device_type === "desktop" ? "Desktop" : "Server"} Updates policy.
         </Notice>
       ) : (
         !s.automation_wanted && (

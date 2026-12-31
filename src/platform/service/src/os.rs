@@ -22,7 +22,14 @@ use std::{
 
 use windows_sys::Win32::{
     NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2},
-    Storage::FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives},
+    Storage::{
+        FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives},
+        Vhd::{
+            GET_VIRTUAL_DISK_INFO, GET_VIRTUAL_DISK_INFO_SIZE, GetVirtualDiskInformation,
+            OPEN_VIRTUAL_DISK_FLAG_NONE, OpenVirtualDisk, VIRTUAL_DISK_ACCESS_GET_INFO,
+            VIRTUAL_STORAGE_TYPE,
+        },
+    },
     System::{
         Com::CoTaskMemFree,
         IO::DeviceIoControl,
@@ -442,9 +449,83 @@ pub fn disks() -> Vec<Disk> {
     (0..64).filter_map(disk).collect()
 }
 
+/// How large the disk in a file of a virtual machine's is for it, also while
+/// it runs. `None` for what is no such file.
+pub fn virtual_disk_size(file: &str) -> Option<u64> {
+    let path: Vec<u16> = file.encode_utf16().chain([0]).collect();
+    // Windows finds out itself what kind of file it is.
+    let kind = VIRTUAL_STORAGE_TYPE::default();
+    let mut handle = ptr::null_mut();
+    // SAFETY: `kind` and the null-terminated `path` outlive the call, no
+    // parameters are given, and `handle` is there to be written.
+    let error = unsafe {
+        OpenVirtualDisk(
+            &raw const kind,
+            path.as_ptr(),
+            VIRTUAL_DISK_ACCESS_GET_INFO,
+            OPEN_VIRTUAL_DISK_FLAG_NONE,
+            ptr::null(),
+            &raw mut handle,
+        )
+    };
+    if error != 0 {
+        return None;
+    }
+    // SAFETY: just opened, and nobody else has it.
+    let disk = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut about = GET_VIRTUAL_DISK_INFO {
+        Version: GET_VIRTUAL_DISK_INFO_SIZE,
+        ..Default::default()
+    };
+    let mut size = u32::try_from(size_of_val(&about)).ok()?;
+    // SAFETY: an open disk, and a buffer of the size that is given with it.
+    let error = unsafe {
+        GetVirtualDiskInformation(
+            disk.as_raw_handle(),
+            &raw mut size,
+            &raw mut about,
+            ptr::null_mut(),
+        )
+    };
+    // SAFETY: that is what `Version` asked for, and plain numbers, which are 0
+    // where Windows wrote nothing.
+    let size = unsafe { about.Anonymous.Size.VirtualSize };
+    (error == 0).then_some(size)
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
+
+    #[test]
+    fn a_virtual_disk_tells_its_size() {
+        const SIZE: u64 = 4 << 20;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("disk.vhd");
+        // A disk of fixed size: what is on it, and one block about it.
+        let mut footer = [0u8; 512];
+        footer[..8].copy_from_slice(b"conectix");
+        footer[11] = 2;
+        footer[13] = 1;
+        footer[16..24].fill(0xff);
+        footer[40..48].copy_from_slice(&SIZE.to_be_bytes());
+        footer[48..56].copy_from_slice(&SIZE.to_be_bytes());
+        // 120 cylinders, 4 heads and 17 sectors, about.
+        footer[56..60].copy_from_slice(&[0, 120, 4, 17]);
+        footer[63] = 2;
+        footer[68..84].fill(7);
+        let sum = !footer.iter().map(|b| u32::from(*b)).sum::<u32>();
+        footer[64..68].copy_from_slice(&sum.to_be_bytes());
+        let mut disk = vec![0; usize::try_from(SIZE).unwrap()];
+        disk.extend_from_slice(&footer);
+        std::fs::write(&file, disk).unwrap();
+        assert_eq!(virtual_disk_size(file.to_str().unwrap()), Some(SIZE));
+        let other = dir.path().join("disk.txt");
+        std::fs::write(&other, "no disk").unwrap();
+        assert_eq!(virtual_disk_size(other.to_str().unwrap()), None);
+    }
 
     #[test]
     fn adapters_are_real_ones() {

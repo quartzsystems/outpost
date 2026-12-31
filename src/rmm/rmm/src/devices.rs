@@ -24,6 +24,7 @@ pub use http::devices::{authorize_in, missing, no_such_device, readable, resolve
 
 use crate::{
     Rmm,
+    guests::HypervisorView,
     policies::{NamedView, SeverityView},
 };
 
@@ -57,7 +58,10 @@ view_enum!(
     /// The operating system's family.
     OsFamilyView from OsFamily { Windows, Macos, Linux }
 );
-view_enum!(DeviceTypeView from DeviceType { Desktop, Server });
+view_enum!(
+    /// A hypervisor is a server whose work is running virtual machines.
+    DeviceTypeView from DeviceType { Desktop, Server, Hypervisor }
+);
 view_enum!(
     /// `rmm` is `outpost-agent`, `remote` is `outpost-remote-agent`.
     AgentView from AgentKind { Rmm, Remote }
@@ -91,6 +95,21 @@ pub struct AgentState {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required = true)]
     pub last_seen_at: Option<OffsetDateTime>,
+}
+
+impl AgentState {
+    pub fn new(d: &Device, kind: AgentKind, agents: &Agents) -> Self {
+        let seen: &AgentSeen = match kind {
+            AgentKind::Rmm => &d.rmm,
+            AgentKind::Remote => &d.remote,
+        };
+        Self {
+            online: d.archived_at.is_none() && agents.is_online(d.id, kind),
+            version: seen.version.clone(),
+            first_seen_at: seen.first_seen_at,
+            last_seen_at: seen.last_seen_at,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -284,12 +303,8 @@ pub struct DeviceUninstallView {
 
 impl DeviceView {
     pub fn new(d: Device, agents: &Agents) -> Self {
-        let state = |kind: AgentKind, seen: AgentSeen| AgentState {
-            online: d.archived_at.is_none() && agents.is_online(d.id, kind),
-            version: seen.version,
-            first_seen_at: seen.first_seen_at,
-            last_seen_at: seen.last_seen_at,
-        };
+        let rmm = AgentState::new(&d, AgentKind::Rmm, agents);
+        let remote = AgentState::new(&d, AgentKind::Remote, agents);
         Self {
             remote_user: agents.remote_user(d.id).map(Into::into),
             id: d.id.as_uuid(),
@@ -304,10 +319,7 @@ impl DeviceView {
                 name: d.site_name,
             },
             friendly_name: d.friendly_name,
-            agents: DeviceAgents {
-                rmm: state(AgentKind::Rmm, d.rmm),
-                remote: state(AgentKind::Remote, d.remote),
-            },
+            agents: DeviceAgents { rmm, remote },
             remote_desktop: RemoteDesktopView {
                 state: d.remote_desktop.state,
                 can_begin: d.remote_desktop.can_begin(),
@@ -379,6 +391,10 @@ pub struct DeviceExtra {
     pub free_bytes: Option<i64>,
     /// The groups it is in, by name.
     pub groups: Vec<DeviceInGroup>,
+    /// The one it is a virtual machine on, when Outpost knows and you may see
+    /// that.
+    #[schema(required = true)]
+    pub hypervisor: Option<HypervisorView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -387,8 +403,8 @@ pub struct DeviceInGroup {
     pub name: String,
 }
 
-impl From<db::device_list::Extra> for DeviceExtra {
-    fn from(e: db::device_list::Extra) -> Self {
+impl DeviceExtra {
+    fn new(e: db::device_list::Extra, current: &CurrentSession) -> Self {
         Self {
             device_id: e.device.as_uuid(),
             manufacturer: e.manufacturer,
@@ -405,6 +421,9 @@ impl From<db::device_list::Extra> for DeviceExtra {
                 .into_iter()
                 .map(|(short_id, name)| DeviceInGroup { short_id, name })
                 .collect(),
+            hypervisor: e
+                .hypervisor
+                .and_then(|h| HypervisorView::visible(h, current)),
         }
     }
 }
@@ -672,7 +691,10 @@ pub async fn list(
             .into_iter()
             .map(|d| DeviceView::new(d, &rmm.agents))
             .collect(),
-        extras: extras.into_iter().map(Into::into).collect(),
+        extras: extras
+            .into_iter()
+            .map(|e| DeviceExtra::new(e, &current))
+            .collect(),
         matching: page.matching,
         total: page.total,
     }))

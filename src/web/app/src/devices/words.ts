@@ -11,9 +11,11 @@ export function dateTime(iso: string | null | undefined): string | null {
   return iso == null ? null : DATE.format(new Date(iso));
 }
 
+const TYPE = { desktop: "Desktop", server: "Server", hypervisor: "Hypervisor" } as const;
+
 /** "Desktop", "Server (Virtual)". */
 export function deviceType(d: DeviceView): string {
-  const type = d.device_type === "server" ? "Server" : "Desktop";
+  const type = TYPE[d.device_type];
   return d.is_virtual ? `${type} (Virtual)` : type;
 }
 

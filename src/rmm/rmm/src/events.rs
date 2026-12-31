@@ -63,6 +63,9 @@ pub enum Event {
     },
     /// Devices that joined or left groups.
     Groups(Arc<[db::device_groups::Change]>),
+    /// Hypervisors with other virtual machines, and devices that are on
+    /// another hypervisor.
+    Guests(Arc<[(DeviceId, CompanyId)]>),
     /// Devices whose updates stand otherwise.
     Patching(Arc<[(DeviceId, CompanyId, model::DevicePatching)]>),
     /// What a device does with its updates; `None` when nothing.
@@ -124,6 +127,9 @@ pub enum DeviceStreamEvent {
     JobCounts { job_id: Uuid, counts: RunCountsView },
     /// Devices joined or left these groups.
     GroupMembers { group_ids: Vec<Uuid> },
+    /// The virtual machines on these devices changed, or which hypervisor
+    /// these are on.
+    Guests { device_ids: Vec<Uuid> },
     /// How devices stand with their updates. Which updates that is about is
     /// to be loaded.
     Patching { devices: Vec<PatchingChange> },
@@ -260,6 +266,14 @@ impl Watcher {
                 (!groups.is_empty()).then(|| DeviceStreamEvent::GroupMembers {
                     group_ids: groups.into_iter().collect(),
                 })
+            }
+            Event::Guests(changed) => {
+                let device_ids: Vec<_> = changed
+                    .iter()
+                    .filter(|(_, company)| self.access.allows(*company))
+                    .map(|(device, _)| device.as_uuid())
+                    .collect();
+                (!device_ids.is_empty()).then_some(DeviceStreamEvent::Guests { device_ids })
             }
             Event::Patching(changed) => {
                 let devices: Vec<_> = changed

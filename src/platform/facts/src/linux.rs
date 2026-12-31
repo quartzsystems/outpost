@@ -8,6 +8,8 @@ use std::{fs, path::Path};
 
 use wire::{DeviceType, OsFamily};
 
+use super::Hypervisor;
+
 pub const FAMILY: OsFamily = OsFamily::Linux;
 
 fn line(path: &str) -> Option<String> {
@@ -80,6 +82,17 @@ pub fn device_type() -> DeviceType {
     } else {
         DeviceType::Server
     }
+}
+
+/// Proxmox VE has its tools where only its packages put them.
+pub fn hypervisor() -> Option<Hypervisor> {
+    is_proxmox(Path::new("/")).then_some(Hypervisor::Proxmox)
+}
+
+fn is_proxmox(root: &Path) -> bool {
+    ["usr/bin/pvesh", "usr/sbin/qm"]
+        .iter()
+        .all(|tool| root.join(tool).is_file())
 }
 
 pub fn is_virtual() -> bool {
@@ -231,6 +244,19 @@ mod tests {
         ];
         assert_eq!(last_sign_in(&wtmp.concat()).unwrap(), "sam");
         assert_eq!(last_sign_in(&[]), None);
+    }
+
+    #[test]
+    fn proxmox_is_known_by_its_tools() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(!is_proxmox(root.path()));
+        for tool in ["usr/bin/pvesh", "usr/sbin/qm"] {
+            let tool = root.path().join(tool);
+            fs::create_dir_all(tool.parent().unwrap()).unwrap();
+            assert!(!is_proxmox(root.path()));
+            fs::write(tool, "").unwrap();
+        }
+        assert!(is_proxmox(root.path()));
     }
 
     #[test]

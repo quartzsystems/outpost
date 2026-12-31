@@ -59,6 +59,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `server/api` | axum router, handlers, session middleware, OpenAPI | `rmm`, `remote`, `http`, `db`, `model`, `authn`, `authz`, `vault`, `release` |
 | `server/outpost` | CLI, config, tracing, embedded UI, startup | everything on the server |
 | `platform/facts` | What a device is (names, versions, type, last user, last restart), how it is doing (CPU, memory, volumes, network) and what it is made of (hardware, software) | `platform/service`, `signing`, `wire` |
+| `platform/guests` | The virtual machines on this device when it is a hypervisor: what Proxmox VE's tools and files or Hyper-V's management service say of them, and a look that costs next to nothing for whether anything changed | `platform/facts`, `platform/service`, `wire` |
 | `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode, keeping it awake, and the printer of a remote session. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
@@ -71,7 +72,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
-| `agent/monitor` | What `outpost-agent` measures and checks: samples, minutes, live samples, inventory, the policy's checks | `agent`, `platform/*`, `wire` |
+| `agent/monitor` | What `outpost-agent` measures and checks: samples, minutes, live samples, inventory, virtual machines, the policy's checks | `agent`, `platform/*`, `wire` |
 | `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
 | `agent/patcher` | A device's updates: assessing, downloading, installing and restarting by the policy or when asked, and what is told of it | `agent`, `core/patching`, `platform/facts`, `platform/updates`, `signing`, `wire` |
 | `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
@@ -169,7 +170,8 @@ terminal sessions) and `0014_updates` (updates, exclusions and installs), whose 
 types, statuses, favorites, visits, quick notes and sidebars. `0017` to `0020` are remote
 sessions. `0021_device_storage`, `0022_device_search`, `0023_device_views`,
 `0024_device_sections` (more of the inventory) and `0025_uninstalls` belong to the tables
-and pages of devices. `0026_remote_desktops` keeps whether a device's screen can be shown.
+and pages of devices. `0026_remote_desktops` keeps whether a device's screen can be shown,
+and `0027_hypervisors` what runs on hypervisors.
 
 ## Devices and their agents
 
@@ -244,7 +246,7 @@ switches for remote access, scripts and terminals), Desktop Updates or Server Up
 package has a slot for each kind. A site has exactly one package, its own or the
 instance's default, and a device takes its policies from there and from nowhere else:
 the Endpoint policy, or the default one if the slot is empty, and the update policy for
-what it is, desktop or server, or none (the view `rmm_device_policies`). Every edit of
+what it is, desktop or server (which a hypervisor is, too), or none (the view `rmm_device_policies`). Every edit of
 any policy takes the next number of one sequence, so a version alone names a policy in
 one state. The server sends each agent its policies after the welcome and whenever they
 change; the agent keeps them on disk and answers with the version it runs.
@@ -273,6 +275,25 @@ inventory itself only if the server asks for it because it has another one. Leas
 change by themselves, so they are sent beside the hash and are not part of it. A section
 that the system has no equivalent for is named as such; one the server never got is from an
 agent that is too old.
+
+**Virtual machines.** A device is a hypervisor when its agent says so: Proxmox VE is
+installed, or it is Windows Server with the Hyper-V role. The agent asks what runs them,
+locally: `pvesh`, `qm` and the files of Proxmox' cluster file system, or Hyper-V's management
+service. It takes a look every 30 seconds that needs no program to be started (files that are
+in memory, or one question to that service), and makes the whole list only when that shows a
+change, and every hour. The list goes to the server on every connection and whenever it is
+made. The server stores it as a whole (`rmm_guests`), with nothing in it of where disks are,
+snapshots, notes or passwords.
+
+**Which device a virtual machine is** the server works out. Every agent reports its system's
+UUID with the hardware, but for one in a container, which would see its host's. A guest is the
+device with the same UUID, in either byte order, or else the only device with one of its
+hardware addresses. Devices that share a UUID are copies of each other, and none of them is
+anything until that is put right. A device is one guest at most: where several could be it, the
+one that runs, and then the one that came last. Database triggers note in `rmm_guest_work` that
+hardware, a list or an archived device changed, and a task works all of it out again within a
+second (`db::guests::rematch`). Whoever may see a hypervisor sees all its guests' names, but a
+link only to devices they may see; whoever may not see the hypervisor is not told its name.
 
 **Checks** run in the agent on its own samples, so they need no connection; only Offline
 runs in the server, every 10 seconds, from "last seen" and the hub. An alert opens once a

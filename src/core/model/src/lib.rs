@@ -12,6 +12,7 @@ mod device_group;
 mod device_view;
 mod error;
 mod exclusion;
+mod guest;
 mod id;
 mod instance;
 mod policy;
@@ -44,6 +45,7 @@ pub use device_view::{
 };
 pub use error::ValidationError;
 pub use exclusion::{Exclusion, ExclusionInput, ExclusionTarget, ExclusionTargetInput};
+pub use guest::{Guest, GuestKind, GuestState, LinkedDevice, mac_address, uuid_key};
 pub use id::{
     AlertId, AuditId, CheckId, CompanyId, DeviceGroupId, DeviceId, DeviceViewId, EnrollmentTokenId,
     ExclusionId, GroupId, InstallId, JobId, PackageId, PolicyId, RemoteSessionId, RoleId, RunId,

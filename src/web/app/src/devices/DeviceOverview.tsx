@@ -15,7 +15,8 @@ import { RemoteDesktopState } from "../remote/RemoteDesktopState";
 import { DeviceCharts } from "./DeviceCharts";
 import { FactRows, type FactRow } from "./Facts";
 import { FriendlyName } from "./FriendlyName";
-import { hardwareQueryOptions, useSamples } from "./metrics";
+import { HypervisorLink } from "./HypervisorLink";
+import { hardwareQueryOptions, hypervisorQueryOptions, useSamples } from "./metrics";
 import { OsIcon } from "./OsIcon";
 import { useUpdateDevice, type DeviceView } from "./queries";
 import { StatusDot } from "./StatusDot";
@@ -72,6 +73,7 @@ function lines(values: string[]): ReactNode {
 
 function DeviceCard({ device, canManage }: { device: DeviceView; canManage: boolean }) {
   const hardware = useQuery(hardwareQueryOptions(device.id)).data?.hardware ?? null;
+  const hypervisor = useQuery(hypervisorQueryOptions(device.id)).data?.hypervisor ?? null;
   const adapters = hardware?.adapters ?? [];
   const unique = (all: string[]) => [...new Set(all.filter((v) => v !== ""))];
   const clock = clockText(device.clock_offset);
@@ -95,6 +97,11 @@ function DeviceCard({ device, canManage }: { device: DeviceView; canManage: bool
                 />,
               ],
               ["Device type", deviceType(device)],
+              ...(hypervisor === null
+                ? []
+                : [
+                    ["Hypervisor", <HypervisorLink key="hypervisor" of={hypervisor} />] as FactRow,
+                  ]),
               [
                 "Operating system",
                 <Group key="os" gap="xs" wrap="nowrap">

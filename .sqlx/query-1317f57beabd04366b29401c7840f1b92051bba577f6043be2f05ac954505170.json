@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into rmm_guests\n           (host_id, kind, guest_id, name, state, state_word, processors, memory_bytes,\n            memory_used_bytes, storage_bytes, started_at, os, uuid_key, mac_addresses)\n         select distinct on (r.kind, r.guest_id)\n                $1, r.kind, r.guest_id, r.name, r.state, r.state_word, r.processors,\n                r.memory_bytes, r.memory_used_bytes, r.storage_bytes, to_timestamp(r.started_at),\n                r.os, r.uuid_key,\n                array(select jsonb_array_elements_text(r.mac_addresses))\n         from jsonb_to_recordset($2) r\n              (kind text, guest_id text, name text, state text, state_word text,\n               processors integer, memory_bytes bigint, memory_used_bytes bigint,\n               storage_bytes bigint, started_at double precision, os text, uuid_key text,\n               mac_addresses jsonb)\n         on conflict (host_id, kind, guest_id) do update set\n            name = excluded.name, state = excluded.state, state_word = excluded.state_word,\n            processors = excluded.processors, memory_bytes = excluded.memory_bytes,\n            memory_used_bytes = excluded.memory_used_bytes,\n            storage_bytes = excluded.storage_bytes, started_at = excluded.started_at,\n            os = excluded.os, uuid_key = excluded.uuid_key,\n            mac_addresses = excluded.mac_addresses",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1317f57beabd04366b29401c7840f1b92051bba577f6043be2f05ac954505170"
+}

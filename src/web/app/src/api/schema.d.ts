@@ -1165,6 +1165,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rmm/devices/{id}/guests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The virtual machines on a hypervisor, by name. */
+        get: operations["getDeviceGuests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rmm/devices/{id}/hardware": {
         parameters: {
             query?: never;
@@ -1174,6 +1191,23 @@ export interface paths {
         };
         /** A device's hardware, volumes and network adapters. */
         get: operations["getDeviceHardware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rmm/devices/{id}/hypervisor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which hypervisor a device is a virtual machine on. */
+        get: operations["getDeviceHypervisor"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3042,7 +3076,7 @@ export interface components {
          * @description A column of a table of devices.
          * @enum {string}
          */
-        DeviceColumn: "status" | "name" | "friendly_name" | "remote" | "device_type" | "os" | "os_version" | "last_user" | "last_restart" | "last_seen" | "agent_version" | "enrolled_on" | "company" | "site" | "groups" | "manufacturer" | "model" | "serial_number" | "processor" | "memory" | "storage" | "free_storage" | "ip_addresses" | "mac_addresses" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "package" | "endpoint_policy" | "update_policy";
+        DeviceColumn: "status" | "name" | "friendly_name" | "remote" | "device_type" | "os" | "os_version" | "last_user" | "last_restart" | "last_seen" | "agent_version" | "enrolled_on" | "company" | "site" | "groups" | "manufacturer" | "model" | "serial_number" | "processor" | "memory" | "storage" | "free_storage" | "ip_addresses" | "mac_addresses" | "alerts" | "compliance" | "pending" | "missing" | "restart_pending" | "last_assessed" | "package" | "endpoint_policy" | "update_policy" | "hypervisor";
         /** @description The company a device belongs to. */
         DeviceCompany: {
             /** Format: uuid */
@@ -3059,6 +3093,7 @@ export interface components {
             free_bytes: number | null;
             /** @description The groups it is in, by name. */
             groups: components["schemas"]["DeviceInGroup"][];
+            hypervisor: components["schemas"]["HypervisorView"] | null;
             ip_addresses: string[];
             mac_addresses: string[];
             /** @description Empty or 0 where it is not known. */
@@ -3138,8 +3173,19 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        DeviceGuests: {
+            items: components["schemas"]["GuestView"][];
+            /**
+             * Format: date-time
+             * @description When the hypervisor last said so; null until it has.
+             */
+            reported_at: string | null;
+        };
         DeviceHardware: {
             hardware: components["schemas"]["HardwareView"] | null;
+        };
+        DeviceHypervisor: {
+            hypervisor: components["schemas"]["HypervisorView"] | null;
         };
         DeviceInGroup: {
             name: string;
@@ -3302,6 +3348,10 @@ export interface components {
             /** @enum {string} */
             type: "group_members";
         } | {
+            device_ids: string[];
+            /** @enum {string} */
+            type: "guests";
+        } | {
             devices: components["schemas"]["PatchingChange"][];
             /** @enum {string} */
             type: "patching";
@@ -3400,10 +3450,16 @@ export interface components {
              */
             items: components["schemas"]["DeviceTableView"][];
         };
-        /** @enum {string} */
-        DeviceType: "desktop" | "server";
-        /** @enum {string} */
-        DeviceTypeView: "desktop" | "server";
+        /**
+         * @description In everything but its virtual machines a hypervisor is a server.
+         * @enum {string}
+         */
+        DeviceType: "desktop" | "server" | "hypervisor";
+        /**
+         * @description A hypervisor is a server whose work is running virtual machines.
+         * @enum {string}
+         */
+        DeviceTypeView: "desktop" | "server" | "hypervisor";
         /** @description An order to remove Outpost from a device. */
         DeviceUninstallView: {
             /** Format: date-time */
@@ -3962,6 +4018,60 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description The device that a virtual machine is. */
+        GuestDevice: {
+            /** @description Its `outpost-agent`. */
+            agent: components["schemas"]["AgentState"];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            open_alerts: number;
+            /** Format: int64 */
+            short_id: number;
+        };
+        /** @enum {string} */
+        GuestKindView: "virtual_machine" | "container";
+        /**
+         * @description `other` is in the hypervisor's own word.
+         * @enum {string}
+         */
+        GuestStateView: "running" | "stopped" | "paused" | "saved" | "other";
+        /** @description A virtual machine on a hypervisor, as that described it. */
+        GuestView: {
+            device: components["schemas"]["GuestDevice"] | null;
+            /** @description The hypervisor's own; unique together with the kind. */
+            id: string;
+            kind: components["schemas"]["GuestKindView"];
+            /**
+             * Format: int64
+             * @description 0 where the hypervisor does not tell, like the storage.
+             */
+            memory_bytes: number;
+            /**
+             * Format: int64
+             * @description Null where the hypervisor does not tell, and while it does not run.
+             */
+            memory_used_bytes: number | null;
+            name: string;
+            /** @description Empty when the hypervisor does not know. */
+            os: string;
+            /** Format: int32 */
+            processors: number;
+            /**
+             * Format: date-time
+             * @description Null while it does not run.
+             */
+            started_at: string | null;
+            state: components["schemas"]["GuestStateView"];
+            /** @description The hypervisor's word for `other`, else empty. */
+            state_word: string;
+            /**
+             * Format: int64
+             * @description Of all its disks.
+             */
+            storage_bytes: number;
+        };
         /** @description What a device is made of. What its system does not tell is empty or 0. */
         HardwareView: {
             adapters: components["schemas"]["AdapterView"][];
@@ -3990,6 +4100,11 @@ export interface components {
             reported_at: string;
             serial_number: string;
             shares: components["schemas"]["ShareView"][] | null;
+            /**
+             * @description By which a hypervisor knows it as one of its virtual machines. Empty
+             *     in a container, and from older agents.
+             */
+            system_uuid: string;
             tpm: components["schemas"]["TpmView"] | null;
             user_accounts: components["schemas"]["UserAccountView"][] | null;
             volumes: components["schemas"]["VolumeView"][];
@@ -4001,6 +4116,14 @@ export interface components {
         Health: {
             /** @description Always `ok` when the process is serving requests. */
             status: string;
+        };
+        /** @description The hypervisor that a device is a virtual machine on. */
+        HypervisorView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            short_id: number;
         };
         /** @enum {string} */
         InstallResult: "succeeded" | "failed";
@@ -9133,6 +9256,38 @@ export interface operations {
             };
         };
     };
+    getDeviceGuests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The virtual machines; none on other devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceGuests"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getDeviceHardware: {
         parameters: {
             query?: never;
@@ -9152,6 +9307,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceHardware"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDeviceHypervisor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hypervisor, if there is one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceHypervisor"];
                 };
             };
             /** @description No such device */
@@ -12470,7 +12657,7 @@ export interface operations {
                 company_id?: string;
                 site_id?: string;
                 device_id?: string;
-                device_type?: "desktop" | "server";
+                device_type?: "desktop" | "server" | "hypervisor";
                 /**
                  * @description Any of these, separated by commas: installed, pending, missing,
                  *     not_deployed, excluded (default all).
@@ -12538,7 +12725,7 @@ export interface operations {
                 company_id?: string;
                 site_id?: string;
                 device_id?: string;
-                device_type?: "desktop" | "server";
+                device_type?: "desktop" | "server" | "hypervisor";
                 /**
                  * @description Any of these, separated by commas: installed, pending, missing,
                  *     not_deployed, excluded (default all).

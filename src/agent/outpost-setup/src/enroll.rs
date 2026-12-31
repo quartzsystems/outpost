@@ -59,6 +59,7 @@ pub async fn enroll(url: &str, token: &str) -> Result<Identity, Failure> {
             },
             "device_type": match facts.device_type() {
                 DeviceType::Desktop => "desktop",
+                DeviceType::Hypervisor => "hypervisor",
                 DeviceType::Server | DeviceType::Unspecified => "server",
             },
             "host_name": facts.host_name,

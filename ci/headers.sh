@@ -18,7 +18,7 @@ L3="root directory of this project."
 style_for() {
   style=""
   case "$1" in
-    .sqlx/* | *.json | *.lock | *.html | *.md | LICENSE) ;;
+    .sqlx/* | */tests/recorded/* | *.json | *.lock | *.html | *.md | LICENSE) ;;
     *.rs | *.ts | *.tsx | *.js | *.mjs | *.cjs | *.proto) style=slash ;;
     *.css) style=block ;;
     *.sql) style=dash ;;

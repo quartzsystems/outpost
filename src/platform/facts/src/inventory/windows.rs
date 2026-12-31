@@ -32,6 +32,7 @@ pub fn machine() -> Machine {
         model: bios("SystemProductName"),
         serial_number: Product::serial_number().unwrap_or_default(),
         firmware_version: bios("BIOSVersion"),
+        system_uuid: Product::uuid().unwrap_or_default(),
         memory_bytes: service::os::installed_memory().unwrap_or(0),
         disks: service::os::disks()
             .into_iter()

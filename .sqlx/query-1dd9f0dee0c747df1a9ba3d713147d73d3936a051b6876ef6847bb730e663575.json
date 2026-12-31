@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from rmm_guest_work",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1dd9f0dee0c747df1a9ba3d713147d73d3936a051b6876ef6847bb730e663575"
+}

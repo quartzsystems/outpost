@@ -15,6 +15,7 @@ import { DateText } from "../components/DateText";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
 import { FriendlyName } from "./FriendlyName";
+import { HypervisorLink } from "./HypervisorLink";
 import { OsIcon } from "./OsIcon";
 import type { DeviceExtra, DeviceView } from "./queries";
 import { RemoteMenu } from "./RemoteMenu";
@@ -127,11 +128,21 @@ export const COLUMNS: Record<DeviceColumn, ColumnInfo> = {
       choices: [
         { value: "desktop", label: "Desktop" },
         { value: "server", label: "Server" },
+        { value: "hypervisor", label: "Hypervisor" },
         { value: "virtual_desktop", label: "Desktop (Virtual)" },
         { value: "virtual_server", label: "Server (Virtual)" },
+        { value: "virtual_hypervisor", label: "Hypervisor (Virtual)" },
       ],
     },
     render: ({ device }) => deviceType(device),
+  },
+  hypervisor: {
+    label: "Hypervisor",
+    category: "Device",
+    kind: TEXT,
+    extra: true,
+    render: ({ extra }) =>
+      extra?.hypervisor == null ? <None /> : <HypervisorLink of={extra.hypervisor} />,
   },
   os: {
     label: "Operating System",

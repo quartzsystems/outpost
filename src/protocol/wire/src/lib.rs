@@ -176,7 +176,7 @@ bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlC
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
     TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket,
-    CredentialsKept, UninstallState, RemoteDesktop);
+    CredentialsKept, UninstallState, RemoteDesktop, GuestsPart);
 
 #[cfg(test)]
 mod tests {

@@ -92,6 +92,7 @@ src/database/db      pool, repositories, migration runner
 src/database/migrations  NNNN_name.sql, forward-only
 src/platform/facts   what a device is, how it is doing and what it is made of: facts,
                      measuring, inventory
+src/platform/guests  the virtual machines on a hypervisor, asked of Proxmox VE or Hyper-V
 src/platform/service services on Windows, macOS and Linux; programs that end with all
                      they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode; accounts, shares and
                      attached devices; the desktops of Linux' logon sessions and of a Mac

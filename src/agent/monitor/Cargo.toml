@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 agent = { path = "../agent" }
 facts = { path = "../../platform/facts" }
+guests = { path = "../../platform/guests" }
 link = { path = "../link" }
 service = { path = "../../platform/service" }
 signing = { path = "../../security/signing" }

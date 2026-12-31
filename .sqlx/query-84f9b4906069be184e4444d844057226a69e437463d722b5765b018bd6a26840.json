@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with guest as materialized (\n             select g.* from rmm_guests g\n             join rmm_devices h on h.id = g.host_id\n             where h.archived_at is null\n           ), device as materialized (\n             select d.id, h.uuid_key, string_to_array(lower(h.mac_addresses), ' ') as macs,\n                    h.uuid_key <> '' and count(*) over (partition by h.uuid_key) > 1 as cloned\n             from rmm_devices d\n             join rmm_device_hardware h on h.device_id = d.id\n             where d.archived_at is null and exists (select 1 from guest)\n           ), by_uuid as materialized (\n             select g.host_id, g.kind, g.guest_id, d.id as device_id, d.cloned,\n                    g.mac_addresses && d.macs as same_mac\n             from guest g\n             join device d on d.uuid_key = g.uuid_key and d.id <> g.host_id\n             where g.uuid_key <> ''\n           ), mac as (\n             select d.id, d.cloned, m.mac from device d cross join lateral unnest(d.macs) m (mac)\n           ), by_mac as (\n             select g.host_id, g.kind, g.guest_id, min(m.id::text)::uuid as device_id,\n                    bool_or(m.cloned) as cloned\n             from guest g\n             cross join lateral unnest(g.mac_addresses) a (mac)\n             join mac m on m.mac = a.mac and m.id <> g.host_id\n             where not exists (select 1 from by_uuid u\n                               where (u.host_id, u.kind, u.guest_id)\n                                     = (g.host_id, g.kind, g.guest_id))\n             group by g.host_id, g.kind, g.guest_id\n             having count(distinct m.id) = 1\n           ), candidate as (\n             select host_id, kind, guest_id, device_id, 0 as rank, same_mac\n             from by_uuid where not cloned\n             union all\n             select host_id, kind, guest_id, device_id, 1, true from by_mac where not cloned\n           ), best as (\n             select distinct on (c.device_id) c.device_id, c.host_id, c.kind, c.guest_id\n             from candidate c\n             join guest g on (g.host_id, g.kind, g.guest_id) = (c.host_id, c.kind, c.guest_id)\n             order by c.device_id, c.rank, (g.state = 'running') desc, c.same_mac desc,\n                      g.first_seen_at desc, c.host_id, c.kind, c.guest_id\n           ), change as materialized (\n             select g.host_id, g.kind, g.guest_id, g.device_id as before, b.device_id as after\n             from rmm_guests g\n             left join best b on (b.host_id, b.kind, b.guest_id)\n                                 = (g.host_id, g.kind, g.guest_id)\n             where g.device_id is distinct from b.device_id\n           ), done as (\n             update rmm_guests g set device_id = c.after from change c\n             where (g.host_id, g.kind, g.guest_id) = (c.host_id, c.kind, c.guest_id)\n           )\n           select distinct d.id, d.company_id\n           from change c cross join lateral (values (c.host_id), (c.before), (c.after)) t (id)\n           join rmm_devices d on d.id = t.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "company_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "84f9b4906069be184e4444d844057226a69e437463d722b5765b018bd6a26840"
+}

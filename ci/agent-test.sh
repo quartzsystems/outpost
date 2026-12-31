@@ -379,7 +379,7 @@ compare_inventory() {
     .cpu_threads == $threads and .cpu_cores > 0 and (.cpu_model | length > 0)
     and .memory_bytes >= $memory * 0.99 and .memory_bytes <= $memory * 1.1
     and (.manufacturer | length > 0) and (.volumes | length > 0) and (.disks | length > 0)
-    and (.adapters | length > 0)' "$work/hardware.json" > /dev/null ||
+    and (.adapters | length > 0) and (.system_uuid | test("^[0-9a-f-]{36}$"))' "$work/hardware.json" > /dev/null ||
     fail "the system has $memory bytes of memory and $threads threads"
   # Each section is there, or said not to be.
   local expected

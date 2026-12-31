@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select reported_at from rmm_guest_reports where host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rmm_guest_reports",
+            "name": "reported_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd00150bd86665e374853b8c55cd81271960d8496c3d1f90dd398431878d5f70"
+}

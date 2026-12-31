@@ -1,0 +1,13 @@
+{
+"version": 30,
+"ids": {
+"104": { "node": "pve9", "type": "qemu", "version": 12 },
+"110": { "node": "pve9", "type": "qemu", "version": 28 },
+"103": { "node": "pve9", "type": "qemu", "version": 8 },
+"200": { "node": "pve9", "type": "lxc", "version": 19 },
+"102": { "node": "pve9", "type": "qemu", "version": 14 },
+"101": { "node": "pve9", "type": "qemu", "version": 4 },
+"201": { "node": "pve9", "type": "lxc", "version": 22 },
+"100": { "node": "pve9", "type": "qemu", "version": 2 }}
+
+}

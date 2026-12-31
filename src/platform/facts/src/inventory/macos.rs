@@ -34,6 +34,7 @@ pub fn machine() -> Machine {
     let mut machine = Machine {
         manufacturer: "Apple Inc.".to_owned(),
         disks: disks(),
+        system_uuid: crate::platform::machine_id().unwrap_or_default(),
         ..Machine::default()
     };
     let answer = ask("/usr/sbin/system_profiler", &["-xml", "SPHardwareDataType"]);

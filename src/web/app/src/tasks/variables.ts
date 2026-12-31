@@ -29,7 +29,7 @@ const BUILT_IN: Variable[] = [
   { name: "device_os", about: "Its system: windows, macos or linux" },
   { name: "device_os_version", about: "The system's version" },
   { name: "device_architecture", about: "Its architecture" },
-  { name: "device_type", about: "desktop or server" },
+  { name: "device_type", about: "desktop or server, which a hypervisor is, too" },
   { name: "device_last_restart", about: "When it last restarted" },
   { name: "company", about: "Its company" },
   { name: "site", about: "Its site" },

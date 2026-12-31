@@ -283,6 +283,27 @@ and Packages are under Endpoints; a company's Sites tab says which package each 
 - While a device cannot reach the server it goes on measuring and checking, and delivers
   up to seven days of it afterwards.
 
+### Hypervisors
+
+An agent on Proxmox VE (8 or 9), or on Windows Server with the Hyper-V role, makes its device
+a **Hypervisor**. There is nothing to set up, and no password of the hypervisor's to give: the
+agent asks locally. The device's page lists its virtual machines and containers under
+**Virtual Machines**; Outpost does not start, stop or change them.
+
+A virtual machine with an agent of its own is a link there. Outpost knows it by its system
+UUID, or else by a hardware address that no other device has. If one has an agent and no link:
+
+- Its agent is older than this feature and has not updated itself yet.
+- It was copied from another one together with its UUID, so that two devices say they are the
+  same. Neither gets a link until one of them has a UUID of its own (in Proxmox VE under
+  Options, SMBIOS settings).
+- You may not see that device: then only its name is there.
+
+The name of a guest's operating system comes from Proxmox VE's guest agent or Hyper-V's
+integration services inside it; without one, Proxmox VE knows only what its settings say. Right after
+an agent starts on a Proxmox VE host it can take a while until all are known: one is asked every half
+minute.
+
 ### Tasks and terminals
 
 Tasks, under Automations, are Bash, Batch or PowerShell scripts, or built row by row in

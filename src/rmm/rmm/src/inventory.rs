@@ -190,6 +190,7 @@ fn read_hardware(h: wire::Hardware) -> Hardware {
         model: clean(&h.model),
         serial_number: clean(&h.serial_number),
         firmware_version: clean(&h.firmware_version),
+        system_uuid: clean(&h.system_uuid),
         cpu_model: clean(&h.cpu_model),
         cpu_cores: count(h.cpu_cores),
         cpu_threads: count(h.cpu_threads),
@@ -470,6 +471,9 @@ pub struct HardwareView {
     pub model: String,
     pub serial_number: String,
     pub firmware_version: String,
+    /// By which a hypervisor knows it as one of its virtual machines. Empty
+    /// in a container, and from older agents.
+    pub system_uuid: String,
     pub cpu_model: String,
     pub cpu_cores: i32,
     pub cpu_threads: i32,
@@ -546,6 +550,7 @@ fn hardware_view(
         model: h.model,
         serial_number: h.serial_number,
         firmware_version: h.firmware_version,
+        system_uuid: h.system_uuid,
         cpu_model: h.cpu_model,
         cpu_cores: h.cpu_cores,
         cpu_threads: h.cpu_threads,

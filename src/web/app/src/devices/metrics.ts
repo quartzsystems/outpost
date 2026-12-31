@@ -152,3 +152,45 @@ export const softwareQueryOptions = (device: string) =>
         }),
       ),
   });
+
+/** What runs on a hypervisor. */
+export const guestsQueryOptions = (device: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.guests, device],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/rmm/devices/{id}/guests", {
+          params: { path: { id: device } },
+        }),
+      ),
+  });
+
+/** The hypervisor that a device is a virtual machine on. */
+export const hypervisorQueryOptions = (device: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.hypervisor, device],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/rmm/devices/{id}/hypervisor", {
+          params: { path: { id: device } },
+        }),
+      ),
+  });
+
+/** Changes a device wherever it is shown as a virtual machine. */
+export function patchGuest(
+  queryClient: QueryClient,
+  id: string,
+  change: (device: Schemas["GuestDevice"]) => Schemas["GuestDevice"],
+): void {
+  queryClient.setQueriesData<Schemas["DeviceGuests"]>({ queryKey: queryKeys.guests }, (list) =>
+    list?.items.some((g) => g.device?.id === id) === true
+      ? {
+          ...list,
+          items: list.items.map((g) =>
+            g.device?.id === id ? { ...g, device: change(g.device) } : g,
+          ),
+        }
+      : list,
+  );
+}

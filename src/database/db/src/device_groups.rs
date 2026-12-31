@@ -15,8 +15,8 @@ use std::collections::{HashMap, HashSet};
 
 use model::{
     AgentVersionOp, AmountOp, CompanyId, Condition, DeviceGroup, DeviceGroupId, DeviceGroupInput,
-    DeviceId, GroupScope, HasOp, IsOp, Match, NameOp, Rules, SeenOp, SiteId, TextOp, UserId,
-    VersionOp, VersionTextOp,
+    DeviceId, DeviceType, GroupScope, HasOp, IsOp, Match, NameOp, Rules, SeenOp, SiteId, TextOp,
+    UserId, VersionOp, VersionTextOp,
 };
 use sqlx::{PgConnection, PgExecutor, Postgres, QueryBuilder};
 use uuid::Uuid;
@@ -756,6 +756,10 @@ fn push_condition(q: &mut Query, c: &Condition) {
         }
         Condition::DeviceType { value } => {
             q.push("d.device_type = ").push_bind(value.as_str());
+            // Which a rule for servers has always meant, too.
+            if *value == DeviceType::Server {
+                q.push(" or d.device_type = 'hypervisor'");
+            }
         }
         Condition::Virtual { value } => {
             q.push("d.is_virtual = ").push_bind(*value);

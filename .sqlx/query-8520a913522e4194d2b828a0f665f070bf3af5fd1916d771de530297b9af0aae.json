@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, (c.it ->> 'id')::uuid as \"check!\"\n           from rmm_policies p\n           cross join lateral jsonb_array_elements(p.settings -> 'checks') as c (it)\n           join rmm_device_policies e on e.policy_id = p.id\n           join rmm_devices d on d.id = e.device_id\n           join companies o on o.id = d.company_id\n           where c.it ->> 'kind' = 'offline' and (c.it ->> 'enabled')::boolean\n             and (c.it ->> 'devices' = 'all'\n                  or c.it ->> 'devices' = replace(d.device_type, 'hypervisor', 'server') || 's')\n             and d.archived_at is null and o.archived_at is null\n             and greatest(d.rmm_last_seen_at, $1)\n                 < now() - make_interval(mins => (c.it ->> 'minutes')::integer)\n             and d.rmm_last_seen_at is not null\n             and not exists (select 1 from rmm_alerts a\n                             where a.device_id = d.id and a.check_id = (c.it ->> 'id')::uuid\n                               and (a.closed_at is null or a.opened_at >= d.rmm_last_seen_at))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "rmm_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "check!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "8520a913522e4194d2b828a0f665f070bf3af5fd1916d771de530297b9af0aae"
+}
