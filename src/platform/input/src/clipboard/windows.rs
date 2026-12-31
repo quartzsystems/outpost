@@ -323,7 +323,7 @@ impl Drop for Open {
 
 /// The text on the clipboard now, whatever it is marked as: somebody asks for
 /// it by hand. `None` if there is none.
-pub fn text() -> Result<Option<Copied>, Error> {
+fn text() -> Result<Option<Copied>, Error> {
     Ok(Open::by(null_mut())?.text())
 }
 
@@ -340,8 +340,22 @@ impl Listener {
     }
 }
 
+/// With the line ends that Windows' programs expect: others have a line feed
+/// alone.
+fn with_returns(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
 impl Clipboard for Listener {
+    fn read(&self) -> Result<Option<Copied>, Error> {
+        text()
+    }
+
     fn put(&self, what: Put) {
+        let what = match what {
+            Put::Text(text) => Put::Text(with_returns(&text)),
+            picture @ Put::Picture(_) => picture,
+        };
         if let Some(puts) = &self.puts {
             let _ = puts.send(what);
         }

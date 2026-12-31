@@ -100,7 +100,8 @@ build: web-build
     @echo "built target/x86_64-unknown-linux-musl/release/outpost"
 
 # .deb, .rpm and SHA256SUMS into dist/ (Linux; see ci/package.sh). They carry
-# agents for Linux only, signed by a throwaway key.
+# agents and the viewer for Linux only, signed by a throwaway key; for the viewer
+# that needs zig and cargo-zigbuild.
 package:
     ci/package.sh --local-agents
 

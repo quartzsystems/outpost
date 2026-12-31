@@ -7,7 +7,10 @@
 
 use wire::remote::Display;
 
-use crate::pane::{Shows, shown_in};
+use crate::{
+    kept,
+    pane::{Shows, shown_in},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
@@ -79,7 +82,6 @@ impl Spot {
         format!("{} {} {} {}", self.x, self.y, self.width, self.height)
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
     fn read(text: &str) -> Option<Self> {
         let mut parts = text.split(' ');
         let spot = Self {
@@ -100,14 +102,10 @@ impl Spot {
     }
 }
 
-/// What holds for every device.
-#[cfg(windows)]
-const SETTINGS: &str = "Software\\Outpost\\Viewer";
-#[cfg(windows)]
+/// The folder that screenshots go into, among what holds for every device.
 const SCREENSHOTS: &str = "Screenshots";
-
-/// Its name among them; displays have numbers.
-#[cfg(windows)]
+/// And the one on a device, among what is known of its displays, which have
+/// numbers.
 const FOLDER: &str = "Folder";
 
 /// What this user's settings say about each device: which of its monitors had
@@ -126,97 +124,43 @@ impl Memory {
     }
 }
 
-#[cfg(windows)]
 impl Memory {
-    fn key(&self) -> windows_registry::Result<windows_registry::Key> {
-        let path = format!("Software\\Outpost\\Viewer\\Devices\\{}", self.device);
-        windows_registry::CURRENT_USER.create(path)
+    fn section(&self) -> String {
+        format!("Devices\\{}", self.device)
     }
 
     /// The folder on the device where the last transfer went.
     pub fn folder(&self) -> Option<String> {
-        self.key().and_then(|k| k.get_string(FOLDER)).ok()
+        kept::get(&self.section(), FOLDER)
     }
 
     pub fn keep_folder(&self, folder: &str) {
-        if let Err(e) = self.key().and_then(|k| k.set_string(FOLDER, folder)) {
-            tracing::warn!(error = %e, "cannot remember a folder");
-        }
+        kept::set(&self.section(), FOLDER, folder);
     }
 
     pub fn popped(&self) -> Vec<(u32, Spot)> {
-        let read = || -> windows_registry::Result<Vec<(u32, Spot)>> {
-            let key = self.key()?;
-            let known = key.values()?.filter_map(|(name, value)| {
-                let text = String::try_from(value).ok()?;
-                Some((name.parse().ok()?, Spot::read(&text)?))
-            });
-            Ok(known.collect())
-        };
-        read().unwrap_or_default()
+        let known = kept::all(&self.section()).into_iter();
+        known
+            .filter_map(|(name, spot)| Some((name.parse().ok()?, Spot::read(&spot)?)))
+            .collect()
     }
 
     pub fn keep(&self, display: u32, spot: Spot) {
-        let write = || self.key()?.set_string(display.to_string(), spot.write());
-        if let Err(e) = write() {
-            tracing::warn!(error = %e, "cannot remember a window");
-        }
+        kept::set(&self.section(), &display.to_string(), &spot.write());
     }
 
     pub fn forget(&self, display: u32) {
-        // There may be nothing to forget.
-        let _ = self.key().and_then(|k| k.remove_value(display.to_string()));
+        kept::remove(&self.section(), &display.to_string());
     }
 }
 
 /// The folder on this computer that screenshots go into.
-#[cfg(windows)]
 pub fn shots_folder() -> Option<std::path::PathBuf> {
-    let key = windows_registry::CURRENT_USER.open(SETTINGS).ok()?;
-    key.get_string(SCREENSHOTS).ok().map(Into::into)
+    kept::get("", SCREENSHOTS).map(Into::into)
 }
 
-#[cfg(windows)]
 pub fn keep_shots_folder(folder: &std::path::Path) {
-    let key = windows_registry::CURRENT_USER.create(SETTINGS);
-    let kept = key.and_then(|k| k.set_string(SCREENSHOTS, folder.to_string_lossy()));
-    if let Err(e) = kept {
-        tracing::warn!(error = %e, "cannot remember a folder");
-    }
-}
-
-#[cfg(not(windows))]
-pub fn shots_folder() -> Option<std::path::PathBuf> {
-    None
-}
-
-#[cfg(not(windows))]
-pub fn keep_shots_folder(folder: &std::path::Path) {
-    tracing::debug!(?folder, "not kept");
-}
-
-/// Nowhere to keep it yet.
-#[cfg(not(windows))]
-impl Memory {
-    pub fn folder(&self) -> Option<String> {
-        None
-    }
-
-    pub fn keep_folder(&self, folder: &str) {
-        tracing::debug!(self.device, folder, "not kept");
-    }
-
-    pub fn popped(&self) -> Vec<(u32, Spot)> {
-        Vec::new()
-    }
-
-    pub fn keep(&self, id: u32, spot: Spot) {
-        tracing::debug!(self.device, id, spot = spot.write(), "not kept");
-    }
-
-    pub fn forget(&self, id: u32) {
-        tracing::debug!(self.device, id, "not kept");
-    }
+    kept::set("", SCREENSHOTS, &folder.to_string_lossy());
 }
 
 #[cfg(test)]

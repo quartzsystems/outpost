@@ -62,11 +62,12 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode, keeping it awake, and the printer of a remote session. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
-| `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none, and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
-| `platform/video` | H.264 through Media Foundation, hardware first; Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
-| `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard, and one that only writes down what it was told | `platform/service` |
-| `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
-| `platform/window` | What the viewer's window needs of Windows: the keyboard before Windows takes it, pictures shared between two graphics interfaces, windows to be shown to somebody else, and printing a PDF | `platform/capture` |
+| `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none; an X server's screen and windows through shared memory on Linux; and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
+| `platform/video` | H.264 through the system's codecs, hardware first (Media Foundation on Windows); reading it without the system's help (OpenH264, only its decoder, where the feature `openh264` is on: in the viewer for Linux); Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
+| `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard: Windows, X servers (XTest, device grabs, selections), and the clipboard of a Wayland window; and one that only writes down what it was told | `platform/service` |
+| `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback, or the monitor of a PulseAudio or PipeWire output); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
+| `platform/window` | What the viewer's window needs of the system: the keys that the system would keep, pictures shared between two graphics interfaces (Windows), windows to be shown to somebody else, printing a PDF, and opening a folder or an address | `platform/capture`, `platform/portal` |
+| `platform/portal` | Asking a Linux desktop's portal for what only it may allow | nothing |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
@@ -501,7 +502,21 @@ frames a second and 30 Mbit/s, and less if the viewer chose a lower quality.
 
 **The viewer** is one file. Started by itself it stores itself for this user and registers
 the scheme; no administrator is needed. If the server is newer it fetches that viewer,
-verified as agents verify theirs, before it uses the ticket. `--headless` holds a session
+verified as agents verify theirs, before it uses the ticket. It says what it runs on, so
+that it is only told of one for its own system. On Linux there are also packages (`.deb`,
+`.rpm`), which put it in `/usr/bin`; that one does not replace itself but says where the
+newer package is. The server lists what it has in the answer that starts a session, and
+serves it under `/download/viewer/`.
+
+Nothing above `platform/` asks which system it is on. Keys are the one difference that
+shows: on Windows a hook has all of them before Windows does (`window::Keyboard`), elsewhere
+they come to the window as to any program's (`KEYS_COME_TO_WINDOWS`) and `Keyboard` only
+takes those the desktop would keep. On X11 that is a grab of the keyboard while the window is
+in front; on Wayland the compositor is asked not to act on its shortcuts, and may refuse. Then the
+viewer says so once and Essentials sends them. Either way a key travels by its place, as scan
+code set 1 has it (`keys.rs`).
+
+`--headless` holds a session
 without a window and checks every picture of the test pattern; `--record` writes when each
 was captured, encoded, sent, decoded and shown. `just measure-remote` does both ends on one
 computer.
@@ -649,7 +664,9 @@ data key, with the owning row id as associated data.
    proxy UI requests to the Vite dev server.
 3. `ci/agents.sh` builds the agents and `outpost-setup` on a runner of each system
    (static musl on Linux, static runtime on Windows, one universal file on macOS), the
-   viewer on Windows, and signs their manifest.
+   viewer on Windows and Linux, and signs their manifest. The viewer for Linux needs a
+   desktop's libraries, which it opens when it runs; it is linked with zig for glibc 2.28, so
+   that it starts on systems older than the runner.
 4. `ci/package.sh` wraps the server, the agents and the viewer into a `.deb` (cargo-deb) and an `.rpm`
    (cargo-generate-rpm), versioned from `VERSION`, and writes `SHA256SUMS`.
 5. `install.sh` fetches the newest package, verifies its checksum, and hands it to

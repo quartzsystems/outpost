@@ -7,11 +7,14 @@
 //! H.264 through the system's own codecs: on Windows Media Foundation, with
 //! the graphics adapter's encoders and decoders first and Microsoft's own
 //! after them. Where there is none, Outpost's own takes its place ([`tiles`]),
-//! which needs nothing of the system. [`Plain`] leaves pictures as they are,
+//! which needs nothing of the system. Where the system reads no H.264, the feature
+//! `openh264` does, which is for the viewer. [`Plain`] leaves pictures as they are,
 //! for tests on every system.
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, feature = "openh264", test))]
 mod color;
+#[cfg(feature = "openh264")]
+mod software;
 pub mod tiles;
 #[cfg(windows)]
 mod windows;
@@ -174,6 +177,9 @@ pub fn decoder(
         #[cfg(not(windows))]
         Codec::H264 => {
             let _ = device;
+            #[cfg(feature = "openh264")]
+            return Ok(Box::new(software::Software::new(width, height)?));
+            #[cfg(not(feature = "openh264"))]
             Err(Error("not on this system yet".into()))
         }
     }

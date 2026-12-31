@@ -9,8 +9,10 @@
 #       Builds both agents and outpost-setup, which contains them, for the
 #       system this runs on, into DIR under the names the manifest uses:
 #       Linux x86_64 (needs musl-tools), Windows x86_64 (from Git Bash) or
-#       macOS, for both of its architectures in one file. On Windows also
-#       the viewer, outpost-viewer, which technicians download.
+#       macOS, for both of its architectures in one file. On Windows and Linux
+#       also the viewer, outpost-viewer, which technicians download; on Linux
+#       as packages too (needs zig, cargo-zigbuild, cargo-deb and
+#       cargo-generate-rpm).
 #   ci/agents.sh sign DIR [--version X.Y.Z]
 #       Writes manifest.json and manifest.sig for the files in DIR with the
 #       private key in AGENT_SIGNING_KEY, and checks them with the public one.
@@ -52,8 +54,26 @@ build_target() {
   done
 }
 
+# Builds the viewer for Linux into directory $1, as version $2: by itself, and as
+# packages. It needs a desktop's libraries, so it is not static: it is linked for
+# the oldest glibc of the systems it is for.
+build_viewer() {
+  local dir="$1" version="$2" target=x86_64-unknown-linux-gnu needs
+  cargo zigbuild --release --locked --target "$target.2.28" -p outpost-viewer
+  local built="${CARGO_TARGET_DIR:-target}/$target/release/outpost-viewer"
+  needs="$(readelf --dynamic "$built" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')"
+  if grep -vE '^(lib(c|m|dl|rt|pthread|util)\.so\.[0-9]+|ld-linux-x86-64\.so\.2)$' <<<"$needs"; then
+    die "the viewer needs these libraries, which a computer may not have"
+  fi
+  cp "$built" "$dir/outpost-viewer-linux-x86_64"
+  cargo deb -p outpost-viewer --no-build --no-strip --target "$target" \
+    --deb-version "$version" --output "$dir/outpost-viewer-linux-x86_64.deb"
+  cargo generate-rpm -p src/viewer/outpost-viewer --target "$target" \
+    --set-metadata "version = \"$version\"" --output "$dir/outpost-viewer-linux-x86_64.rpm"
+}
+
 build() {
-  local dir="$1" program stage
+  local dir="$1" version="$2" program stage
   [ -n "${OUTPOST_AGENT_PUBLIC_KEY:-}" ] || [ -s "$KEY_FILE" ] ||
     die "there is no $KEY_FILE, and OUTPOST_AGENT_PUBLIC_KEY is not set"
   stage="$(mktemp -d)"
@@ -66,6 +86,7 @@ build() {
       for program in "${PROGRAMS[@]}"; do
         cp "$stage/$program" "$dir/$program-linux-x86_64"
       done
+      build_viewer "$dir" "$version"
       ;;
     MINGW* | MSYS*)
       # No device should need the Visual C++ runtime installed first.
@@ -118,7 +139,7 @@ main() {
     die "unknown argument '$3'"
   fi
   case "$command" in
-    build) build "$dir" ;;
+    build) build "$dir" "$version" ;;
     sign) sign "$dir" "$version" ;;
     *) die "unknown command '$command'" ;;
   esac

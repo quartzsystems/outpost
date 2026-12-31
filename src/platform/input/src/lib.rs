@@ -6,6 +6,8 @@
 
 pub mod below;
 pub mod clipboard;
+#[cfg(target_os = "linux")]
+mod linux;
 pub mod sign_in;
 #[cfg(windows)]
 mod windows;
@@ -208,15 +210,20 @@ impl Input for Recorder {
 pub fn open() -> Box<dyn Input + Send> {
     #[cfg(windows)]
     return Box::new(windows::Session::with(MARK));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return Box::new(linux::X11::default());
+    #[cfg(not(any(windows, target_os = "linux")))]
     Box::new(Recorder::default())
 }
 
 /// The same, but nobody can tell it from a person's: for tests that use a
 /// program as people do.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn by_hand() -> Box<dyn Input + Send> {
-    Box::new(windows::Session::with(0))
+    #[cfg(windows)]
+    return Box::new(windows::Session::with(0));
+    #[cfg(target_os = "linux")]
+    Box::new(linux::X11::default())
 }
 
 #[cfg(test)]

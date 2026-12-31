@@ -20,6 +20,7 @@ todo = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [dependencies]
+raw-window-handle = "0.6.2"
 thiserror = "2.0.27"
 tracing = "0.1.45"
 
@@ -32,3 +33,12 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 
 [target."cfg(windows)".dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+portal = { version = "0.1.0", path = "../portal" }
+tempfile = "3.27.0"
+wayland-backend = { version = "0.3.17", features = ["client_system", "dlopen"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+x11-dl = "2.21.0"
+x11rb = "0.14.0"

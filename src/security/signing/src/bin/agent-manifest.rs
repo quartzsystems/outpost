@@ -15,9 +15,7 @@ use std::{error::Error, fs, path::Path};
 
 use signing::{
     Key, PublicKey,
-    manifest::{
-        Binary, MANIFEST_FILE, Manifest, PROGRAMS, SIGNATURE_FILE, System, Version, file_name, sign,
-    },
+    manifest::{Binary, MANIFEST_FILE, Manifest, SIGNATURE_FILE, Version, all, file_name, sign},
     sha256_hex,
 };
 
@@ -37,24 +35,22 @@ fn write(dir: &Path, version: &str) -> Outcome {
     let secret = std::env::var("AGENT_SIGNING_KEY").map_err(|_| "AGENT_SIGNING_KEY is not set")?;
     let key = Key::from_base64(&secret)?;
     let mut binaries = Vec::new();
-    for system in System::ALL {
-        for program in PROGRAMS {
-            let file = file_name(program, system);
-            let path = dir.join(&file);
-            if !path.exists() {
-                continue;
-            }
-            let bytes = fs::read(&path)?;
-            binaries.push(Binary {
-                program: program.to_owned(),
-                system,
-                arch: system.arch().to_owned(),
-                version: version.to_owned(),
-                file,
-                size: bytes.len() as u64,
-                sha256: sha256_hex(&bytes),
-            });
+    for (program, system) in all() {
+        let file = file_name(program, system);
+        let path = dir.join(&file);
+        if !path.exists() {
+            continue;
         }
+        let bytes = fs::read(&path)?;
+        binaries.push(Binary {
+            program: program.to_owned(),
+            system,
+            arch: system.arch().to_owned(),
+            version: version.to_owned(),
+            file,
+            size: bytes.len() as u64,
+            sha256: sha256_hex(&bytes),
+        });
     }
     if binaries.is_empty() {
         return Err(format!("no agent binaries in {}", dir.display()).into());

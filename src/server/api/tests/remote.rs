@@ -450,6 +450,7 @@ async fn guessing_at_tickets_stops(pool: PgPool) {
                 key: vec![1; 32],
                 version: "0.1.0".into(),
                 not_now: true,
+                system: String::new(),
             },
         )
         .await;

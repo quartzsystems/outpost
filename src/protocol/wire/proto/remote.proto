@@ -44,6 +44,9 @@ message ViewerHello {
   string version = 4;
   // It was told of a newer version, and goes on without.
   bool not_now = 5;
+  // What it runs on: windows, macos or linux. Without it, Windows: the first
+  // viewers ran on nothing else.
+  string system = 6;
 }
 
 message Resume {

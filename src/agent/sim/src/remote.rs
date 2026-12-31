@@ -191,6 +191,7 @@ impl Viewer {
                 key: half.public().to_vec(),
                 version: "0.1.0".to_owned(),
                 not_now: true,
+                system: String::new(),
             },
         )
         .await?;

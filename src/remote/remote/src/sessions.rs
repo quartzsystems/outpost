@@ -31,10 +31,7 @@ use http::{
 use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, RemoteSessionId, UserId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use signing::{
-    Role,
-    manifest::{System, Version},
-};
+use signing::Role;
 use tokio::{
     sync::mpsc,
     time::{Instant, sleep, timeout},
@@ -48,14 +45,17 @@ use wire::{
     },
 };
 
-use crate::{Remote, relay::Session};
+use crate::{
+    Remote,
+    relay::Session,
+    viewers::{self, ViewerDownload},
+};
 
 /// For how long a ticket that is no longer good is told from one that never
 /// was.
 const REMEMBERED: Duration = Duration::from_secs(3600);
 /// For one's own session, whose viewer is gone, to make way for the next.
 const MAKE_WAY: Duration = Duration::from_secs(3);
-pub const VIEWER: &str = "outpost-viewer";
 
 /// What reaches a session's task.
 pub enum Event {
@@ -192,6 +192,8 @@ pub struct NewRemoteSession {
     pub link: String,
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
+    /// The viewers to be had from this server, for whoever has none yet.
+    pub viewers: Vec<ViewerDownload>,
 }
 
 /// The user of a session.
@@ -528,6 +530,7 @@ pub async fn create(
                 host.replace('[', "%5B").replace(']', "%5D")
             ),
             expires_at: OffsetDateTime::now_utc() + remote.limits.ticket,
+            viewers: viewers::offered(&remote.files),
         }),
     )
         .into_response())
@@ -546,16 +549,6 @@ impl Remote {
             }
         };
         let _ = timeout(MAKE_WAY, gone).await;
-    }
-
-    /// The viewer this server has, if it is newer.
-    fn newer_viewer(&self, version: &str) -> Option<String> {
-        self.files
-            .has(&signing::manifest::file_name(VIEWER, System::Windows))
-            .then_some(())?;
-        let offered = self.files.version()?;
-        let newer = offered.parse::<Version>().ok()? > version.parse().ok()?;
-        newer.then(|| offered.to_owned())
     }
 
     /// Records that somebody came with a ticket that was good once.
@@ -827,7 +820,7 @@ impl Remote {
             else {
                 return;
             };
-            let newer = self.newer_viewer(&hello.version);
+            let newer = viewers::newer(&self.files, &hello.version, &hello.system);
             match newer.filter(|_| !hello.not_now && matches!(hello.who, Some(Who::Ticket(_)))) {
                 Some(version) => {
                     if socket.send(frame(UpdateFirst { version })).await.is_err() {

@@ -207,7 +207,7 @@ fn a_window_gets_what_is_sent() {
 /// Takes the clipboard, so it is for CI's runners as well.
 #[test]
 fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
-    use input::clipboard::{Copied, Put, open, text};
+    use input::clipboard::{Copied, Put, open};
     if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
         eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
         return;
@@ -217,7 +217,7 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
     let one = open(Box::new(move |c| say.send(c).unwrap())).unwrap();
     one.put(Put::Text("from before".into()));
     let until = Instant::now() + within;
-    while text().unwrap() != Some(Copied::Text("from before".into())) {
+    while one.read().unwrap() != Some(Copied::Text("from before".into())) {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -228,6 +228,13 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
     one.put(Put::Text("one\r\n€😀".into()));
     let heard = ours.recv_timeout(within).unwrap();
     assert_eq!(heard, Copied::Text("one\r\n€😀".into()));
+    other.put(Put::Text("two".into()));
+    let heard = theirs.recv_timeout(within).unwrap();
+    assert_eq!(heard, Copied::Text("two".into()));
+    // From a system whose lines end otherwise.
+    one.put(Put::Text("a\nb\r\nc".into()));
+    let heard = ours.recv_timeout(within).unwrap();
+    assert_eq!(heard, Copied::Text("a\r\nb\r\nc".into()));
     other.put(Put::Text("two".into()));
     let heard = theirs.recv_timeout(within).unwrap();
     assert_eq!(heard, Copied::Text("two".into()));
@@ -268,7 +275,7 @@ fn what_is_copied_is_heard_but_not_from_before_nor_what_is_secret() {
         .args(["-NoProfile", "-Sta", "-Command", marked])
         .status();
     assert!(done.unwrap().success());
-    assert_eq!(text().unwrap(), Some(Copied::Text("a password".into())));
+    assert_eq!(one.read().unwrap(), Some(Copied::Text("a password".into())));
     let heard = ours.recv_timeout(Duration::from_millis(500));
     assert!(heard.is_err(), "{heard:?}");
 }

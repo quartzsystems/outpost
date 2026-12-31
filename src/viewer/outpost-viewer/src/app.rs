@@ -31,9 +31,10 @@ use video::{Decoder, tiles::TileDecoder};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
+    event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy, OwnedDisplayHandle},
     keyboard::{Key, NamedKey},
+    platform::modifier_supplement::KeyEventExtModifierSupplement,
     window::{Window, WindowId},
 };
 use wire::remote::{
@@ -49,7 +50,7 @@ use crate::{
     decode::{self, Decoded, Made, Work},
     draw::Gpu,
     hearing::Hearing,
-    home,
+    home, keys,
     pane::{COUNT_EVERY, Latest, Message, Pane, Scene, Shows},
     prints::{self, PrintWish},
     sharing::{self, ShareWish},
@@ -68,15 +69,9 @@ use crate::{
 /// How long a notice stays.
 const NOTICE: Duration = Duration::from_secs(6);
 /// More characters than this are only typed once somebody has said so.
-#[cfg(windows)]
 const ASK_ABOVE: usize = 500;
-#[cfg(windows)]
 const TOO_LONG: &str = "What is on the clipboard is longer than the 10,000 characters that can be \
                         typed.";
-/// A key that arrives in a window so long after Windows last asked about one
-/// was not asked about.
-#[cfg(windows)]
-const UNASKED: Duration = Duration::from_secs(2);
 /// How long the device has to say what files were dropped onto.
 const FALLS: Duration = Duration::from_secs(1);
 /// How long the session gets to say goodbye when the window is closed.
@@ -86,25 +81,20 @@ const GOODBYE: Duration = Duration::from_secs(3);
 pub enum Happened {
     Session(Event),
     Made(Made),
-    #[cfg(windows)]
     Key(window::Pressed),
     /// Something was copied on this computer.
-    #[cfg(windows)]
     Copied(input::clipboard::Copied),
+    /// Files were dropped onto one of the windows.
+    Fell(input::clipboard::Dropped),
     /// These were picked on this computer, to be sent.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Picked(Vec<PathBuf>),
     /// Into this folder here goes what is received.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Placed(Vec<String>, PathBuf),
     /// Into this folder here go screenshots, and one is wanted at once.
-    #[cfg_attr(not(windows), allow(dead_code))]
     ShotsInto(PathBuf, bool),
     /// What of this computer can be shown at the device.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Offers(Result<Vec<capture::Offer>, String>),
     /// Somebody shares from one of the viewers here, or nobody does any more.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Shared(bool),
     /// This computer cannot play what the device does.
     NoSound(String),
@@ -112,10 +102,8 @@ pub enum Happened {
     Saved(Result<PathBuf, String>),
     /// What was printed at the device was printed here, unless somebody changed
     /// their mind, or not.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Printed(u32, Result<bool, String>),
     /// It was saved here, or not.
-    #[cfg_attr(not(windows), allow(dead_code))]
     PrintSaved(Result<PathBuf, String>),
     /// Fetching the newer viewer came to this.
     Updated(Result<(), String>),
@@ -143,7 +131,6 @@ enum Asking {
     /// Whether to end the session, with more than one window open.
     End,
     /// Whether to type this much.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Type(String),
     /// Whether to restart the device, in safe mode or not.
     Restart(bool),
@@ -177,8 +164,14 @@ pub struct App {
     focused: Option<WindowId>,
     /// Somebody gave the keyboard back to this computer.
     keys_freed: bool,
+    /// The keys that are held in a window with the keyboard, where they come to
+    /// windows.
+    held: window::Held,
+    /// What the windows are on.
+    display: Option<OwnedDisplayHandle>,
+    /// This desktop keeps some keys, which was said.
+    keeps_keys: bool,
     /// Escape has closed a panel, and is still held.
-    #[cfg(windows)]
     escaping: bool,
     /// The device's displays, as it arranges them.
     displays: Vec<Display>,
@@ -202,7 +195,6 @@ pub struct App {
     /// Since when the device restarts.
     restarting: Option<Instant>,
     /// This computer's, while there is a session.
-    #[cfg(windows)]
     clipboard: Option<Box<dyn input::clipboard::Clipboard>>,
     pictures: u64,
     cursors: HashMap<u32, CursorMoved>,
@@ -210,8 +202,7 @@ pub struct App {
     /// What is asked in the first window.
     asking: Option<Asking>,
     files: transfers::State,
-    /// What the device can do; `None` until it has said.
-    /// None yet, or never from an older agent: that is what it can do then.
+    /// What the device can do, as it says. None yet, or never from an older agent: that is what it can do then.
     abilities: Abilities,
     /// It has said so.
     greeted: bool,
@@ -230,7 +221,6 @@ pub struct App {
     device: String,
     about: Device,
     sharing: sharing::State,
-    /// This computer can share its screen.
     /// Why nothing of this computer can be shown anywhere.
     no_sharing: Option<&'static str>,
     /// The windows here are left out of what is captured.
@@ -277,7 +267,9 @@ impl App {
             panes: Vec::new(),
             focused: None,
             keys_freed: false,
-            #[cfg(windows)]
+            held: window::Held::default(),
+            display: None,
+            keeps_keys: false,
             escaping: false,
             displays: Vec::new(),
             choice: Choice::default(),
@@ -291,7 +283,6 @@ impl App {
             suspended: false,
             may_restart: false,
             restarting: None,
-            #[cfg(windows)]
             clipboard: None,
             pictures: 0,
             cursors: HashMap::new(),
@@ -349,10 +340,8 @@ impl App {
         spot: Option<Spot>,
     ) -> Result<(), String> {
         let main = self.panes.is_empty();
-        let mut attributes = Window::default_attributes()
-            .with_title("Outpost")
-            .with_window_icon(home::icon())
-            .with_min_inner_size(LogicalSize::new(480.0, 320.0));
+        let mut attributes =
+            home::window("Outpost").with_min_inner_size(LogicalSize::new(480.0, 320.0));
         let seen = |s: &Spot| {
             event_loop.available_monitors().any(|m| {
                 let (at, size) = (m.position(), m.size());
@@ -372,7 +361,11 @@ impl App {
         let (gpu, surface) = if let Some(gpu) = &self.gpu {
             (gpu.clone(), gpu.surface(&window)?)
         } else {
-            let (gpu, surface) = Gpu::new(&window)?;
+            let display = self
+                .display
+                .clone()
+                .unwrap_or(event_loop.owned_display_handle());
+            let (gpu, surface) = Gpu::new(&window, &display)?;
             (self.gpu.insert(Rc::new(gpu)).clone(), surface)
         };
         let view = View {
@@ -381,10 +374,7 @@ impl App {
             ..View::default()
         };
         let mut pane = Pane::new(gpu, surface, window, shows, main, view)?;
-        #[cfg(windows)]
-        {
-            pane.keyboard = self.keyboard(&pane.window);
-        }
+        pane.keyboard = self.keyboard(&pane.window);
         if let Some(shape) = &self.shape {
             pane.shape(shape.clone());
         }
@@ -393,11 +383,11 @@ impl App {
         Ok(())
     }
 
-    #[cfg(windows)]
     fn keyboard(&mut self, window: &Window) -> Option<window::Keyboard> {
-        let handle = handle(window)?;
+        let handle = window::handle(window)?;
+        let display = Box::new(self.display.clone()?);
         let proxy = self.proxy.clone();
-        let keyboard = window::Keyboard::new(handle, move |pressed| {
+        let keyboard = window::Keyboard::new(display, handle, move |pressed| {
             let _ = proxy.send_event(Happened::Key(pressed));
         });
         keyboard
@@ -407,9 +397,8 @@ impl App {
 
     /// Leaves the windows here out of what somebody shares, or no longer.
     fn leave_out(&self) {
-        #[cfg(windows)]
         for pane in &self.panes {
-            if !handle(&pane.window).is_some_and(|w| window::leave_out(w, self.left_out)) {
+            if !window::handle(&*pane.window).is_some_and(|w| window::leave_out(w, self.left_out)) {
                 tracing::warn!("a window is not left out of what is shared");
             }
         }
@@ -420,29 +409,32 @@ impl App {
         let Some(commands) = self.commands.take() else {
             return;
         };
-        #[cfg(windows)]
-        {
-            let proxy = self.proxy.clone();
-            let hear = Box::new(move |copied| {
-                let _ = proxy.send_event(Happened::Copied(copied));
-            });
-            match input::clipboard::open(hear) {
+        let proxy = self.proxy.clone();
+        let hear = Box::new(move |copied| {
+            let _ = proxy.send_event(Happened::Copied(copied));
+        });
+        let proxy = self.proxy.clone();
+        let fell = Box::new(move |dropped| {
+            let _ = proxy.send_event(Happened::Fell(dropped));
+        });
+        if let Some(display) = self.display.clone() {
+            match input::clipboard::open_for(Box::new(display), hear, fell) {
                 Ok(clipboard) => self.clipboard = Some(clipboard),
                 Err(e) => self.say_notice(format!("The clipboard is not shared: {e}.")),
             }
-            let proxy = self.proxy.clone();
-            std::thread::spawn(move || {
-                let mut was = false;
-                loop {
-                    let is = window::is_shared();
-                    if is != was && proxy.send_event(Happened::Shared(is)).is_err() {
-                        return;
-                    }
-                    was = is;
-                    std::thread::sleep(sharing::LOOK_EVERY);
-                }
-            });
         }
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let mut was = false;
+            loop {
+                let is = window::is_shared();
+                if is != was && proxy.send_event(Happened::Shared(is)).is_err() {
+                    return;
+                }
+                was = is;
+                std::thread::sleep(sharing::LOOK_EVERY);
+            }
+        });
         let (options, proxy) = (self.plan.options.clone(), self.proxy.clone());
         self.connection = Some(std::thread::spawn(move || {
             let tell = |event| {
@@ -498,6 +490,7 @@ impl App {
             quality: self.wanted.quality(),
             sessions: &self.sessions,
             suspended: self.suspended,
+            keeps_keys: self.keeps_keys,
             may_restart: self.may_restart,
             switches: &self.switches,
             cursors: &self.cursors,
@@ -671,7 +664,7 @@ impl App {
                 tracing::info!(?state, "the session");
                 match &state {
                     State::Joined if self.state != State::Joined => {
-                        if self.report.pictures == 0 && cfg!(windows) {
+                        if self.report.pictures == 0 {
                             self.say_notice("Ctrl+Alt+Shift+Q gives the keyboard back.");
                         }
                     }
@@ -767,12 +760,9 @@ impl App {
                 self.hear();
             }
             Event::Copied(text) => {
-                #[cfg(windows)]
                 if let Some(clipboard) = &self.clipboard {
                     clipboard.put(input::clipboard::Put::Text(text));
                 }
-                #[cfg(not(windows))]
-                drop(text);
                 return;
             }
             Event::Sound(part) => {
@@ -839,35 +829,23 @@ impl App {
                     memory.keep_folder(&folder);
                 }
             }
-            #[cfg(windows)]
             Next::PickFiles => self.pick("Send Files", |d| d.pick_files().map(Happened::Picked)),
-            #[cfg(windows)]
             Next::PickFolder => self.pick("Send Folder", |d| {
                 d.pick_folder().map(|f| Happened::Picked(vec![f]))
             }),
-            #[cfg(windows)]
             Next::PickPlace(sources) => self.pick("Receive into", |d| {
                 d.pick_folder().map(|f| Happened::Placed(sources, f))
             }),
-            #[cfg(windows)]
             Next::Reveal(path) => {
-                use std::os::windows::process::CommandExt;
-                // A path has no quotation marks in it.
-                let shown = std::process::Command::new("explorer.exe")
-                    .raw_arg(format!("/select,\"{path}\""))
-                    .spawn();
-                if let Err(e) = shown {
+                if let Err(e) = window::reveal(&path) {
                     self.say_notice(format!("The folder cannot be shown: {e}."));
                 }
             }
-            #[cfg(not(windows))]
-            _ => self.say_notice("This system's files cannot be chosen yet."),
         }
     }
 
-    /// Asks for something on this computer, in Windows' own dialog, while the
+    /// Asks for something on this computer, in the system's own dialog, while the
     /// session goes on.
-    #[cfg(windows)]
     fn pick(
         &self,
         title: &str,
@@ -933,31 +911,23 @@ impl App {
     fn share(&mut self, wish: ShareWish) {
         match wish {
             ShareWish::Look => {
-                #[cfg(windows)]
-                {
-                    let proxy = self.proxy.clone();
-                    // A thread with windows cannot look at all of the desktop.
-                    std::thread::spawn(move || {
-                        let offers = capture::offers().map_err(|e| e.to_string());
-                        let _ = proxy.send_event(Happened::Offers(offers));
-                    });
-                }
+                let proxy = self.proxy.clone();
+                // A thread with windows cannot look at all of the desktop.
+                std::thread::spawn(move || {
+                    let offers = capture::offers().map_err(|e| e.to_string());
+                    let _ = proxy.send_event(Happened::Offers(offers));
+                });
             }
-            ShareWish::Begin(offer) => {
-                #[cfg(windows)]
-                match sharing::Own::new(offer.what) {
-                    Ok(own) => {
-                        let shows = client::share::Shows(std::sync::Arc::new(own));
-                        let _ = self.say.send(Command::Share(Some(shows)));
-                        self.sharing.now = Some(offer);
-                    }
-                    Err(e) => {
-                        self.say_notice(format!("Your screen cannot be shared: {}", sentence(&e)));
-                    }
+            ShareWish::Begin(offer) => match sharing::Own::new(offer.what) {
+                Ok(own) => {
+                    let shows = client::share::Shows(std::sync::Arc::new(own));
+                    let _ = self.say.send(Command::Share(Some(shows)));
+                    self.sharing.now = Some(offer);
                 }
-                #[cfg(not(windows))]
-                drop(offer);
-            }
+                Err(e) => {
+                    self.say_notice(format!("Your screen cannot be shared: {}", sentence(&e)));
+                }
+            },
             ShareWish::End => {
                 let _ = self.say.send(Command::Share(None));
                 self.sharing.now = None;
@@ -973,15 +943,12 @@ impl App {
             (ShotWish::ToFile, Some(folder)) if folder.is_dir() => {
                 self.take_shot(To::Folder(folder));
             }
-            #[cfg(windows)]
             (ShotWish::ToFile | ShotWish::ChooseFolder, _) => {
                 let at_once = wish == ShotWish::ToFile;
                 self.pick("Save screenshots in", move |d| {
                     d.pick_folder().map(|f| Happened::ShotsInto(f, at_once))
                 });
             }
-            #[cfg(not(windows))]
-            _ => self.say_notice("This system's folders cannot be chosen yet."),
         }
         self.redraw();
     }
@@ -994,9 +961,7 @@ impl App {
     /// Something has arrived whole.
     fn came(&mut self, blob: Blob) {
         match blob.kind {
-            blob_part::Kind::ClipboardPicture =>
-            {
-                #[cfg(windows)]
+            blob_part::Kind::ClipboardPicture => {
                 if let Some(clipboard) = &self.clipboard {
                     clipboard.put(input::clipboard::Put::Picture(blob.data.into()));
                 }
@@ -1010,16 +975,11 @@ impl App {
                     ..wire::remote::Happened::default()
                 }));
                 match to {
-                    #[cfg(windows)]
                     To::Clipboard => {
                         if let Some(clipboard) = &self.clipboard {
                             clipboard.put(input::clipboard::Put::Picture(blob.data.into()));
                             self.say_notice("The screenshot is on the clipboard.");
                         }
-                    }
-                    #[cfg(not(windows))]
-                    To::Clipboard => {
-                        self.say_notice("This system's clipboard cannot be used yet.");
                     }
                     To::Folder(folder) => {
                         let monitor = self.displays.iter().position(|d| d.id == display);
@@ -1047,9 +1007,8 @@ impl App {
     fn print(&mut self, wish: PrintWish) {
         match wish {
             PrintWish::Discard(number) => self.prints.discard(number),
-            #[cfg(windows)]
             PrintWish::Print(number) => {
-                let owner = self.panes.first().and_then(|p| handle(&p.window));
+                let owner = self.panes.first().and_then(|p| window::handle(&*p.window));
                 let Some(print) = self.prints.find(number) else {
                     return;
                 };
@@ -1062,7 +1021,6 @@ impl App {
                     let _ = proxy.send_event(Happened::Printed(number, done));
                 });
             }
-            #[cfg(windows)]
             PrintWish::Save(number) => {
                 let Some(print) = self.prints.find(number) else {
                     return;
@@ -1076,8 +1034,6 @@ impl App {
                     Some(Happened::PrintSaved(saved))
                 });
             }
-            #[cfg(not(windows))]
-            _ => self.say_notice("This system cannot print or save it yet."),
         }
         self.redraw();
     }
@@ -1085,13 +1041,7 @@ impl App {
     /// Opens the device's page in the web browser.
     fn open_page(&mut self) {
         let Some(page) = &self.about.page else { return };
-        #[cfg(windows)]
-        let opened = std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", page])
-            .spawn();
-        #[cfg(not(windows))]
-        let opened = std::process::Command::new("xdg-open").arg(page).spawn();
-        if let Err(e) = opened {
+        if let Err(e) = window::open_address(page) {
             self.say_notice(format!("The page cannot be opened: {e}."));
         }
     }
@@ -1290,10 +1240,12 @@ impl App {
     }
 
     /// Types this computer's clipboard on the device.
-    #[cfg(windows)]
     fn type_clipboard(&mut self) {
         use input::clipboard::Copied;
-        let text = match input::clipboard::text() {
+        let Some(clipboard) = &self.clipboard else {
+            return self.say_notice("This computer's clipboard cannot be read.");
+        };
+        let text = match clipboard.read() {
             Ok(Some(Copied::Text(text))) if !text.is_empty() => text,
             Ok(Some(Copied::TooLarge)) => return self.say_notice(TOO_LONG),
             Ok(_) => return self.say_notice("There is no text on this computer's clipboard."),
@@ -1306,13 +1258,7 @@ impl App {
         }
     }
 
-    #[cfg(not(windows))]
-    fn type_clipboard(&mut self) {
-        self.say_notice("This computer's clipboard cannot be read.");
-    }
-
     /// Something was copied on this computer.
-    #[cfg(windows)]
     fn copied(&mut self, copied: input::clipboard::Copied) {
         use input::clipboard::Copied;
         let mut switches = self.switches.iter();
@@ -1374,15 +1320,57 @@ impl App {
 
     /// The keyboard is the device's while there is a picture to type at. This is
     /// asked after whatever has happened, and nowhere else.
-    #[cfg(windows)]
-    fn keys(&self) {
-        let theirs = self.state == State::Joined && self.typing().is_none();
+    fn keys(&mut self) {
+        let theirs = self.takes_keys();
+        let mut kept = None;
         for pane in &self.panes {
-            if let Some(keyboard) = pane.keyboard.as_ref().filter(|k| k.taken() != theirs) {
+            // Where keys come to windows, the system's own are only taken for
+            // the one in front.
+            let theirs = theirs && (!window::KEYS_COME_TO_WINDOWS || pane.window.has_focus());
+            let Some(keyboard) = &pane.keyboard else {
+                continue;
+            };
+            if keyboard.taken() != theirs {
                 tracing::debug!(theirs, why = ?self.typing(), "whose the keys are");
                 keyboard.take(theirs);
             }
+            kept = kept.or(keyboard.kept().filter(|_| theirs));
         }
+        if !theirs && self.held.leave() {
+            self.tell(ReleaseAll {});
+        }
+        if let Some(why) = kept.filter(|_| !self.keeps_keys) {
+            self.keeps_keys = true;
+            self.say_notice(format!("{why} Essentials sends them."));
+        }
+    }
+
+    /// Whether what is typed is the device's.
+    fn takes_keys(&self) -> bool {
+        self.state == State::Joined && self.typing().is_none()
+    }
+
+    /// A key came to a window as to any program's, where that is how all of
+    /// them come. Whether it was the device's, and not for what is drawn here.
+    fn typed(&mut self, event: &KeyEvent) -> bool {
+        let down = event.state == ElementState::Pressed;
+        if !window::KEYS_COME_TO_WINDOWS || down && !self.takes_keys() {
+            return false;
+        }
+        let Some((code, extended)) = keys::code_of(event.physical_key) else {
+            return false;
+        };
+        // What is written on it, whatever else is held.
+        let is_q = matches!(
+            event.key_without_modifiers(),
+            Key::Character(c) if c.eq_ignore_ascii_case("q")
+        );
+        let letter = if is_q { window::Q } else { 0 };
+        let Some(pressed) = self.held.key(code, extended, down, letter) else {
+            return false;
+        };
+        self.key(pressed);
+        true
     }
 
     /// What is said to somebody who points at the picture and would type in
@@ -1392,21 +1380,19 @@ impl App {
             return None;
         }
         let elsewhere = || (!pane.window.has_focus()).then_some(Why::Elsewhere);
-        #[cfg(windows)]
-        let deaf = || (pane.deaf || pane.keyboard.is_none()).then_some(Why::Deaf);
-        #[cfg(not(windows))]
-        let deaf = || Some(Why::Deaf);
+        let deaf = || {
+            let none = pane.keyboard.is_none() && !window::KEYS_COME_TO_WINDOWS;
+            (pane.deaf || none).then_some(Why::Deaf)
+        };
         self.typing().or_else(elsewhere).or_else(deaf)
     }
 
     /// A key has arrived in a window, as any program gets it. That is right for
     /// some, but if Windows has not asked our hook, it does not work any more,
     /// and there has to be another.
-    #[cfg(windows)]
     fn heard_key(&mut self, i: usize) {
         let pane = &self.panes[i];
-        let silent = |k: &window::Keyboard| k.unasked_for() > UNASKED;
-        if !pane.keyboard.as_ref().is_some_and(silent) {
+        if !pane.keyboard.as_ref().is_some_and(|k| k.is_deaf()) {
             return;
         }
         tracing::warn!("Windows does not ask for keys any more: it is told again to");
@@ -1421,7 +1407,6 @@ impl App {
 
     /// The display somebody types at: the device gives keys to whatever has its
     /// focus, wherever that is.
-    #[cfg(windows)]
     fn typed_at(&self) -> u32 {
         let pane = self
             .panes
@@ -1434,7 +1419,6 @@ impl App {
 
     /// Escape closes an open panel of the window it is pressed in, and is then not
     /// for the device: neither that it goes down nor that it comes up again.
-    #[cfg(windows)]
     fn escapes(&mut self, code: u16, extended: bool, down: bool) -> bool {
         const ESCAPE: u16 = 1;
         if code != ESCAPE || extended {
@@ -1458,7 +1442,6 @@ impl App {
         true
     }
 
-    #[cfg(windows)]
     fn key(&mut self, pressed: window::Pressed) {
         for pane in &mut self.panes {
             pane.deaf = false;
@@ -1809,15 +1792,30 @@ impl App {
                 more: "The session opens when it is here.".into(),
                 ..going_on(format!("Fetching version {version}"))
             },
-            State::UpdateOffered(version) => Message {
-                title: "There is a newer viewer".into(),
-                more: format!(
+            State::UpdateOffered(version) => {
+                let by_hand = home::by_hand();
+                let more = format!(
                     "The server has version {version}, and this is {}.",
                     release::VERSION
-                ),
-                busy: false,
-                choices: &["Update", "Not Now"],
-            },
+                );
+                Message {
+                    title: "There is a newer viewer".into(),
+                    more: match by_hand {
+                        Some(path) => format!(
+                            "{more} It is one of this computer's packages: install the newer \
+                             one from {}{path}.",
+                            self.plan.options.server_url
+                        ),
+                        None => more,
+                    },
+                    busy: false,
+                    choices: if by_hand.is_some() {
+                        &["Download", "Not Now"]
+                    } else {
+                        &["Update", "Not Now"]
+                    },
+                }
+            }
             State::Ended(reason) => Message {
                 title: "The session has ended".into(),
                 more: sentence(reason),
@@ -1836,6 +1834,15 @@ impl App {
     fn choose(&mut self, choice: usize, event_loop: &ActiveEventLoop) {
         match (&self.state, choice) {
             (State::UpdateOffered(_), 0) => {
+                if let Some(path) = home::by_hand() {
+                    let page = format!("{}{path}", self.plan.options.server_url);
+                    if let Err(e) = window::open_address(&page) {
+                        self.say_notice(format!("The browser does not open: {e}."));
+                    }
+                    // This session goes on with the one there is.
+                    let _ = self.say.send(Command::NotNow);
+                    return self.redraw();
+                }
                 self.updating = true;
                 let (server, proxy) = (self.plan.options.server_url.clone(), self.proxy.clone());
                 std::thread::spawn(move || {
@@ -1909,6 +1916,19 @@ impl App {
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));
                 self.redraw();
+            }
+            Wish::Press(chord) => {
+                let press = |down| {
+                    move |(code, extended): &(u16, bool)| window::Pressed::Key {
+                        code: *code,
+                        extended: *extended,
+                        down,
+                    }
+                };
+                let down = chord.iter().map(press(true));
+                for pressed in down.chain(chord.iter().rev().map(press(false))) {
+                    self.key(pressed);
+                }
             }
             Wish::TypeClipboard => self.type_clipboard(),
             Wish::Suspend(on) => self.suspend(on),
@@ -2016,20 +2036,12 @@ impl App {
     }
 }
 
-#[cfg(windows)]
-fn handle(window: &Window) -> Option<isize> {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
-        _ => None,
-    }
-}
-
 impl ApplicationHandler<Happened> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if !self.panes.is_empty() {
             return;
         }
+        self.display = Some(event_loop.owned_display_handle());
         match self.open(event_loop, Shows::All, None) {
             Ok(()) => self.connect(),
             Err(e) => {
@@ -2043,10 +2055,19 @@ impl ApplicationHandler<Happened> for App {
         match happened {
             Happened::Session(event) => self.session(event, event_loop),
             Happened::Made(made) => self.made(made),
-            #[cfg(windows)]
             Happened::Key(pressed) => self.key(pressed),
-            #[cfg(windows)]
             Happened::Copied(copied) => self.copied(copied),
+            Happened::Fell(dropped) => {
+                let is = |p: &&mut Pane| window::handle(&*p.window) == Some(dropped.window);
+                if let Some(pane) = self.panes.iter_mut().find(is) {
+                    let scale = pane.window.scale_factor();
+                    #[allow(clippy::cast_possible_truncation)]
+                    let at = ((dropped.x * scale) as f32, (dropped.y * scale) as f32);
+                    pane.pointer = at;
+                    self.dropped_at = Some((pane.window.id(), at));
+                }
+                self.fall(dropped.files);
+            }
             Happened::Picked(sources) => self.send(sources),
             Happened::Placed(sources, folder) => {
                 self.next(Next::Do(client::Files::Receive(sources, folder)));
@@ -2116,6 +2137,15 @@ impl ApplicationHandler<Happened> for App {
         if let WindowEvent::RedrawRequested = event {
             return self.draw(i, event_loop);
         }
+        if let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = &event
+            && self.typed(event)
+        {
+            return;
+        }
         let pane = &mut self.panes[i];
         let heard = pane.input.on_window_event(&pane.window, &event);
         if heard.repaint {
@@ -2141,7 +2171,6 @@ impl ApplicationHandler<Happened> for App {
                 if event.logical_key == Key::Named(NamedKey::Escape) {
                     self.closes_panel();
                 }
-                #[cfg(windows)]
                 self.heard_key(i);
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -2155,8 +2184,7 @@ impl ApplicationHandler<Happened> for App {
             }
             WindowEvent::DroppedFile(path) => {
                 // While something is dragged no movement is told.
-                #[cfg(windows)]
-                if let Some((x, y)) = handle(&pane.window).and_then(window::pointer_in) {
+                if let Some((x, y)) = window::handle(&*pane.window).and_then(window::pointer_in) {
                     pane.pointer = (x as f32, y as f32);
                 }
                 self.dropped_at = Some((id, pane.pointer));
@@ -2165,17 +2193,25 @@ impl ApplicationHandler<Happened> for App {
             WindowEvent::Focused(true) => self.focused = Some(id),
             WindowEvent::Focused(false) => {
                 pane.pressed.clear();
+                self.held.leave();
                 self.tell(ReleaseAll {});
             }
             _ => {}
         }
     }
 
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        // They use what the windows are on.
+        self.clipboard = None;
+        for pane in &mut self.panes {
+            pane.keyboard = None;
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.moves();
-        #[cfg(windows)]
         self.keys();
-        // Windows tells of them one after the other.
+        // The system tells of them one after the other.
         if !self.dropped.is_empty() {
             let dropped = std::mem::take(&mut self.dropped);
             self.fall(dropped);

@@ -7,6 +7,7 @@ name = "outpost-viewer"
 version = "0.1.0"
 edition.workspace = true
 license = "MIT"
+description = "Shows and controls devices of an Outpost server"
 publish = false
 
 [lints]
@@ -20,9 +21,11 @@ egui = { version = "0.38", default-features = false }
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false }
 files = { version = "0.1.0", path = "../../remote/files" }
+input = { version = "0.1.0", path = "../../platform/input" }
 kurbo = "0.13.2"
 pollster = "1.0.3"
 release = { version = "0.1.0", path = "../../core/release" }
+rfd = { version = "0.18.0", default-features = false }
 service = { version = "0.1.0", path = "../../platform/service" }
 session = { version = "0.1.0", path = "../../remote/session" }
 signing = { version = "0.1.0", path = "../../security/signing" }
@@ -33,25 +36,67 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 update = { version = "0.1.0", path = "../../agent/update" }
 video = { version = "0.1.0", path = "../../platform/video" }
+window = { version = "0.1.0", path = "../../platform/window" }
 wire = { version = "0.1.0", path = "../../protocol/wire" }
 zeroize = "1.9.2"
 
 [target."cfg(windows)".dependencies]
-input = { version = "0.1.0", path = "../../platform/input" }
-rfd = { version = "0.18.0", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
-window = { version = "0.1.0", path = "../../platform/window" }
 windows-registry = "0.101.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
-winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+png = "0.18.1"
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
+video = { version = "0.1.0", path = "../../platform/video", features = ["openh264"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita-notitle", "wayland-dlopen", "x11"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [build-dependencies]
 winresource = "0.1.34"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+# The viewer for Linux, made by ci/agents.sh.
+[package.metadata.deb]
+name = "outpost-viewer"
+maintainer = "Quartz Systems <https://github.com/quartzsystems/outpost>"
+copyright = "2026 Quartz Systems"
+license-file = ["../../../LICENSE", "0"]
+extended-description = """\
+Outpost's web page opens it for a remote desktop session."""
+section = "net"
+priority = "optional"
+depends = "libc6 (>= 2.28)"
+recommends = "libvulkan1, mesa-vulkan-drivers | vulkan-icd, xdg-utils"
+assets = [
+    ["target/release/outpost-viewer", "usr/bin/outpost-viewer", "755"],
+    ["../../packaging/viewer/outpost-viewer.desktop", "usr/share/applications/outpost-viewer.desktop", "644"],
+    ["../../web/app/src/assets/outpost-mark-color.svg", "usr/share/icons/hicolor/scalable/apps/outpost-viewer.svg", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "outpost-viewer"
+summary = "Shows and controls devices of an Outpost server"
+url = "https://github.com/quartzsystems/outpost"
+release = "1"
+auto-req = "no"
+assets = [
+    { source = "target/release/outpost-viewer", dest = "/usr/bin/outpost-viewer", mode = "755" },
+    { source = "../../packaging/viewer/outpost-viewer.desktop", dest = "/usr/share/applications/outpost-viewer.desktop", mode = "644" },
+    { source = "../../web/app/src/assets/outpost-mark-color.svg", dest = "/usr/share/icons/hicolor/scalable/apps/outpost-viewer.svg", mode = "644" },
+    { source = "../../../LICENSE", dest = "/usr/share/licenses/outpost-viewer/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+glibc = ">= 2.28"
+
+[package.metadata.generate-rpm.recommends]
+mesa-vulkan-drivers = "*"
+xdg-utils = "*"

@@ -23,7 +23,7 @@ style_for() {
     *.css) style=block ;;
     *.sql) style=dash ;;
     *.plist) style=xml ;;
-    *.sh | *.ps1 | justfile | *.toml | *.yml | *.yaml | *.service | *.conf) style="hash" ;;
+    *.sh | *.ps1 | justfile | *.toml | *.yml | *.yaml | *.service | *.desktop | *.conf) style="hash" ;;
     src/packaging/scripts/*) style="hash" ;;
   esac
 }

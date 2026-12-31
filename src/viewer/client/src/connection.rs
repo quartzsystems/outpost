@@ -20,7 +20,7 @@ use session::{
     text::Texts,
     timing::{Clock, now_us},
 };
-use signing::{PublicKey, SessionKey};
+use signing::{PublicKey, SessionKey, manifest::System};
 use tokio::{
     sync::mpsc,
     time::{Instant, sleep, sleep_until, timeout},
@@ -390,6 +390,7 @@ async fn once(
         key: half.public().to_vec(),
         version: options.version.clone(),
         not_now: false,
+        system: System::current().map_or("", System::as_str).to_owned(),
     };
     let welcome = loop {
         if let Err(e) = send(&mut to, hello.clone()).await {

@@ -8,6 +8,7 @@
 
 pub mod find;
 pub mod keyboard;
+pub mod open;
 pub mod pictures;
 pub mod print;
 pub mod shares;

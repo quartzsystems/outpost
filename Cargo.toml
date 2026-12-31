@@ -26,6 +26,7 @@ members = [
     "src/platform/capture",
     "src/platform/facts",
     "src/platform/input",
+    "src/platform/portal",
     "src/platform/pty",
     "src/agent/link",
     "src/agent/update",

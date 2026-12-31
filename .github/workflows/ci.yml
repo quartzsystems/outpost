@@ -112,6 +112,40 @@ jobs:
           OUTPOST_VIEWER="$(cygpath -w "$PWD/target/debug/outpost-viewer.exe")" \
             cargo nextest run --locked -p api --test remote_window --test-threads 1 --no-fail-fast --success-output final
 
+  # The same on Linux, on a desktop that nobody sees.
+  desktop:
+    name: desktop (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgres://outpost:outpost@127.0.0.1:5432/outpost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-nextest
+      - name: Install a desktop
+        run: >-
+          sudo apt-get update -qq && sudo apt-get install -y -qq
+          xvfb openbox dbus x11-utils xclip pulseaudio mesa-vulkan-drivers desktop-file-utils
+      - run: desktop-file-validate src/packaging/viewer/outpost-viewer.desktop
+      - name: Take its mouse, keyboard, clipboard and sound
+        run: >-
+          ci/desktop.sh cargo nextest run --locked -p capture -p input -p window -p sound -p video
+          -p portal -p service -p outpost-viewer --no-fail-fast --success-output final
+      - name: Start PostgreSQL
+        if: ${{ !cancelled() }}
+        run: ci/test-postgres.sh
+      - name: Use the viewer's window by hand
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked -p outpost-viewer
+          OUTPOST_VIEWER="$PWD/target/debug/outpost-viewer" ci/desktop.sh \
+            cargo nextest run --locked -p api --test remote_window --test-threads 1 --no-fail-fast --success-output final
+
   # Every test uses agents that trust a throwaway key, made here, never the
   # agent signing key. It is shared with the jobs below as an artifact.
   agent-test-key:
@@ -159,6 +193,11 @@ jobs:
       - name: Install musl-tools
         if: matrix.system == 'linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      # The viewer is linked for older systems than this one, and packaged.
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        if: matrix.system == 'linux'
+        with:
+          tool: cargo-deb,cargo-zigbuild
       - name: Add the macOS targets
         if: matrix.system == 'macos'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -168,6 +207,11 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest
+      - name: Install zig and cargo-generate-rpm
+        if: matrix.system == 'linux'
+        run: |
+          python3 -m pip install --break-system-packages --quiet ziglang==0.17.1
+          command -v cargo-generate-rpm || cargo install --locked cargo-generate-rpm
       # On Linux `just check` runs these.
       - name: Test the agents' crates
         if: matrix.system != 'linux'

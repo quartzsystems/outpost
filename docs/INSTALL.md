@@ -309,7 +309,7 @@ look at who has these permissions under Settings, Roles:
 
 ### Remote desktop
 
-See and use the screens of a Windows device, from a computer with Windows. The device needs
+See and use the screens of a Windows device, from a computer with Windows or Linux. The device needs
 nothing beyond its agents. **Windows Server** has no H.264 until Media Foundation is added;
 sessions work without it, but are smoother with it. Add it once, with administrator rights,
 and restart if it says so:
@@ -320,11 +320,20 @@ Install-WindowsFeature Server-Media-Foundation
 
 Start a session with **Remote > Remote Desktop**, on the Devices page or the device's own.
 The first time on your own computer there is no **Outpost Viewer** yet to answer: after a few
-seconds the page offers it for download, also at
-`https://your-outpost/download/viewer/windows`. Open it once and try again. It stores itself for your user,
-needs no administrator, and from then on opens by itself when you start a session. It
-updates itself with the server. It is **not yet signed** by Microsoft, so Windows
-SmartScreen warns about the download (More info, Run anyway).
+seconds the page offers it for download, for your own system first.
+
+- **Windows**: `https://your-outpost/download/viewer/windows`. Open it once and try again. It
+  stores itself for your user, needs no administrator, and from then on opens by itself when
+  you start a session. It updates itself with the server. It is **not yet signed** by
+  Microsoft, so Windows SmartScreen warns about the download (More info, Run anyway).
+- **Linux** (x86_64, glibc 2.28 or later, so Debian 10, Ubuntu 20.04, RHEL 8 and what came after):
+  a package from `/download/viewer/linux.deb` or `/download/viewer/linux.rpm`, or one file from
+  `/download/viewer/linux` that needs nothing installed. Make that file executable and open it
+  once (`chmod +x outpost-viewer && ./outpost-viewer`): it stores itself for your user under
+  `~/.local/share/outpost` and updates itself with the server. The viewer from a package tells
+  you when the server has a newer one, and where. Without a graphics driver the picture is
+  drawn by the processor, which is slow.
+- **macOS**: not yet.
 
 - A session shows the device's screens as somebody sitting there sees them, also the
   sign-in screen, the lock screen and elevation prompts. Nothing at the device says that
@@ -377,7 +386,8 @@ SmartScreen warns about the download (More info, Run anyway).
   that was transferred, with its size and SHA-256. Transfers are in the Activity Logs too.
 - Keys such as Alt+Tab and the Windows key go to the device while its window is in front.
   Ctrl+Alt+Shift+Q gives them back to your computer; clicking the picture passes them on
-  again. Ctrl+Alt+Del is under Essentials.
+  again. Ctrl+Alt+Del is under Essentials. A Wayland desktop may keep its own shortcuts: the
+  viewer then says so once, and Essentials has buttons that send them.
 - The policy of a device has a switch for **Remote Access**; turning it off ends a session
   within seconds. The permission is `remote.connect`.
 - What is shown and typed is encrypted between viewer and device: neither your reverse

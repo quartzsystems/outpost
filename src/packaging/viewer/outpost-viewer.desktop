@@ -1,0 +1,14 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[Desktop Entry]
+Type=Application
+Name=Outpost Viewer
+Comment=Shows and controls devices of an Outpost server
+Exec=outpost-viewer --link %u
+Icon=outpost-viewer
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=outpost-viewer
+MimeType=x-scheme-handler/outpost;

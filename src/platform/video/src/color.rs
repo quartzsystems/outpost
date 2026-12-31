@@ -21,6 +21,7 @@ fn clamp(v: i32) -> u8 {
 }
 
 /// Rounds up to what video can have: its colors are shared by four pixels.
+#[cfg(any(windows, test))]
 pub fn even(v: u32) -> u32 {
     v.next_multiple_of(2)
 }
@@ -31,17 +32,20 @@ fn threads(rows: usize) -> usize {
 }
 
 /// One pixel's brightness.
+#[cfg(any(windows, test))]
 fn luma(p: [u8; 4]) -> u8 {
     let [b, g, r, _] = p.map(i32::from);
     clamp(((47 * r + 157 * g + 16 * b + 128) >> 8) + 16)
 }
 
 /// The size in bytes of an NV12 picture whose rows are `row` bytes.
+#[cfg(any(windows, test))]
 pub fn nv12_size(row: usize, height: u32) -> usize {
     row * height as usize * 3 / 2
 }
 
 /// Writes a picture as NV12 of the next even size, without gaps.
+#[cfg(any(windows, test))]
 pub fn to_nv12(from: &Bitmap, to: &mut [u8]) {
     let (width, height) = (from.width as usize, from.height as usize);
     let (w, h) = (width.next_multiple_of(2), height.next_multiple_of(2));
@@ -90,38 +94,61 @@ pub fn to_nv12(from: &Bitmap, to: &mut [u8]) {
     });
 }
 
-/// Reads an NV12 picture whose rows are `row` bytes and whose colors begin
-/// after `rows` of them.
-pub fn from_nv12(from: &[u8], row: usize, rows: usize, width: u32, height: u32) -> Bitmap {
+/// One pixel, from its brightness and its color.
+fn pixel(light: u8, u: u8, v: u8) -> [u8; 4] {
+    let c = 298 * (i32::from(light) - 16) + 128;
+    let (u, v) = (i32::from(u) - 128, i32::from(v) - 128);
+    [
+        clamp((c + 541 * u) >> 8),
+        clamp((c - 55 * u - 136 * v) >> 8),
+        clamp((c + 459 * v) >> 8),
+        255,
+    ]
+}
+
+/// Makes a picture row by row, on several threads if it is large.
+fn rows(width: u32, height: u32, row: impl Fn(usize, &mut [[u8; 4]]) + Sync) -> Bitmap {
     let mut bitmap = Bitmap::new(width, height);
     let bytes = bitmap.row();
-    let part = (height as usize)
-        .div_ceil(threads(height as usize))
-        .next_multiple_of(2);
-    let (y_plane, uv_plane) = from.split_at(row * rows);
+    let part = (height as usize).div_ceil(threads(height as usize));
+    let row = &row;
     thread::scope(|scope| {
         for (i, to) in bitmap.data.chunks_mut(part * bytes).enumerate() {
             scope.spawn(move || {
                 for (y, to) in to.chunks_exact_mut(bytes).enumerate() {
-                    let y = i * part + y;
-                    let light = &y_plane[y * row..];
-                    let color = &uv_plane[y / 2 * row..];
-                    for (x, to) in to.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                        let c = 298 * (i32::from(light[x]) - 16) + 128;
-                        let u = i32::from(color[x & !1]) - 128;
-                        let v = i32::from(color[x | 1]) - 128;
-                        *to = [
-                            clamp((c + 541 * u) >> 8),
-                            clamp((c - 55 * u - 136 * v) >> 8),
-                            clamp((c + 459 * v) >> 8),
-                            255,
-                        ];
-                    }
+                    row(i * part + y, to.as_chunks_mut::<4>().0);
                 }
             });
         }
     });
     bitmap
+}
+
+/// Reads an NV12 picture whose rows are `row` bytes and whose colors begin
+/// after `rows` of them.
+#[cfg(any(windows, test))]
+pub fn from_nv12(from: &[u8], row: usize, lines: usize, width: u32, height: u32) -> Bitmap {
+    let (y_plane, uv_plane) = from.split_at(row * lines);
+    rows(width, height, |y, to| {
+        let light = &y_plane[y * row..];
+        let color = &uv_plane[y / 2 * row..];
+        for (x, to) in to.iter_mut().enumerate() {
+            *to = pixel(light[x], color[x & !1], color[x | 1]);
+        }
+    })
+}
+
+/// Reads a picture whose brightness and colors are in planes of their own, with
+/// rows of so many bytes each.
+#[cfg(any(feature = "openh264", test))]
+pub fn from_i420(planes: [&[u8]; 3], row: [usize; 3], width: u32, height: u32) -> Bitmap {
+    rows(width, height, |y, to| {
+        let line = |plane: usize, y: usize| &planes[plane][y * row[plane]..];
+        let (light, u, v) = (line(0, y), line(1, y / 2), line(2, y / 2));
+        for (x, to) in to.iter_mut().enumerate() {
+            *to = pixel(light[x], u[x / 2], v[x / 2]);
+        }
+    })
 }
 
 #[cfg(test)]
@@ -147,6 +174,12 @@ mod tests {
             for (a, b) in bitmap.data.iter().zip(&back.data) {
                 assert!(a.abs_diff(*b) <= 4, "{a} {b} at {width} x {height}");
             }
+            // The same with its colors apart.
+            let (light, both) = nv12.split_at(w * h as usize);
+            let both = both.as_chunks::<2>().0;
+            let [u, v]: [Vec<u8>; 2] = [0, 1].map(|i| both.iter().map(|c| c[i]).collect());
+            let planes = [light, &u, &v];
+            assert_eq!(from_i420(planes, [w, w / 2, w / 2], width, height), back);
         }
     }
 }

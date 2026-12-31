@@ -15,9 +15,51 @@ pub struct Used {
 }
 
 /// `None` where that is not known.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn now() -> Option<Used> {
     None
+}
+
+#[cfg(target_os = "linux")]
+pub fn now() -> Option<Used> {
+    let read = |name: &str| std::fs::read_to_string(format!("/proc/self/{name}")).ok();
+    used(&read("stat")?, &read("status")?)
+}
+
+/// Reads what Linux says of a process.
+#[cfg(target_os = "linux")]
+fn used(stat: &str, status: &str) -> Option<Used> {
+    // To programs it always counts in hundredths of a second.
+    const TICK: Duration = Duration::from_millis(10);
+    // Its name may have anything in it, brackets too.
+    let mut after = stat.rsplit_once(')')?.1.split_ascii_whitespace().skip(11);
+    let mut ticks = || after.next()?.parse::<u32>().ok();
+    let (user, kernel) = (ticks()?, ticks()?);
+    let kilobytes = |name: &str| {
+        let line = status.lines().find_map(|l| l.strip_prefix(name))?;
+        line.split_ascii_whitespace().nth(1)?.parse::<u64>().ok()
+    };
+    Some(Used {
+        cpu: TICK * user.checked_add(kernel)?,
+        memory: (kilobytes("RssAnon")? + kilobytes("VmSwap").unwrap_or(0)) * 1024,
+    })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn it_is_read_whatever_the_name() {
+        let stat = "7 (a) b (c) S 1 7 7 0 -1 4194304 1 0 0 0 25 5 0 0 20 0 1 0 99 1 1";
+        let status = "Name:\ta\nRssAnon:\t    2048 kB\nRssFile:\t 9 kB\nVmSwap:\t   1 kB\n";
+        let used = used(stat, status).unwrap();
+        assert_eq!(used.cpu, Duration::from_millis(300));
+        assert_eq!(used.memory, 2049 * 1024);
+        assert!(now().unwrap().memory > 0);
+    }
 }
 
 #[cfg(windows)]

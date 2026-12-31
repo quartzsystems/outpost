@@ -51,6 +51,7 @@ pub fn service(stage: &dyn Stage) -> Vec<Ability> {
 }
 
 /// What is said within a sentence, as one.
+#[cfg(any(windows, test))]
 pub fn sentence(why: &str) -> String {
     let mut rest = why.chars();
     let first = rest.next().into_iter().flat_map(char::to_uppercase);

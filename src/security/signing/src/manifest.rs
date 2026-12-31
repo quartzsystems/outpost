@@ -108,7 +108,7 @@ impl fmt::Display for Version {
 /// One binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binary {
-    /// One of [`PROGRAMS`].
+    /// One of [`PROGRAMS`] or [`PACKAGES`].
     pub program: String,
     pub system: System,
     pub arch: String,
@@ -140,9 +140,32 @@ pub const PROGRAMS: [&str; 4] = [
     "outpost-viewer",
 ];
 
+/// The viewer as each system's own installers have it: what it is called here,
+/// for which system, and how its file ends.
+pub const PACKAGES: [(&str, System, &str); 3] = [
+    ("outpost-viewer-deb", System::Linux, "deb"),
+    ("outpost-viewer-rpm", System::Linux, "rpm"),
+    ("outpost-viewer-dmg", System::Macos, "dmg"),
+];
+
+/// All that a manifest may list.
+pub fn all() -> impl Iterator<Item = (&'static str, System)> {
+    let programs = System::ALL
+        .into_iter()
+        .flat_map(|system| PROGRAMS.map(|program| (program, system)));
+    programs.chain(PACKAGES.map(|(program, system, _)| (program, system)))
+}
+
 /// The file name of `program` for `system`, for example
 /// `outpost-agent-windows-x86_64.exe`.
 pub fn file_name(program: &str, system: System) -> String {
+    let package = PACKAGES
+        .iter()
+        .find(|(name, on, _)| (*name, *on) == (program, system));
+    if let Some((name, _, ending)) = package {
+        let program = name.trim_end_matches(ending).trim_end_matches('-');
+        return format!("{program}-{system}-{}.{ending}", system.arch());
+    }
     let extension = if system == System::Windows {
         ".exe"
     } else {
@@ -260,6 +283,10 @@ mod tests {
         assert_eq!(
             file_name("outpost-setup", System::Windows),
             "outpost-setup-windows-x86_64.exe"
+        );
+        assert_eq!(
+            file_name("outpost-viewer-deb", System::Linux),
+            "outpost-viewer-linux-x86_64.deb"
         );
         assert_eq!(
             file_name("outpost-setup", System::Macos),

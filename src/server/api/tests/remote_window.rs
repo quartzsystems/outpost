@@ -12,7 +12,6 @@
 //! does anything where `OUTPOST_TEST_INPUT` is set, on CI's runners, with the
 //! viewer's program in `OUTPOST_VIEWER`.
 
-#![cfg(windows)]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 mod common;

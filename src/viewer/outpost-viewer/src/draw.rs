@@ -25,7 +25,7 @@ use wgpu::{
     SurfaceConfiguration, TexelCopyBufferLayout, TextureDescriptor, TextureDimension,
     TextureFormat, TextureUsages, TextureViewDescriptor,
 };
-use winit::window::Window;
+use winit::{event_loop::OwnedDisplayHandle, window::Window};
 
 use crate::decode::{Bench, Decoded, Memory};
 
@@ -84,29 +84,15 @@ fn now<T>(future: impl Future<Output = T>) -> T {
 }
 
 impl Gpu {
-    /// The adapter for this window, and those after it.
-    pub fn new(window: &Arc<Window>) -> Result<(Self, Surface<'static>), String> {
-        let mut about = InstanceDescriptor {
-            backends: Backends::PRIMARY,
-            // No checks by Direct3D, nor extra shaders of wgpu's: they take
-            // 50 MB, and only what is built for debugging would have them.
-            flags: InstanceFlags::empty(),
-            ..InstanceDescriptor::new_without_display_handle()
-        };
-        // A picture is drawn when it is there, not when the display has shown
-        // the one before: that alone would cost two of its refreshes.
-        about.backend_options.dx12.latency_waitable_object =
-            wgpu::Dx12UseFrameLatencyWaitableObject::None;
-        let instance = Instance::new(about);
-        let surface = surface(&instance, window)?;
-        let adapter = now(instance.request_adapter(&RequestAdapterOptions {
-            // The one that has the screen, as a rule: what is decoded there
-            // is shown there.
-            power_preference: PowerPreference::None,
-            compatible_surface: Some(&surface),
-            ..RequestAdapterOptions::default()
-        }))
-        .map_err(|e| format!("This computer has no graphics adapter for it: {e}."))?;
+    /// The adapter for this window, and those after it. `display` is what the
+    /// windows are on.
+    pub fn new(
+        window: &Arc<Window>,
+        display: &OwnedDisplayHandle,
+    ) -> Result<(Self, Surface<'static>), String> {
+        // The second is for older adapters, where it is built in.
+        let (instance, surface, adapter) = Self::with(Backends::PRIMARY, window, display)
+            .or_else(|e| Self::with(Backends::GL, window, display).map_err(|_| e))?;
         let (device, queue) = now(adapter.request_device(&DeviceDescriptor {
             label: Some("viewer"),
             // There is little to draw: no large reserves for it.
@@ -140,6 +126,35 @@ impl Gpu {
             copies: RefCell::default(),
         };
         Ok((gpu, surface))
+    }
+
+    fn with(
+        backends: Backends,
+        window: &Arc<Window>,
+        display: &OwnedDisplayHandle,
+    ) -> Result<(Instance, Surface<'static>, wgpu::Adapter), String> {
+        let mut about = InstanceDescriptor {
+            backends,
+            // No checks by Direct3D, nor extra shaders of wgpu's: they take
+            // 50 MB, and only what is built for debugging would have them.
+            flags: InstanceFlags::empty(),
+            ..InstanceDescriptor::new_with_display_handle(Box::new(display.clone()))
+        };
+        // A picture is drawn when it is there, not when the display has shown
+        // the one before: that alone would cost two of its refreshes.
+        about.backend_options.dx12.latency_waitable_object =
+            wgpu::Dx12UseFrameLatencyWaitableObject::None;
+        let instance = Instance::new(about);
+        let surface = surface(&instance, window)?;
+        let adapter = now(instance.request_adapter(&RequestAdapterOptions {
+            // The one that has the screen, as a rule: what is decoded there
+            // is shown there.
+            power_preference: PowerPreference::None,
+            compatible_surface: Some(&surface),
+            ..RequestAdapterOptions::default()
+        }))
+        .map_err(|e| format!("This computer has no graphics adapter for it: {e}."))?;
+        Ok((instance, surface, adapter))
     }
 
     /// For another window.
@@ -390,18 +405,22 @@ impl Canvas {
     }
 
     fn frame(&mut self, jobs: &[ClippedPrimitive], pixels_per_point: f32) -> bool {
-        let target = match self.surface.get_current_texture() {
-            CurrentSurfaceTexture::Success(t) => t,
+        let mut next = self.surface.get_current_texture();
+        if matches!(
+            next,
             CurrentSurfaceTexture::Suboptimal(_)
-            | CurrentSurfaceTexture::Outdated
-            | CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.gpu.device, &self.config);
-                match self.surface.get_current_texture() {
-                    CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => t,
-                    _ => return false,
-                }
-            }
-            _ => return false,
+                | CurrentSurfaceTexture::Outdated
+                | CurrentSurfaceTexture::Lost
+        ) {
+            // It has to be given back before that.
+            drop(next);
+            self.surface.configure(&self.gpu.device, &self.config);
+            next = self.surface.get_current_texture();
+        }
+        let (CurrentSurfaceTexture::Success(target) | CurrentSurfaceTexture::Suboptimal(target)) =
+            next
+        else {
+            return false;
         };
         let view = target
             .texture

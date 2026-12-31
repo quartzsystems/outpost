@@ -3,17 +3,17 @@
 // root directory of this project.
 
 import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconAlertCircle, IconDownload } from "@tabler/icons-react";
+import { IconAlertCircle } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { DeviceView } from "../devices/queries";
 import { openViewer } from "./open";
+import { ViewerDownloads } from "./ViewerDownloads";
 import { remoteSessionQueryOptions, useStartRemoteSession } from "./queries";
 
 /** How long the viewer has to join before this asks whether there is one. */
 const VIEWER_WITHIN = 5000;
 const LOOK_EVERY = 1000;
-const DOWNLOAD = "/download/viewer/windows";
 
 /**
  * Starts a remote desktop session with a device. Shows nothing if the viewer
@@ -75,22 +75,12 @@ export function useRemoteDesktop(device: DeviceView) {
                 : `The session with ${device.name} did not begin: ${ended}.`}
             </Text>
             <Text size="sm" c="dimmed">
-              No viewer yet? Download it for Windows, open it once, and try again.
+              No viewer yet? Download it, open it once, and try again.
             </Text>
+            <ViewerDownloads viewers={start.data?.viewers ?? []} />
           </>
         )}
         <Group justify="flex-end" gap="sm">
-          {start.error === null && (
-            <Button
-              component="a"
-              variant="default"
-              href={DOWNLOAD}
-              download
-              leftSection={<IconDownload aria-hidden size="1rem" />}
-            >
-              Download
-            </Button>
-          )}
           <Button loading={start.isPending} onClick={open} data-autofocus>
             Try Again
           </Button>

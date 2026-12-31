@@ -1100,10 +1100,8 @@ async fn our_own_codec_takes_over_when_no_encoder_works(pool: PgPool) {
 }
 
 /// The system's own codecs behind the test pattern.
-#[cfg(windows)]
 struct Encoded(Pretend);
 
-#[cfg(windows)]
 impl Kit for Encoded {
     fn displays(&self) -> Result<Vec<capture::Display>, capture::Error> {
         self.0.displays()
@@ -1403,13 +1401,13 @@ async fn measure_input(pool: PgPool) {
 /// `OUTPOST_VIEWER_OPTIONS`, whatever they say; with `OUTPOST_LINE_MBITS` over
 /// a line that carries no more than that; with `OUTPOST_DISPLAYS`, such as
 /// `1920x1080,1920x1080`, displays of these sizes that show the pattern.
-#[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "opens a window"]
 async fn measure_the_viewer_s_window(pool: PgPool) {
     let program = std::env::var("OUTPOST_VIEWER").unwrap();
     let options = std::env::var("OUTPOST_VIEWER_OPTIONS").unwrap_or_default();
     let input = Recorder::default();
+    #[cfg(windows)]
     capture::prepare();
     // Displays this computer does not have, each with the moving pattern.
     let real = match std::env::var("OUTPOST_DISPLAYS") {
@@ -1428,7 +1426,10 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
             };
             Real::with(pool, Encoded(pretend), input).await
         }
+        #[cfg(windows)]
         Err(_) => Real::with(pool, ThisScreen(input.clone()), input).await,
+        #[cfg(not(windows))]
+        Err(_) => panic!("set OUTPOST_DISPLAYS"),
     };
     // For whoever wants to look at the panels.
     real.stage.has_files_in(env!("CARGO_MANIFEST_DIR").as_ref());

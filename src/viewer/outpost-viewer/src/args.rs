@@ -64,6 +64,8 @@ pub fn parse(arguments: &[String]) -> Result<What, String> {
         // From Windows: whatever else is there came with the link.
         [first, rest @ ..] if first == "--link" => {
             return match rest {
+                // From the menu of a Linux desktop, which has no link then.
+                [] => Ok(What::Ready),
                 [link] => Link::parse(link)
                     .map(|link| What::Session(link, Options::default()))
                     .ok_or_else(not_a_link),
@@ -127,6 +129,13 @@ mod tests {
     }
 
     #[test]
+    fn without_a_link_it_gets_ready() {
+        for arguments in [&[][..], &["--link"]] {
+            assert!(matches!(read(arguments), Ok(What::Ready)));
+        }
+    }
+
+    #[test]
     fn a_link_cannot_bring_options() {
         assert!(matches!(
             read(&["--link", LINK]),
@@ -135,7 +144,6 @@ mod tests {
         for bad in [
             &["--link", LINK, "--record", "C:\\a"][..],
             &["--link", "--record", LINK],
-            &["--link"],
             &["--link", "https://example.com"],
         ] {
             assert!(read(bad).is_err());

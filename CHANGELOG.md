@@ -48,6 +48,9 @@ All notable changes to Outpost are recorded here. Add entries under
 - A device says what it can do in a remote session and why not, and whether its screen can
   be shown at all. The **Remote** menu, the device's page and the viewer give that reason
   instead of offering something that fails.
+- **Outpost Viewer for Linux** (x86_64), as `.deb`, `.rpm` or one file that needs nothing
+  installed, on X11 and Wayland. It does what the one for Windows does, updates itself unless a package manager
+  has it, and the web page offers it to whoever visits from Linux.
 - The install script says what to set when the reverse proxy is on another machine, and
   how to let it through `firewalld` where that is running.
 

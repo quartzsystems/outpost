@@ -5,6 +5,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { components } from "../api/schema";
 import type { ServerPermission } from "../auth/permissions";
 import { resetApi, respond, respondWith, result } from "../test/apiMock";
 import { ACME, OFFICE, device, site, type Device } from "../test/devices";
@@ -62,6 +63,18 @@ const used = (
   ...over,
 });
 
+const VIEWERS: components["schemas"]["ViewerDownload"][] = [
+  { system: "windows", format: "file", path: "/download/viewer/windows" },
+  { system: "linux", format: "deb", path: "/download/viewer/linux.deb" },
+  { system: "linux", format: "rpm", path: "/download/viewer/linux.rpm" },
+  { system: "linux", format: "file", path: "/download/viewer/linux" },
+];
+
+/** What the browser says it runs on. */
+function visitsFrom(system: string) {
+  vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(`Mozilla/5.0 (${system})`);
+}
+
 let shown: Device;
 let latest: RemoteSessionView;
 let started: number;
@@ -87,6 +100,7 @@ beforeEach(() => {
       id: latest.id,
       link: LINK,
       expires_at: "2099-01-01T00:00:00Z",
+      viewers: VIEWERS,
     });
   });
   respondWith("GET", "/api/v1/remote/sessions/{id}", () => result(200, { ...latest, events: [] }));
@@ -94,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 async function openMenu() {
@@ -123,6 +138,7 @@ describe("Remote Desktop", () => {
   });
 
   it("offers the viewer when none answers, and tries again", async () => {
+    visitsFrom("Windows NT 10.0; Win64; x64");
     const { user, item } = await openMenu();
     await user.click(item);
     await waitFor(() => {
@@ -131,8 +147,8 @@ describe("Remote Desktop", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await pass(6000);
     const dialog = within(await screen.findByRole("dialog", { name: "Remote Desktop" }));
-    expect(dialog.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
-      "/download/viewer/windows",
+    expect(dialog.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
+      VIEWERS.map((viewer) => viewer.path),
     );
     await user.click(dialog.getByRole("button", { name: "Try Again" }));
     await waitFor(() => {
@@ -142,6 +158,20 @@ describe("Remote Desktop", () => {
     latest = session({ started_at: "2026-03-04T05:06:30Z" });
     await pass(20_000);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    ["X11; Linux x86_64", "Debian, Ubuntu (.deb)", null],
+    ["Macintosh; Intel Mac OS X 10_15_7", "Windows", "There is no viewer for macOS yet."],
+  ])("offers the visitor's own system first: %s", async (system, first, says) => {
+    visitsFrom(system);
+    const { user, item } = await openMenu();
+    await user.click(item);
+    await pass(6000);
+    const dialog = within(await screen.findByRole("dialog", { name: "Remote Desktop" }));
+    const [link] = dialog.getAllByRole("link");
+    expect(link?.textContent).toBe(first);
+    if (says !== null) expect(dialog.getByText(says)).toBeTruthy();
   });
 
   it("says why the server starts none", async () => {
@@ -155,7 +185,7 @@ describe("Remote Desktop", () => {
     await user.click(item);
     const dialog = within(await screen.findByRole("dialog", { name: "Remote Desktop" }));
     expect(dialog.getByText("Grace Hopper has a session with this device.")).toBeTruthy();
-    expect(dialog.queryByRole("link", { name: "Download" })).toBeNull();
+    expect(dialog.queryByRole("link")).toBeNull();
     expect(openViewer).not.toHaveBeenCalled();
   });
 

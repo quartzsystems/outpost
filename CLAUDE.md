@@ -106,8 +106,9 @@ src/platform/input   mouse, keyboard, blocking them, the clipboard; also one tha
                      down
 src/platform/sound   what a device plays, playing it, and Opus; also one that plays a tone to
                      nobody
-src/platform/window  what the viewer needs of Windows: keyboard hook, shared pictures, windows
-                     to share, printing
+src/platform/window  what the viewer needs of the system: the keys it would keep, shared pictures,
+                     windows to share, printing, opening folders and addresses
+src/platform/portal  asking a Linux desktop's portal for what only it may allow
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log
@@ -133,9 +134,9 @@ src/server/api       axum routes, middleware, OpenAPI; e2e tests in tests/
 src/server/outpost   the binary: config, CLI, tracing, embedded UI
 src/web/app          Vite + React + TypeScript; browser/ has the tests in a real browser
 src/packaging        systemd unit, sysusers, example config, package scripts;
-                     agents/ has the agents' units, plists and install scripts
+                     viewer/ has the viewer's desktop entry, agents/ has the agents' units, plists and install scripts
 ci/                  version.sh, headers.sh, layers.sh, package.sh, install-test.sh,
-                     agents.sh, agent-test.sh, load-test.sh, test-postgres.sh
+                     agents.sh, agent-test.sh, load-test.sh, test-postgres.sh, desktop.sh
 ```
 
 Dependency direction: `outpost -> api -> {rmm, remote} -> http -> db -> {model, authn,

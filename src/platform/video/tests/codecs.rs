@@ -162,3 +162,48 @@ fn nonsense_is_refused_and_does_no_harm() {
         let _ = decoder.decode(&vec![0x5a; length]);
     }
 }
+
+/// Not a test but how `tests/h264` is made, for the systems without an encoder
+/// of their own: what each of this computer's makes of the pattern.
+#[test]
+#[ignore = "writes the streams for other systems' tests"]
+fn write_the_streams_for_other_systems() {
+    const SIZE: (u32, u32) = (322, 182);
+    for (name, hardware) in encoders() {
+        let failed: Vec<String> = encoders()
+            .into_iter()
+            .map(|(other, _)| other)
+            .filter(|other| *other != name)
+            .collect();
+        let settings = Settings {
+            bits_per_second: 1_500_000,
+            ..settings(SIZE.0, SIZE.1)
+        };
+        let Ok(mut encoder) = encoder(settings, None, !hardware, &failed) else {
+            eprintln!("{name} cannot be had from memory");
+            continue;
+        };
+        let mut pattern = Pattern::new(SIZE.0, SIZE.1);
+        let mut stream = Vec::new();
+        for i in 0..12 {
+            let picture = loop {
+                if let Some(picture) = pattern.next(Duration::from_millis(100)).unwrap().picture {
+                    break picture;
+                }
+            };
+            let number = read(&picture.pixels.to_memory().unwrap()).unwrap();
+            let packet = encoder.encode(&picture, i == 0 || i == 8).unwrap();
+            stream.extend(number.to_le_bytes());
+            stream.extend(u32::try_from(packet.data.len()).unwrap().to_le_bytes());
+            stream.extend(packet.data);
+        }
+        let file: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let to = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/h264");
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(to.join(format!("{file}.bin")), stream).unwrap();
+    }
+}

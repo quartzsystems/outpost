@@ -9,7 +9,7 @@ remote desktop to act on it from one place.
 
 It runs on your own server as a single service backed by PostgreSQL, and installs from
 a native package on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux (x86_64). Agents
-and the remote desktop viewer run on Windows, macOS and Linux.
+run on Windows, macOS and Linux, the remote desktop viewer on Windows and Linux.
 
 Outpost is in early development. Patching covers Windows so far, and remote desktop is not
 built yet.

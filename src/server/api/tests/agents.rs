@@ -774,25 +774,27 @@ async fn agents_hear_of_a_new_address_and_of_the_end(pool: PgPool) {
 /// A directory of agents, the installers among them, as a package has it.
 fn agents_dir(key: &Key) -> tempfile::TempDir {
     use signing::manifest::{
-        Binary, MANIFEST_FILE, Manifest, PROGRAMS, SIGNATURE_FILE, System, file_name, sign,
+        Binary, MANIFEST_FILE, Manifest, SIGNATURE_FILE, System, all, file_name, sign,
     };
     let dir = tempfile::tempdir().unwrap();
     let mut binaries = Vec::new();
-    for system in System::ALL {
-        for program in PROGRAMS {
-            let file = file_name(program, system);
-            let bytes = format!("{program} for {system}");
-            std::fs::write(dir.path().join(&file), &bytes).unwrap();
-            binaries.push(Binary {
-                program: program.into(),
-                system,
-                arch: system.arch().into(),
-                version: "9.9.9".into(),
-                file,
-                size: bytes.len() as u64,
-                sha256: signing::sha256_hex(bytes.as_bytes()),
-            });
-        }
+    // As in a release: there is no viewer for macOS yet.
+    let ready = |(program, system): &(&str, System)| {
+        *system != System::Macos || !program.starts_with("outpost-viewer")
+    };
+    for (program, system) in all().filter(ready) {
+        let file = file_name(program, system);
+        let bytes = format!("{program} for {system}");
+        std::fs::write(dir.path().join(&file), &bytes).unwrap();
+        binaries.push(Binary {
+            program: program.into(),
+            system,
+            arch: system.arch().into(),
+            version: "9.9.9".into(),
+            file,
+            size: bytes.len() as u64,
+            sha256: signing::sha256_hex(bytes.as_bytes()),
+        });
     }
     let version = "9.9.9".into();
     let json = Manifest { version, binaries }.to_json().unwrap();
@@ -865,6 +867,35 @@ async fn a_token_opens_the_installer_and_its_scripts(pool: PgPool) {
     for other in ["..%2FCargo.toml", "nothing"] {
         let res = get(format!("/download/agent/{other}")).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{other}");
+    }
+
+    // So are the viewers there are.
+    for (which, program, saved) in [
+        (
+            "windows",
+            "outpost-viewer for windows",
+            "outpost-viewer.exe",
+        ),
+        ("linux", "outpost-viewer for linux", "outpost-viewer"),
+        (
+            "linux.deb",
+            "outpost-viewer-deb for linux",
+            "outpost-viewer.deb",
+        ),
+        (
+            "linux.rpm",
+            "outpost-viewer-rpm for linux",
+            "outpost-viewer.rpm",
+        ),
+    ] {
+        let res = get(format!("/download/viewer/{which}")).await;
+        assert_eq!(text(&res), program);
+        let named = format!("attachment; filename=\"{saved}\"");
+        assert_eq!(res.headers["content-disposition"], named);
+    }
+    for none in ["macos", "beos"] {
+        let res = get(format!("/download/viewer/{none}")).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{none}");
     }
 
     // Whoever connects is told of the version.

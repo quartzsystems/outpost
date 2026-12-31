@@ -32,3 +32,6 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "time", "uuid"] }
 utoipa-axum = "0.3.0"
 uuid = { version = "1.30.0", features = ["serde"] }
 wire = { path = "../../protocol/wire" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

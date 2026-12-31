@@ -31,7 +31,7 @@ pub use cover::{Cover, can_cover};
 pub use device::{Device, Texture};
 pub use shared::{cannot_share, offers, open_shared};
 
-use crate::{Display, Error, Source};
+use crate::{Display, Error, Source, tell_apart};
 
 fn failed(what: &str) -> impl FnOnce(windows::core::Error) -> Error {
     move |e| Error::Failed(format!("{what}: {}", e.message()))
@@ -86,14 +86,6 @@ fn monitor(output: &[u16]) -> String {
     }
 }
 
-/// A number for a display that no other has and that it always gets again.
-/// FNV-1a.
-fn number(of: &str) -> u32 {
-    of.bytes().fold(0x811c_9dc5, |hash, b| {
-        (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    })
-}
-
 /// The displays of the desktop that has the input now, by their outputs.
 pub fn displays() -> Result<Vec<Display>, Error> {
     follow()?;
@@ -105,12 +97,18 @@ pub fn displays() -> Result<Vec<Display>, Error> {
     if !ok.as_bool() || found.is_empty() {
         return Err(Error::Failed("there is no display".into()));
     }
+    // DISPLAY10 comes after DISPLAY9.
+    found.sort_by_key(|m| {
+        let name = name(&m.szDevice);
+        (name.len(), name)
+    });
+    let known_by: Vec<String> = found.iter().map(|m| monitor(&m.szDevice)).collect();
     let mut displays: Vec<Display> = found
         .iter()
         .map(|m| {
             let r = m.monitorInfo.rcMonitor;
             Display {
-                id: number(&monitor(&m.szDevice)),
+                id: 0,
                 name: name(&m.szDevice),
                 x: r.left,
                 y: r.top,
@@ -120,15 +118,7 @@ pub fn displays() -> Result<Vec<Display>, Error> {
             }
         })
         .collect();
-    // DISPLAY10 comes after DISPLAY9.
-    displays.sort_by(|a, b| (a.name.len(), &a.name).cmp(&(b.name.len(), &b.name)));
-    // Those Windows does not tell apart go by their output, and no number is
-    // the one that stands for the primary display.
-    for i in 0..displays.len() {
-        while displays[i].id == 0 || displays[..i].iter().any(|d| d.id == displays[i].id) {
-            displays[i].id = number(&format!("{} {}", displays[i].name, displays[i].id));
-        }
-    }
+    tell_apart(&mut displays, &known_by);
     Ok(displays)
 }
 

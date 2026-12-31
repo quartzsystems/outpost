@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle};
 use window::{Keyboard, Pressed};
 use windows_sys::{
     Win32::{
@@ -42,6 +43,15 @@ use windows_sys::{
     },
     w,
 };
+
+/// Windows has one place for windows.
+struct Here;
+
+impl HasDisplayHandle for Here {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(DisplayHandle::windows())
+    }
+}
 
 fn pump(lasts: Duration) {
     let until = Instant::now() + lasts;
@@ -164,7 +174,10 @@ fn the_hook_has_no_keys_while_its_own_program_asks_for_raw_input() {
     assert_eq!(unsafe { GetForegroundWindow() }, window, "{front:?}");
 
     let (say, keys) = channel();
-    let keyboard = Keyboard::new(window as isize, move |p| say.send(p).unwrap()).unwrap();
+    let keyboard = Keyboard::new(Box::new(Here), window as isize, move |p| {
+        say.send(p).unwrap()
+    })
+    .unwrap();
     assert_eq!(heard(window, &keys, 0), 0, "nothing is taken yet");
     keyboard.take(true);
     let without = heard(window, &keys, 0);
@@ -178,7 +191,7 @@ fn the_hook_has_no_keys_while_its_own_program_asks_for_raw_input() {
     assert_eq!((without, beside, after), (2, 0, 2));
     // What a session on this very computer types does not go around in circles.
     assert_eq!(heard(window, &keys, input::MARK), 0);
-    assert!(keyboard.unasked_for() < Duration::from_secs(5));
+    assert!(!keyboard.is_deaf());
     drop(keyboard);
     unsafe { DestroyWindow(window) };
 }

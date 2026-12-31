@@ -4266,6 +4266,8 @@ export interface components {
              *     seconds.
              */
             link: string;
+            /** @description The viewers to be had from this server, for whoever has none yet. */
+            viewers: components["schemas"]["ViewerDownload"][];
         };
         NewTerminal: {
             /**
@@ -5952,6 +5954,19 @@ export interface components {
         ViewDensity: "compact" | "normal" | "comfortable";
         /** @enum {string} */
         ViewOperator: "is" | "is_not" | "contains" | "does_not_contain" | "starts_with" | "is_empty" | "is_not_empty" | "equal" | "not_equal" | "less" | "greater" | "before" | "after" | "last_hours" | "last_days" | "never" | "any_of" | "none_of" | "yes" | "no";
+        /** @description A viewer to download from this server. */
+        ViewerDownload: {
+            format: components["schemas"]["ViewerFormat"];
+            /** @description Its address on this server, without a session. */
+            path: string;
+            /** @description `windows`, `macos` or `linux`. */
+            system: string;
+        };
+        /**
+         * @description How a viewer comes.
+         * @enum {string}
+         */
+        ViewerFormat: "file" | "deb" | "rpm" | "dmg";
         /** @enum {string} */
         VolumeScope: "all" | "system" | "named";
         VolumeUseView: {

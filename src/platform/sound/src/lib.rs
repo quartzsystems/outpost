@@ -8,6 +8,8 @@
 //! Always two channels at 48 kHz, in pieces of 20 ms.
 
 mod codec;
+#[cfg(target_os = "linux")]
+mod linux;
 mod queue;
 #[cfg(windows)]
 mod windows;
@@ -21,6 +23,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(target_os = "linux")]
+pub use linux::{Player, can_listen, listen};
 #[cfg(windows)]
 pub use windows::{Player, can_listen, listen};
 
@@ -65,24 +69,24 @@ fn now_us() -> i64 {
     since.map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 const NOT_YET: &str = "sound cannot be heard on this system yet";
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn can_listen() -> Result<(), Error> {
     Err(Error(NOT_YET.into()))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn listen() -> Result<Box<dyn Source>, Error> {
     Err(Error(NOT_YET.into()))
 }
 
 /// Plays what is in a queue, for as long as it is there.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct Player;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Player {
     pub fn open(_queue: Arc<std::sync::Mutex<Queue>>) -> Result<Self, Error> {
         Err(Error(NOT_YET.into()))

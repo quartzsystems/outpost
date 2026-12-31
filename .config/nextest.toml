@@ -7,12 +7,12 @@
 # for would wait for each other, and for longer than a session is held.
 [test-groups]
 sessions = { max-threads = 6 }
-# Those that take the mouse and the keyboard, where they may: there is one of each.
+# Those that take the screen, the mouse and the keyboard, where they may: there is one of each.
 hands = { max-threads = 1 }
 
 # The first that fits is the one that counts.
 [[profile.default.overrides]]
-filter = 'package(input) or package(window) or (package(api) and binary(remote_window))'
+filter = 'package(input) or package(window) or (package(capture) and binary(x11)) or (package(api) and binary(remote_window))'
 test-group = "hands"
 
 [[profile.default.overrides]]

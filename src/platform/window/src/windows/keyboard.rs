@@ -30,7 +30,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{Error, Held, Pressed};
+use crate::{Display, Error, Held, Pressed};
 
 /// The code of the Ctrl that Windows makes up before the right Alt, on
 /// keyboards where that is AltGr. The device makes up its own.
@@ -39,6 +39,9 @@ const NUM_LOCK: u16 = 0x45;
 /// How often to look whether the window was left with keys held: when this
 /// computer is locked, nothing says so.
 const LOOK_EVERY_MS: u32 = 200;
+/// A key that arrives in a window so long after Windows last asked about one
+/// was not asked about.
+const UNASKED: Duration = Duration::from_secs(2);
 
 struct Hook {
     window: HWND,
@@ -158,7 +161,11 @@ pub struct Keyboard {
 impl Keyboard {
     /// `window` is its handle. `tell` is called on the hook's thread and must
     /// return at once.
-    pub fn new(window: isize, tell: impl Fn(Pressed) + Send + 'static) -> Result<Self, Error> {
+    pub fn new(
+        _display: Display,
+        window: isize,
+        tell: impl Fn(Pressed) + Send + 'static,
+    ) -> Result<Self, Error> {
         let taken = Arc::new(AtomicBool::new(false));
         let (say, said) = mpsc::channel();
         let asked = Arc::new(AtomicU64::new(ticks()));
@@ -218,11 +225,17 @@ impl Keyboard {
         self.taken.load(Ordering::Acquire)
     }
 
-    /// How long Windows has not asked about any key. If one arrives in a window
-    /// meanwhile, it no longer asks at all: it drops a hook that was too slow
-    /// once, and says nothing.
-    pub fn unasked_for(&self) -> Duration {
-        Duration::from_millis(ticks().saturating_sub(self.asked.load(Ordering::Relaxed)))
+    /// Whether a key that has just arrived in a window shows that there has to
+    /// be another of these: Windows drops a hook that was too slow once, and says
+    /// nothing. It asks about each key before it arrives anywhere.
+    pub fn is_deaf(&self) -> bool {
+        let silent = ticks().saturating_sub(self.asked.load(Ordering::Relaxed));
+        Duration::from_millis(silent) > UNASKED
+    }
+
+    /// Why the system keeps some keys although they are taken.
+    pub fn kept(&self) -> Option<&'static str> {
+        None
     }
 }
 

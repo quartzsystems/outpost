@@ -15,6 +15,8 @@ mod decode;
 mod draw;
 mod hearing;
 mod home;
+mod kept;
+mod keys;
 mod pane;
 mod place;
 mod prints;

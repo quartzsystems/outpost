@@ -19,6 +19,7 @@ mod credentials;
 mod desktop;
 mod relay;
 mod sessions;
+mod viewers;
 
 use std::{sync::Arc, time::Duration};
 
@@ -26,12 +27,11 @@ use authz::{Action, Resource};
 use axum::{
     Json, Router,
     extract::{FromRef, State, WebSocketUpgrade, ws::rejection::WebSocketUpgradeRejection},
-    http::header,
     response::Response,
     routing::get,
 };
 use http::{
-    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    ApiResult, ClientIp, CurrentSession, Problem,
     agents::{Agents, record_command_refused, record_update_problem, short},
     commands::CommandKeys,
     files::AgentFiles,
@@ -39,7 +39,6 @@ use http::{
 };
 use model::AgentKind;
 use serde::Serialize;
-use signing::manifest::{System, file_name};
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use wire::agent_message::Body;
@@ -165,21 +164,7 @@ where
     S: Clone + Send + Sync + 'static,
     Remote: FromRef<S>,
 {
-    Router::new().route("/download/viewer/windows", get(viewer))
-}
-
-async fn viewer(State(remote): State<Remote>) -> ApiResult<Response> {
-    let mut response = remote
-        .files
-        .send(&file_name(sessions::VIEWER, System::Windows))
-        .await
-        .ok_or_else(|| ApiError::not_found("This server has no viewer to download."))?
-        .map_err(ApiError::internal)?;
-    response.headers_mut().insert(
-        header::CONTENT_DISPOSITION,
-        header::HeaderValue::from_static("attachment; filename=\"outpost-viewer.exe\""),
-    );
-    Ok(response)
+    Router::new().route("/download/viewer/{which}", get(viewers::download))
 }
 
 /// The WebSocket `outpost-remote-agent` keeps open. Binary Protobuf messages,

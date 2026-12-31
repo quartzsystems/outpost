@@ -70,9 +70,11 @@ given_agents() {
       cp "$1/$file" "$AGENTS/"
     done
   done
-  file=outpost-viewer-windows-x86_64.exe
-  [ -s "$1/$file" ] || die "$1/$file is missing"
-  cp "$1/$file" "$AGENTS/"
+  # There is none for macOS yet: see docs/releasing.md.
+  for file in outpost-viewer-windows-x86_64.exe outpost-viewer-linux-x86_64{,.deb,.rpm}; do
+    [ -s "$1/$file" ] || die "$1/$file is missing"
+    cp "$1/$file" "$AGENTS/"
+  done
   cp "$1/manifest.json" "$1/manifest.sig" "$AGENTS/"
 }
 

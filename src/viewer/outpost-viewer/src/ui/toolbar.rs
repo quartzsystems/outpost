@@ -24,6 +24,7 @@ use super::{
     theme,
 };
 use crate::{
+    keys::{CHORDS, Chord},
     pane::Shows,
     place::{Area, Desk, STEPS, Zoom, place},
     prints::PrintWish,
@@ -89,6 +90,8 @@ pub enum Wish {
     OpenPage,
     SecureAttention,
     LockScreen,
+    /// Press these keys, which this computer's desktop keeps.
+    Press(Chord),
     /// Type what is on this computer's clipboard.
     TypeClipboard,
     /// Restart the device, in safe mode or not.
@@ -124,6 +127,9 @@ pub struct About<'a> {
     pub quality: Quality,
     pub sessions: &'a LogonSessions,
     pub suspended: bool,
+    /// This computer's desktop keeps some keys although the device has the
+    /// keyboard.
+    pub keeps_keys: bool,
     /// Whoever sits here may restart the device.
     pub may_restart: bool,
     /// As the device said last.
@@ -237,6 +243,7 @@ pub fn show(
         Some(
             Wish::SecureAttention
                 | Wish::LockScreen
+                | Wish::Press(_)
                 | Wish::TypeClipboard
                 | Wish::Restart(_)
                 | Wish::Credentials(CredentialsWish::Prompt | CredentialsWish::Send)
@@ -306,6 +313,18 @@ fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wis
         about.typed(Can::SendCredentials),
     );
     wish = wish.or(credentials.map(Wish::Credentials));
+    if about.keeps_keys {
+        heading(ui, "Send Keys This Desktop Keeps");
+        let cannot = match about.typed(Can::Control) {
+            Does::Not(why) => why,
+            _ => "",
+        };
+        for (label, chord) in CHORDS {
+            if entry(ui, label, "", false, cannot) {
+                wish = Some(Wish::Press(chord));
+            }
+        }
+    }
     heading(ui, "Switches");
     ui.horizontal(|ui| {
         let suspended = Does::Switch(about.suspended);
@@ -593,6 +612,7 @@ mod tests {
                 quality: Quality::High,
                 sessions: &sessions,
                 suspended: false,
+                keeps_keys: false,
                 may_restart: true,
                 switches: &[],
                 files: &files,
@@ -669,6 +689,7 @@ mod tests {
                 quality: Quality::High,
                 sessions: &sessions,
                 suspended: false,
+                keeps_keys: false,
                 may_restart: true,
                 switches: &[],
                 files: &files,
@@ -727,6 +748,7 @@ mod tests {
         time: f64,
         abilities: Abilities,
         switches: Vec<SwitchState>,
+        keeps_keys: bool,
         wish: Option<Wish>,
     }
 
@@ -741,6 +763,7 @@ mod tests {
                 time: 0.0,
                 abilities: able(),
                 switches: Vec::new(),
+                keeps_keys: false,
                 wish: None,
             }
         }
@@ -760,6 +783,7 @@ mod tests {
                 quality: Quality::High,
                 sessions: &sessions,
                 suspended: false,
+                keeps_keys: self.keeps_keys,
                 may_restart: true,
                 switches: &self.switches,
                 files: &files,
@@ -886,6 +910,16 @@ mod tests {
         let mut hand = Hand::new();
         hand.abilities = all_but(&[(Can::SecureAttention, "A Mac has none.")]);
         assert_eq!(hand.click("Lock Screen"), Some(Wish::LockScreen));
+    }
+
+    #[test]
+    fn keys_that_the_desktop_keeps_are_sent_from_here() {
+        let mut hand = Hand::new();
+        hand.keeps_keys = true;
+        let (label, chord) = CHORDS[0];
+        assert_eq!(hand.click(label), Some(Wish::Press(chord)));
+        hand.abilities = all_but(&[(Can::Control, "It is only shown.")]);
+        assert_eq!(hand.click(label), None);
     }
 
     /// The middle of an icon of the toolbar.

@@ -5,13 +5,24 @@
 //! The clipboard: what is copied from now on, and putting something there. Also
 //! one that belongs to nobody.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
+use raw_window_handle::HasDisplayHandle;
+
+#[cfg(target_os = "linux")]
+pub use linux::{open, open_for};
 #[cfg(windows)]
-pub use windows::{open, text};
+pub use windows::open;
+
+use crate::Error;
 
 /// More text than this is not passed on, in bytes.
 pub const MOST: usize = 1 << 20;
@@ -47,6 +58,36 @@ pub enum Put {
 /// there through this.
 pub trait Clipboard: Send {
     fn put(&self, what: Put);
+    /// What is on it now, for somebody who asked for that; `None` if that is
+    /// neither text nor a picture.
+    fn read(&self) -> Result<Option<Copied>, Error>;
+}
+
+/// Files were dropped onto a window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dropped {
+    /// The window, as an address to compare.
+    pub window: isize,
+    /// Where, in the window's own units.
+    pub x: f64,
+    pub y: f64,
+    pub files: Vec<PathBuf>,
+}
+
+pub type Fell = Box<dyn Fn(Dropped) + Send>;
+/// What windows are on.
+pub type Display = Box<dyn HasDisplayHandle + Send>;
+
+/// For a program with windows on this display. Where files that are dropped
+/// onto those come the same way as what is copied, they are told as well.
+#[cfg(not(target_os = "linux"))]
+pub fn open_for(_display: Display, hear: Hear, _fell: Fell) -> Result<Box<dyn Clipboard>, Error> {
+    open(hear)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn open(_hear: Hear) -> Result<Box<dyn Clipboard>, Error> {
+    Err(Error("it cannot be used on this system yet".into()))
 }
 
 /// A clipboard for tests, whose clones are the same one.
@@ -120,6 +161,11 @@ impl Clipboard for Listening {
             Put::Text(text) => inside.text = text,
             Put::Picture(png) => inside.picture = png,
         }
+    }
+
+    fn read(&self) -> Result<Option<Copied>, Error> {
+        let text = self.0.text();
+        Ok((!text.is_empty()).then_some(Copied::Text(text)))
     }
 }
 

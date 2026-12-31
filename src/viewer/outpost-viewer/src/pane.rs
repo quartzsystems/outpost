@@ -87,6 +87,8 @@ pub struct Scene<'a> {
     pub sessions: &'a LogonSessions,
     /// This computer's mouse and keyboard are its own.
     pub suspended: bool,
+    /// This computer's desktop keeps some keys for itself.
+    pub keeps_keys: bool,
     pub may_restart: bool,
     pub switches: &'a [SwitchState],
     pub cursors: &'a HashMap<u32, CursorMoved>,
@@ -125,10 +127,8 @@ pub struct Pane {
     canvas: Canvas,
     context: egui::Context,
     pub input: egui_winit::State,
-    #[cfg(windows)]
     pub keyboard: Option<window::Keyboard>,
-    /// Windows had stopped to ask about keys, and has not asked since.
-    #[cfg(windows)]
+    /// The system had stopped to ask about keys, and has not asked since.
     pub deaf: bool,
     pub strip: Strip,
     /// Credentials that are asked for.
@@ -188,9 +188,7 @@ impl Pane {
             window,
             context,
             input,
-            #[cfg(windows)]
             keyboard: None,
-            #[cfg(windows)]
             deaf: false,
             form: None,
             strip: Strip::default(),
@@ -389,6 +387,7 @@ impl Pane {
                         quality: scene.quality,
                         sessions: scene.sessions,
                         suspended: scene.suspended,
+                        keeps_keys: scene.keeps_keys,
                         may_restart: scene.may_restart,
                         switches: scene.switches,
                         files: scene.files,

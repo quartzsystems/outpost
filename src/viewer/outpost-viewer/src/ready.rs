@@ -35,9 +35,15 @@ pub fn show(ready: Result<Ready, String>) -> Result<ExitCode, String> {
         Ok(ready) => (
             "The viewer is ready".to_owned(),
             format!(
-                "Go back to Outpost and choose Remote Desktop again: links open here from now on. \
-                 The viewer is stored at {}; the file you downloaded is not needed any more.",
-                ready.place.display()
+                "Go back to Outpost and choose Remote Desktop again: links open here from now on.{}",
+                if ready.moved {
+                    format!(
+                        " The viewer is stored at {}; the file you downloaded is not needed any more.",
+                        ready.place.display()
+                    )
+                } else {
+                    String::new()
+                }
             ),
             ExitCode::SUCCESS,
         ),
@@ -61,16 +67,14 @@ pub fn show(ready: Result<Ready, String>) -> Result<ExitCode, String> {
 
 impl Small {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let attributes = Window::default_attributes()
-            .with_title("Outpost Viewer")
-            .with_window_icon(home::icon())
+        let attributes = home::window("Outpost Viewer")
             .with_inner_size(LogicalSize::new(460.0, 300.0))
             .with_resizable(false);
         let window = event_loop
             .create_window(attributes)
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
-        let (gpu, surface) = Gpu::new(&window)?;
+        let (gpu, surface) = Gpu::new(&window, &event_loop.owned_display_handle())?;
         let size = window.inner_size();
         let canvas = Canvas::new(Rc::new(gpu), surface, size.width, size.height);
         let context = egui::Context::default();

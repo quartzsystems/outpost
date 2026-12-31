@@ -5,21 +5,17 @@
 //! Share My Desktop: a monitor or a window of this computer, shown at the
 //! device.
 
-#[cfg(windows)]
 use std::{
     thread,
     time::{Duration, Instant},
 };
 
 use capture::Offer;
-#[cfg(windows)]
 use capture::{Device, Shared, Source};
 
 /// How often a viewer looks whether any of them shares.
-#[cfg(windows)]
 pub const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// All have their windows left out within this time.
-#[cfg(windows)]
 const ALL_LEFT_OUT: Duration = Duration::from_millis(500);
 
 /// What can be shared, and what is.
@@ -39,14 +35,12 @@ pub enum ShareWish {
 }
 
 /// Something of this computer's own screen.
-#[cfg(windows)]
 pub struct Own {
     what: Shared,
     since: Instant,
     _sharing: window::Sharing,
 }
 
-#[cfg(windows)]
 impl Own {
     pub fn new(what: Shared) -> Result<Self, String> {
         Ok(Self {
@@ -57,7 +51,6 @@ impl Own {
     }
 }
 
-#[cfg(windows)]
 impl client::share::Screen for Own {
     fn open(&self) -> Result<Box<dyn Source>, capture::Error> {
         thread::sleep(ALL_LEFT_OUT.saturating_sub(self.since.elapsed()));

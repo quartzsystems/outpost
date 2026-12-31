@@ -6,13 +6,26 @@
 //! anywhere: every key while it shows a device, and decoded pictures without
 //! a way through memory.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+
+#[cfg(target_os = "linux")]
+pub use linux::{
+    find::{Found, in_front, pointer_in, windows_of},
+    keyboard::Keyboard,
+    open::{open_address, reveal},
+    print::print,
+    shares::{Sharing, is_shared, leave_out},
+};
 #[cfg(windows)]
 pub use windows::{
     find::{Found, in_front, pointer_in, windows_of},
     keyboard::Keyboard,
+    open::{open_address, reveal},
     pictures::{Opener, Writer, share},
     print::print,
     shares::{Sharing, is_shared, leave_out},
@@ -22,6 +35,26 @@ pub use windows::{
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct Error(pub String);
+
+/// What a window is on.
+pub type Display = Box<dyn HasDisplayHandle + Send>;
+
+/// Whether all keys come to a window as they do to any program's, and
+/// [`Keyboard`] has only those that the desktop would keep. If not, it tells of
+/// all of them.
+pub const KEYS_COME_TO_WINDOWS: bool = !cfg!(windows);
+
+/// What the system calls a window, for the functions here.
+pub fn handle(window: &impl HasWindowHandle) -> Option<isize> {
+    #[allow(clippy::cast_possible_wrap)]
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        RawWindowHandle::Xlib(w) => isize::try_from(w.window).ok(),
+        RawWindowHandle::Wayland(w) => Some(w.surface.as_ptr() as isize),
+        RawWindowHandle::AppKit(w) => Some(w.ns_view.as_ptr() as isize),
+        _ => None,
+    }
+}
 
 /// What the keyboard does while it is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,8 +80,9 @@ pub struct Held(std::collections::BTreeSet<(u16, bool)>);
 const CTRL: u16 = 0x1d;
 const ALT: u16 = 0x38;
 const SHIFTS: [u16; 2] = [0x2a, 0x36];
-/// Without a code of its own, Windows says which key the letter is.
-const Q: u32 = 0x51;
+/// Without a code of its own, the system says which key the letter is: this is
+/// Windows' own name for it.
+pub const Q: u32 = 0x51;
 
 impl Held {
     /// A key went down or up while the window has the keyboard; `letter` is
