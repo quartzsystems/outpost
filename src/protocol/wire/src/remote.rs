@@ -196,6 +196,12 @@ impl Abilities {
         }
     }
 
+    /// Whether the device has yet to say this. One begins with what its service
+    /// knows, and its first picture may be there before the rest.
+    pub fn is_unsaid(&self, can: Can) -> bool {
+        !self.list.is_empty() && !self.list.iter().any(|a| a.can() == can)
+    }
+
     /// With this list, and what it says to older viewers.
     #[must_use]
     pub fn with(self, list: Vec<Ability>) -> Self {
@@ -298,6 +304,8 @@ mod tests {
         assert_eq!(new.unavailable(Can::Files), None);
         assert_eq!(new.unavailable(Can::ShowScreen), Some("No."));
         assert_eq!(new.unavailable(Can::Screenshots), Some(NOT_SAID));
+        assert!(new.is_unsaid(Can::Screenshots) && !new.is_unsaid(Can::ShowScreen));
+        assert!(!old.is_unsaid(Can::Screenshots));
     }
 
     #[test]

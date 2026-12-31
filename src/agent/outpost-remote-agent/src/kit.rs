@@ -6,6 +6,7 @@
 
 use std::{
     sync::{Arc, Mutex, MutexGuard},
+    thread,
     time::Duration,
 };
 
@@ -55,9 +56,7 @@ pub trait Kit: Send + Sync {
     fn can(&self, what: Can) -> Result<(), String>;
     /// What of the technician's own screen it can decode. It may take a while.
     fn decodes(&self) -> Vec<Codec> {
-        let h264 = video::decoder(video::Codec::H264, 1280, 720, None, false).is_ok();
-        let h264 = h264.then_some(Codec::H264);
-        h264.into_iter().chain([Codec::Tiles]).collect()
+        decoded_here()
     }
     fn input(&self) -> Box<dyn Input + Send>;
     /// Locks the screen, where keys do that, see `Stage::lock_is_keys`.
@@ -107,6 +106,12 @@ pub const HELPERS: [Can; 13] = [
     Can::Screenshots,
     Can::H264,
 ];
+
+fn decoded_here() -> Vec<Codec> {
+    let h264 = video::decoder(video::Codec::H264, 1280, 720, None, false).is_ok();
+    let h264 = h264.then_some(Codec::H264);
+    h264.into_iter().chain([Codec::Tiles]).collect()
+}
 
 /// What a helper with this kit can do.
 pub fn listed(kit: &dyn Kit) -> Vec<Ability> {
@@ -201,6 +206,8 @@ pub struct Holds {
     pub cover: Option<Lost>,
     /// What it cannot do, and why.
     pub cannot: Vec<(Can, String)>,
+    /// How long it takes to find out what it can do.
+    pub finds_out_in: Duration,
     /// The window that shows the technician's screen.
     pub board: Option<Seen>,
     /// What the screen asks somebody who signs in.
@@ -309,6 +316,12 @@ impl Kit for Pretend {
         let held = self.held.get();
         let why = held.cannot.iter().find(|(can, _)| *can == what);
         why.map_or(Ok(()), |(_, why)| Err(why.clone()))
+    }
+
+    fn decodes(&self) -> Vec<Codec> {
+        let takes = self.held.get().finds_out_in;
+        thread::sleep(takes);
+        decoded_here()
     }
 
     fn input(&self) -> Box<dyn Input + Send> {

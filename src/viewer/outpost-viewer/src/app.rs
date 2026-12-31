@@ -524,6 +524,12 @@ impl App {
         }
     }
 
+    /// Whether it is worth asking the device for this: it can, or has not said yet
+    /// whether it can.
+    fn may(&self, can: Can) -> bool {
+        self.state == State::Joined && (self.cannot(can).is_none() || self.abilities.is_unsaid(can))
+    }
+
     /// Asks the device for all of this from now on, if it is anything new.
     fn ask(&mut self, wanted: StartStream) {
         if wanted != self.wanted {
@@ -1063,7 +1069,7 @@ impl App {
         let at = self.dropped_at.take();
         let pane = at.and_then(|(id, _)| self.panes.iter().find(|p| p.window.id() == id));
         let pixel = pane.zip(at).and_then(|(p, (_, at))| p.pixel_at(at));
-        let can = self.state == State::Joined && self.cannot(Can::DropTargets).is_none();
+        let can = self.may(Can::DropTargets);
         let Some((display, x, y)) = pixel.filter(|_| can) else {
             let on = pane
                 .zip(at)
@@ -1292,7 +1298,7 @@ impl App {
             Copied::TooLarge if shared => {
                 self.say_notice("What was copied is larger than 1 MB, so it is not shared.");
             }
-            Copied::Picture(png) if shared && self.cannot(Can::ClipboardPictures).is_none() => {
+            Copied::Picture(png) if shared && self.may(Can::ClipboardPictures) => {
                 let _ = self.say.send(Command::CopyPicture(png));
             }
             Copied::PictureTooLarge if shared => {

@@ -157,7 +157,8 @@ mod tests {
 
     use super::*;
 
-    const SOON: Duration = Duration::from_secs(20);
+    /// PowerShell has taken more than 20 seconds to start on a busy computer.
+    const SOON: Duration = Duration::from_secs(60);
     const SIZE: Size = Size {
         columns: 100,
         rows: 30,

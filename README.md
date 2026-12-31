@@ -11,8 +11,8 @@ It runs on your own server as a single service backed by PostgreSQL, and install
 a native package on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux (x86_64). Agents
 run on Windows, macOS and Linux, the remote desktop viewer on Windows and Linux.
 
-Outpost is in early development. Patching covers Windows so far, and remote desktop is not
-built yet.
+Outpost is in early development. Patching covers Windows so far, and remote desktop shows
+Windows and Linux devices; macOS is built and tested, but not switched on yet.
 
 ## Install
 

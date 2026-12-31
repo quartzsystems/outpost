@@ -4,7 +4,7 @@ Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
 `docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md`, `docs/R0.md` to
-`docs/R2A.md` and `docs/UI1.md` the ones after it;
+`docs/R2A.md`, `docs/R3.md` and `docs/UI1.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
 Do not use the names "ConnectWise", "ScreenConnect", "IT Glue" or "Kaseya", their

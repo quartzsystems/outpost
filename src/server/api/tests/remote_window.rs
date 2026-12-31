@@ -263,6 +263,8 @@ async fn drops(pool: PgPool, program: &str, dir: &Path, below: Below) -> Person 
     fs::write(dir.join("a.txt"), "dropped").unwrap();
     real.stage.has_files_in(&dir.join("device"));
     real.held.get().below = Some(Arc::new(move |_, _| below.clone()));
+    // There is a picture before the device has said that it knows what is below.
+    real.held.get().finds_out_in = Duration::from_secs(2);
     let file = dir.join("a.txt");
     Person::uses(real, program, &["--drop", file.to_str().unwrap()]).await
 }

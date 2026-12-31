@@ -44,6 +44,8 @@ All notable changes to Outpost are recorded here. Add entries under
   **File Transfer** panel.
 - Files dropped onto the picture go to the desktop, the folder's window or the folder's icon
   they are dropped on, without asking for the folder first.
+- A picture copied in the first moment of a session is shared, also before the device has said
+  what it can do.
 - A file that was being sent when the connection was lost could now and then fail once it
   was back.
 - `OUTPOST_LOG=debug` has the agents write more to their log, and `OUTPOST_LOG_FILE` has
