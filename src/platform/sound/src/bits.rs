@@ -26,6 +26,8 @@ pub struct Bits {
     checked: Instant,
     /// When there was last something.
     came: Instant,
+    /// See [`ENDS_AFTER`].
+    ends_after: Duration,
     /// When the first of these was played.
     begins_us: i64,
     samples: Vec<i16>,
@@ -35,12 +37,13 @@ impl Bits {
     pub fn source(
         bits: Receiver<Bit>,
         check: impl FnMut() -> Result<(), Error> + 'static,
-    ) -> Box<dyn Source> {
+    ) -> Box<Self> {
         Box::new(Self {
             bits,
             check: Box::new(check),
             checked: Instant::now(),
             came: Instant::now(),
+            ends_after: ENDS_AFTER,
             begins_us: 0,
             samples: Vec::new(),
         })
@@ -61,7 +64,7 @@ impl Source for Bits {
                 self.checked = Instant::now();
                 (self.check)()?;
             }
-            if !self.samples.is_empty() && self.came.elapsed() > ENDS_AFTER {
+            if !self.samples.is_empty() && self.came.elapsed() > self.ends_after {
                 let whole = self.samples.len().next_multiple_of(PIECE);
                 self.samples.resize(whole, 0);
             }
@@ -78,7 +81,7 @@ impl Source for Bits {
             if left.is_zero() {
                 return Ok(None);
             }
-            match self.bits.recv_timeout(left.min(ENDS_AFTER)) {
+            match self.bits.recv_timeout(left.min(self.ends_after)) {
                 Ok((at, samples)) => {
                     if self.samples.is_empty() {
                         self.begins_us = at - lasts_us(samples.len());
@@ -106,20 +109,24 @@ mod tests {
     #[test]
     fn bits_become_whole_pieces() {
         let (say, bits) = mpsc::channel();
+        // However late a busy computer wakes this up, nothing ends by itself yet.
         let mut source = Bits::source(bits, || Ok(()));
+        source.ends_after = Duration::from_secs(3600);
         let short = Duration::from_millis(5);
+        let long = Duration::from_secs(10);
         assert_eq!(source.next(short).unwrap(), None);
         say.send((10_000, vec![1; PIECE / 2])).unwrap();
         assert_eq!(source.next(short).unwrap(), None);
         say.send((20_000, vec![2; PIECE])).unwrap();
-        let piece = source.next(short).unwrap().unwrap();
+        let piece = source.next(long).unwrap().unwrap();
         assert_eq!((piece.captured_us, piece.samples.len()), (0, PIECE));
         assert_eq!((piece.samples[0], piece.samples[PIECE - 1]), (1, 2));
         // The rest is played out once nothing follows.
-        let piece = source.next(ENDS_AFTER * 4).unwrap().unwrap();
+        source.ends_after = short;
+        let piece = source.next(long).unwrap().unwrap();
         assert_eq!(piece.captured_us, 20_000);
         assert_eq!((piece.samples[0], piece.samples[PIECE - 1]), (2, 0));
         drop(say);
-        assert!(source.next(short).is_err());
+        assert!(source.next(long).is_err());
     }
 }

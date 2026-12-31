@@ -482,7 +482,9 @@ monitoring() {
   while [ "$(($(date +%s) % 60))" -lt 10 ] || [ "$(($(date +%s) % 60))" -gt 35 ]; do sleep 1; done
   kill_agent
   alerts 90 open Away 'length == 1' "the server notices that it is away"
-  call GET "/rmm/alerts?device_id=$id&status=closed" | jq -e '.items | length == 1' > /dev/null ||
+  # Only of this check: on a disk that is nearly full, one of the policy before was closed too.
+  call GET "/rmm/alerts?device_id=$id&status=closed" |
+    jq -e '[.items[] | select(.check == "Filled")] | length == 1' > /dev/null ||
     fail "an alert came through without a connection"
   while [ $((SECONDS - left)) -lt "$OUTAGE" ]; do sleep 1; done
   local back_at
