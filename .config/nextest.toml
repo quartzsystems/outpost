@@ -8,11 +8,12 @@
 [test-groups]
 sessions = { max-threads = 6 }
 # Those that take the screen, the mouse and the keyboard, where they may: there is one of each.
+# The one of the printer opens a window, which takes the keyboard.
 hands = { max-threads = 1 }
 
 # The first that fits is the one that counts.
 [[profile.default.overrides]]
-filter = 'package(input) or package(window) or (package(outpost-remote-agent) and binary(helper)) or (package(capture) and binary(x11)) or (package(api) and binary(/^remote_(window|desktop)$/))'
+filter = 'package(input) or package(window) or (package(service) and binary(printer)) or (package(outpost-remote-agent) and binary(helper)) or (package(capture) and binary(x11)) or (package(api) and binary(/^remote_(window|desktop)$/))'
 test-group = "hands"
 
 [[profile.default.overrides]]
