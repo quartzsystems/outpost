@@ -45,6 +45,9 @@ All notable changes to Outpost are recorded here. Add entries under
   was back.
 - `OUTPOST_LOG=debug` has the agents write more to their log, and `OUTPOST_LOG_FILE` has
   the viewer write one.
+- A device says what it can do in a remote session and why not, and whether its screen can
+  be shown at all. The **Remote** menu, the device's page and the viewer give that reason
+  instead of offering something that fails.
 - The install script says what to set when the reverse proxy is on another machine, and
   how to let it through `firewalld` where that is running.
 

@@ -354,6 +354,7 @@ fn named(who: Who, what: What) -> Option<&'static str> {
         (Who::Device, What::StayAwake) => "stay_awake",
         (Who::Device, What::ShareClipboard) => "share_clipboard",
         (Who::Device, What::SecureAttention) => "secure_attention",
+        (Who::Device, What::LockScreen) => "lock_screen",
         (Who::Device, What::TypeClipboard) => "type_clipboard",
         (Who::Device, What::Printing) => "printing",
         (Who::Device, What::Printed) => "printed",

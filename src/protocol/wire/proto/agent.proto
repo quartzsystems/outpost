@@ -11,6 +11,8 @@ syntax = "proto3";
 
 package outpost.agent.v1;
 
+import "remote.proto";
+
 message ServerMessage {
   oneof body {
     Challenge challenge = 1;
@@ -65,6 +67,7 @@ message AgentMessage {
     RemoteTicket remote_ticket = 19;
     CredentialsKept credentials_kept = 20;
     UninstallState uninstall_state = 21;
+    RemoteDesktop remote_desktop = 22;
   }
 }
 
@@ -966,4 +969,35 @@ message ForgetStored {
 // whenever that has changed. Never what they are.
 message CredentialsKept {
   repeated string user_ids = 1;
+}
+
+// Whether the device's screen can be shown, and what can be done in a session:
+// when the agent has started, and whenever that has changed. An older agent
+// does not say it.
+message RemoteDesktop {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_READY = 1;
+    // There is no desktop to show.
+    STATE_NO_DESKTOP = 2;
+    // Somebody has to allow it in the device's settings first (`missing`).
+    STATE_NEEDS_PERMISSION = 3;
+    // Somebody at the device is asked when a session begins.
+    STATE_NEEDS_CONSENT = 4;
+    // Not as the device is now (`reason`).
+    STATE_NOT_POSSIBLE = 5;
+    // This agent has no remote desktop for its system.
+    STATE_NOT_AVAILABLE = 6;
+  }
+  enum Permission {
+    PERMISSION_UNSPECIFIED = 0;
+    PERMISSION_SCREEN_RECORDING = 1;
+    PERMISSION_ACCESSIBILITY = 2;
+  }
+  State state = 1;
+  // Also of a device that is ready and can only be looked at.
+  repeated Permission missing = 2;
+  // For people.
+  string reason = 3;
+  repeated outpost.remote.v1.Ability abilities = 4;
 }

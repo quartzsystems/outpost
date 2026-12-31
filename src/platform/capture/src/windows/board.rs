@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn it_shows_the_picture_and_says_when_it_is_closed() {
         super::super::prepare();
-        if !crate::can_share() {
+        if crate::cannot_share().is_some() {
             return;
         }
         let corner = || RECT {

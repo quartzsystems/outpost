@@ -13,10 +13,20 @@ pub use prost::Message;
 // An inventory is larger than the other messages, but few are alive at once.
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::large_enum_variant)]
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/outpost.agent.v1.rs"));
+    // As the packages are, so that one finds the other's messages.
+    pub mod agent {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/outpost.agent.v1.rs"));
+        }
+    }
+    pub mod remote {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/outpost.remote.v1.rs"));
+        }
+    }
 }
 
-pub use generated::*;
+pub use generated::agent::v1::*;
 
 pub mod remote;
 
@@ -166,7 +176,7 @@ bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlC
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
     TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket,
-    CredentialsKept, UninstallState);
+    CredentialsKept, UninstallState, RemoteDesktop);
 
 #[cfg(test)]
 mod tests {

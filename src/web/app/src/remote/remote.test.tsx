@@ -161,7 +161,30 @@ describe("Remote Desktop", () => {
 
   const without: ServerPermission[] = ["terminal.connect"];
   it.each<[string, Partial<Device>, ServerPermission[] | undefined]>([
-    ["Arrives in a later release", { os_family: "macos" }, undefined],
+    [
+      "Not available on macOS yet",
+      {
+        os_family: "macos",
+        remote_desktop: {
+          state: "not_available",
+          can_begin: false,
+          note: "Not available on macOS yet",
+        },
+      },
+      undefined,
+    ],
+    [
+      "This device has no desktop",
+      {
+        os_family: "linux",
+        remote_desktop: {
+          state: "no_desktop",
+          can_begin: false,
+          note: "This device has no desktop",
+        },
+      },
+      undefined,
+    ],
     ["You do not have the permission to connect", {}, without],
     [
       "The policy Default has Remote Access off",
@@ -176,6 +199,37 @@ describe("Remote Desktop", () => {
     expect(item.disabled).toBe(true);
     await user.hover(item.parentElement as HTMLElement);
     expect(await screen.findByText(why)).toBeTruthy();
+  });
+
+  it("says on the device's page how it stands, and what the device cannot do", async () => {
+    respond("GET", "/api/v1/remote/devices/{id}/abilities", 200, {
+      items: [
+        { can: "restart", unavailable: null },
+        { can: "safe_mode", unavailable: "Linux has no safe mode." },
+      ],
+    });
+    const page = `/devices/${String(FRONT.short_id)}`;
+    const { unmount } = renderApp(page);
+    const part = async () =>
+      within(await screen.findByRole("region", { name: "Outpost Remote Agent" }));
+    expect((await part()).getByText("Ready")).toBeTruthy();
+    expect(
+      await (await part()).findByText("Reboot to Safe Mode: Linux has no safe mode."),
+    ).toBeTruthy();
+    unmount();
+    shown = device(1, "FRONT-DESK", {
+      agents: READY,
+      os_family: "linux",
+      remote_desktop: {
+        state: "no_desktop",
+        can_begin: false,
+        note: "This device has no desktop",
+      },
+    });
+    renderApp(page);
+    expect((await part()).getByText("This device has no desktop")).toBeTruthy();
+    const help = (await part()).getByRole("link", { name: "What to do" });
+    expect(help.getAttribute("href")).toContain("#remote-desktop-on-linux");
   });
 
   it("marks a device somebody is connected to, as it happens", async () => {

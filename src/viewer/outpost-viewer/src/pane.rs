@@ -18,8 +18,8 @@ use session::timing::now_us;
 use wgpu::Surface;
 use winit::window::{Fullscreen, Window};
 use wire::remote::{
-    CredentialsState, CursorMoved, CursorShape, Display, LogonSessions, Quality, SwitchState,
-    pointer_button::Button,
+    Abilities, CredentialsState, CursorMoved, CursorShape, Display, LogonSessions, Quality,
+    SwitchState, pointer_button::Button,
 };
 
 use crate::{
@@ -95,15 +95,13 @@ pub struct Scene<'a> {
     pub notice: Option<&'a str>,
     pub numbers: &'a Numbers,
     pub files: &'a transfers::State,
-    pub no_files: Option<&'a str>,
+    pub abilities: &'a Abilities,
     pub credentials: Option<&'a CredentialsState>,
-    pub no_credentials: Option<&'a str>,
     pub device: &'a str,
     pub sharing: &'a sharing::State,
     pub no_sharing: Option<&'a str>,
     pub prints: &'a prints::State,
     pub shots: &'a shots::State,
-    pub no_shots: Option<&'a str>,
     pub shot_of: u32,
     pub facts: &'a Facts,
     pub volume: u8,
@@ -394,13 +392,12 @@ impl Pane {
                         may_restart: scene.may_restart,
                         switches: scene.switches,
                         files: scene.files,
-                        no_files: scene.no_files,
+                        abilities: scene.abilities,
+                        joined: scene.joined,
                         credentials: scene.credentials,
-                        no_credentials: scene.no_credentials,
                         sharing: scene.sharing,
                         no_sharing: scene.no_sharing,
                         shots: scene.shots,
-                        no_shots: scene.no_shots,
                         shot_of: scene.shot_of,
                         facts: scene.facts,
                         volume: scene.volume,

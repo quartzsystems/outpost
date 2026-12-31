@@ -28,7 +28,7 @@ use http::{
     devices::{authorize_in, no_such_device, readable},
     extract::{Path, Query},
 };
-use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, OsFamily, RemoteSessionId, UserId};
+use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, RemoteSessionId, UserId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use signing::{
@@ -273,7 +273,7 @@ pub struct RemoteSessionEvent {
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     /// `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
-    /// `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
+    /// `share_clipboard`, `secure_attention`, `lock_screen`, `type_clipboard`, `restart`,
     /// `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
     /// `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
     /// `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
@@ -403,7 +403,7 @@ pub async fn turned_off(
         .map(|p| p.name))
 }
 
-/// Start a remote desktop session with a Windows device that is online. Open
+/// Start a remote desktop session with a device that is online. Open
 /// the link it answers with to have the viewer join.
 #[utoipa::path(
     post,
@@ -419,7 +419,7 @@ pub async fn turned_off(
         (status = NOT_FOUND, description = "No such device",
             body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT,
-            description = "It is no Windows device (`not_supported`), its policy has Remote \
+            description = "Its screen cannot be shown (`not_possible`), its policy has Remote \
                 Access off (`remote_access_off`), its remote agent is offline (`offline`), \
                 somebody has a session with it (`in_use`), or this server has no https:// \
                 site URL (`site_url_required`)",
@@ -440,10 +440,11 @@ pub async fn create(
         device.company_id,
         no_such_device,
     )?;
-    if device.facts.os_family != OsFamily::Windows {
+    if !device.remote_desktop.can_begin() {
+        let why = device.remote_desktop.note().unwrap_or_default();
         return Err(ApiError::conflict(
-            "not_supported",
-            "Remote desktop for this system arrives in a later release.",
+            "not_possible",
+            format!("{}.", why.trim_end_matches('.')),
         ));
     }
     if let Some(policy) = turned_off(&mut conn, device.id).await? {

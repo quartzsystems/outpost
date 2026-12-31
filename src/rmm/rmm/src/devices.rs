@@ -14,7 +14,7 @@ use http::{
 };
 use model::{
     AgentKind, AgentSeen, ColumnTest, CompanyId, Device, DeviceColumn, DeviceId, DeviceViewId,
-    OffsetDateTime, SiteId,
+    OffsetDateTime, RemoteDesktopState, SiteId,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -193,6 +193,17 @@ impl From<RemoteUser> for RemoteUserView {
     }
 }
 
+/// Whether a device's screen can be shown while its remote agent is online.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemoteDesktopView {
+    pub state: RemoteDesktopState,
+    /// A session can begin: `ready` or `needs_consent`.
+    pub can_begin: bool,
+    /// Why none can, or what to know before one does; null if there is nothing.
+    #[schema(required = true)]
+    pub note: Option<String>,
+}
+
 /// A managed device.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceView {
@@ -218,6 +229,7 @@ pub struct DeviceView {
     #[schema(required = true)]
     pub last_restart: Option<OffsetDateTime>,
     pub agents: DeviceAgents,
+    pub remote_desktop: RemoteDesktopView,
     /// The address its agents last connected from.
     #[schema(required = true)]
     pub last_ip: Option<String>,
@@ -295,6 +307,11 @@ impl DeviceView {
             agents: DeviceAgents {
                 rmm: state(AgentKind::Rmm, d.rmm),
                 remote: state(AgentKind::Remote, d.remote),
+            },
+            remote_desktop: RemoteDesktopView {
+                state: d.remote_desktop.state,
+                can_begin: d.remote_desktop.can_begin(),
+                note: d.remote_desktop.note(),
             },
             name: d.facts.host_name,
             os_family: d.facts.os_family.into(),

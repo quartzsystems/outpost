@@ -178,6 +178,7 @@ enum What {
   WHAT_PRINTED = 16;
   // From the viewer, once it has the picture.
   WHAT_SCREENSHOT = 17;
+  WHAT_LOCK_SCREEN = 18;
 }
 
 // A file that went from one side to the other, as the device knows it.
@@ -250,6 +251,7 @@ message ViewerMessage {
     // How much of what travels behind the pictures has arrived.
     BulkSeen bulk_seen = 11;
     ScreenshotWanted screenshot_wanted = 12;
+    LockScreen lock_screen = 13;
     BlobPart blob_part = 23;
     PrintedArrived printed_arrived = 24;
     // Files; see below.
@@ -422,6 +424,7 @@ message SetSwitch {
 
 message ReleaseAll {}
 message SecureAttention {}
+message LockScreen {}
 
 // ---------------------------------------------------------------------------
 // Sealed, from the device to the viewer.
@@ -658,6 +661,50 @@ message Abilities {
   repeated Codec codecs = 6;
   // It answers DropAsked.
   bool drop_targets = 7;
+  // All of it, each with why not. The fields above say the same to viewers that
+  // do not know this one. What is not in it the device does not know yet. One
+  // that says nothing here has an older agent, which can do all of it but what
+  // the fields above leave out.
+  repeated Ability list = 8;
+}
+
+// What a viewer can ask for: each of its tiles, and what else depends on the
+// device's system.
+enum Can {
+  CAN_UNSPECIFIED = 0;
+  // Its mouse and keyboard. Without it a session only shows.
+  CAN_CONTROL = 1;
+  // Ctrl+Alt+Del.
+  CAN_SECURE_ATTENTION = 2;
+  // LockScreen. The viewer offers it where there is no Ctrl+Alt+Del.
+  CAN_LOCK_SCREEN = 3;
+  CAN_TYPE_CLIPBOARD = 4;
+  CAN_RESTART = 5;
+  CAN_SAFE_MODE = 6;
+  CAN_STORE_CREDENTIALS = 7;
+  CAN_SEND_CREDENTIALS = 8;
+  CAN_BLOCK_INPUT = 9;
+  CAN_BLANK_SCREENS = 10;
+  CAN_STAY_AWAKE = 11;
+  CAN_SHARE_CLIPBOARD = 12;
+  CAN_CLIPBOARD_PICTURES = 13;
+  CAN_PRINT = 14;
+  CAN_SOUND = 15;
+  // Others than the one that is shown by itself.
+  CAN_LOGON_SESSIONS = 16;
+  CAN_FILES = 17;
+  CAN_DROP_TARGETS = 18;
+  // The technician's own screen, at the device.
+  CAN_SHOW_SCREEN = 19;
+  CAN_SCREENSHOTS = 20;
+  // Encodes H.264; else its pictures are CODEC_TILES.
+  CAN_H264 = 21;
+}
+
+message Ability {
+  Can can = 1;
+  // Why not, in words for people; empty if it can.
+  string unavailable = 2;
 }
 
 // A part of something that arrives whole or not at all: another of its kind

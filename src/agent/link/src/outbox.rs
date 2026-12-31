@@ -52,6 +52,7 @@ impl Outbox {
                     | Body::CommandKeyTrusted(_)
                     | Body::PatchingState(_)
                     | Body::CredentialsKept(_)
+                    | Body::RemoteDesktop(_)
                     | Body::UpdateReportHash(_)
             )
         ) {

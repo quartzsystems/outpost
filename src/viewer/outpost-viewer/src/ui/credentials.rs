@@ -69,12 +69,13 @@ pub enum CredentialsWish {
     Cancel,
 }
 
-/// The tiles. `cannot`: why there are none, for people.
+/// The tiles. `cannot`: why none can be stored, for people; `send`: what
+/// sending them does.
 pub fn tiles(
     ui: &mut Ui,
     state: Option<&CredentialsState>,
     cannot: Option<&str>,
-    suspended: bool,
+    send: Does<'_>,
 ) -> Option<CredentialsWish> {
     let mut wish = None;
     let stored = state.is_some_and(|s| s.stored);
@@ -86,9 +87,10 @@ pub fn tiles(
         }
         let does = match cannot {
             Some(why) => Does::Not(why),
-            None if !stored => Does::Not("You have stored no credentials on this device."),
-            None if suspended => Does::Not("Your input is suspended."),
-            None => Does::Action,
+            None if send == Does::Action && !stored => {
+                Does::Not("You have stored no credentials on this device.")
+            }
+            None => send,
         };
         if tile(ui, Icon::Send, "Send To Screen", does) {
             wish = Some(CredentialsWish::Send);

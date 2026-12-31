@@ -16,6 +16,7 @@
 //! it.
 
 mod credentials;
+mod desktop;
 mod relay;
 mod sessions;
 
@@ -141,6 +142,7 @@ where
         .routes(routes!(sessions::get, sessions::end))
         .routes(routes!(sessions::files))
         .routes(routes!(credentials::list))
+        .routes(routes!(desktop::abilities))
         .routes(routes!(credentials::forget))
 }
 
@@ -213,6 +215,7 @@ async fn connect(
                         let applied = remote.agents.policy_applied(peer, &p).await;
                         applied.and(remote.order_forgotten(peer).await)
                     }
+                    Body::RemoteDesktop(said) => remote.desktop_said(peer, &said).await,
                     Body::CredentialsKept(kept) => remote.credentials_kept(peer, &kept).await,
                     Body::CommandRefused(refused) => {
                         let reason =

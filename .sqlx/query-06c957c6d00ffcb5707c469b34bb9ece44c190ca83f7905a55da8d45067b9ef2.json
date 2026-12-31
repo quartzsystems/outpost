@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,\n                      e.package_is_default as \"package_is_default!\", w.id as \"update_policy_id?\",\n                      w.short_id as \"update_policy_short_id?\", w.name as \"update_policy_name?\",\n                      h.available as \"patching_available?\",\n                      coalesce(h.installed, 0) as \"updates_installed!\",\n                      coalesce(h.pending, 0) as \"updates_pending!\",\n                      coalesce(h.missing, 0) as \"updates_missing!\",\n                      h.restart_pending_since as \"restart_pending_since?\",\n                      h.assessed_at as \"assessed_at?\",\n                      n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at,\n                      d.archive_reason, o.created_at as \"uninstall_at?\",\n                      o.reason as uninstall_failure,\n                      btrim(u.first_name || ' ' || u.last_name) as \"uninstall_by?\"\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               join rmm_packages g on g.id = e.package_id\n               left join rmm_policies w on w.id = e.update_policy_id\n               left join rmm_device_patching h on h.device_id = d.id\n               left join rmm_uninstalls o\n                 on o.device_id = d.id and o.state in ('pending', 'failed')\n               left join users u on u.id = o.created_by\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = any($1)",
+  "query": "select d.id, d.short_id, d.company_id, c.short_id as company_short_id,\n                      c.name as company_name, d.site_id, s.name as site_name, d.name,\n                      d.friendly_name, d.os_family, d.os_name, d.os_version, d.arch,\n                      d.device_type, d.is_virtual, d.last_user, d.last_restart_at, d.rmm_version,\n                      d.rmm_first_seen_at, d.rmm_last_seen_at, d.remote_version,\n                      d.remote_first_seen_at, d.remote_last_seen_at, host(d.last_ip) as last_ip,\n                      d.clock_offset, d.rmm_policy_version, d.remote_policy_version,\n                      d.remote_access, p.id as policy_id, p.short_id as policy_short_id,\n                      p.name as policy_name, p.version as policy_version,\n                      (p.settings ->> 'terminal')::boolean as \"terminal!\",\n                      g.id as package_id, g.short_id as package_short_id, g.name as package_name,\n                      e.package_is_default as \"package_is_default!\", w.id as \"update_policy_id?\",\n                      w.short_id as \"update_policy_short_id?\", w.name as \"update_policy_name?\",\n                      h.available as \"patching_available?\",\n                      coalesce(h.installed, 0) as \"updates_installed!\",\n                      coalesce(h.pending, 0) as \"updates_pending!\",\n                      coalesce(h.missing, 0) as \"updates_missing!\",\n                      h.restart_pending_since as \"restart_pending_since?\",\n                      h.assessed_at as \"assessed_at?\",\n                      n.open as \"open_alerts!\",\n                      n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at,\n                      d.archive_reason, o.created_at as \"uninstall_at?\",\n                      o.reason as uninstall_failure,\n                      btrim(u.first_name || ' ' || u.last_name) as \"uninstall_by?\",\n                      k.state as \"desktop_state?\", k.missing as \"desktop_missing?\",\n                      k.reason as \"desktop_reason?\"\n               from rmm_devices d\n               join companies c on c.id = d.company_id\n               join company_sites s on s.id = d.site_id\n               join rmm_device_policies e on e.device_id = d.id\n               join rmm_policies p on p.id = e.policy_id\n               join rmm_packages g on g.id = e.package_id\n               left join rmm_policies w on w.id = e.update_policy_id\n               left join rmm_device_patching h on h.device_id = d.id\n               left join rmm_uninstalls o\n                 on o.device_id = d.id and o.state in ('pending', 'failed')\n               left join users u on u.id = o.created_by\n               left join remote_desktops k on k.device_id = d.id\n               cross join lateral (select count(*) as open, min(a.severity) as worst\n                                   from rmm_alerts a\n                                   where a.device_id = d.id and a.closed_at is null) n where d.id = any($1)",
   "describe": {
     "columns": [
       {
@@ -567,6 +567,39 @@
         "name": "uninstall_by?",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 55,
+        "name": "desktop_state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_desktops",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 56,
+        "name": "desktop_missing?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "remote_desktops",
+            "name": "missing"
+          }
+        }
+      },
+      {
+        "ordinal": 57,
+        "name": "desktop_reason?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_desktops",
+            "name": "reason"
+          }
+        }
       }
     ],
     "parameters": {
@@ -629,8 +662,11 @@
       true,
       false,
       true,
-      null
+      null,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "20da3634a6029a409e01af1248d50d52bc873750d168fa3249093dcad8ea06d6"
+  "hash": "06c957c6d00ffcb5707c469b34bb9ece44c190ca83f7905a55da8d45067b9ef2"
 }

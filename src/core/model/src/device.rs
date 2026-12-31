@@ -9,7 +9,8 @@ use std::{fmt, str::FromStr};
 use time::OffsetDateTime;
 
 use crate::{
-    CompanyId, DeviceId, DevicePolicy, EnrollmentTokenId, Severity, SiteId, ValidationError,
+    CompanyId, DeviceId, DevicePolicy, EnrollmentTokenId, RemoteDesktop, Severity, SiteId,
+    ValidationError,
 };
 
 /// The longest friendly name, in characters.
@@ -164,6 +165,8 @@ pub struct Device {
     pub facts: DeviceFacts,
     pub rmm: AgentSeen,
     pub remote: AgentSeen,
+    /// Whether its screen can be shown.
+    pub remote_desktop: RemoteDesktop,
     /// The address its agents last connected from.
     pub last_ip: Option<String>,
     /// How far its clock was ahead of the server's when it last connected, in

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into remote_desktops as r (device_id, state, missing, reason, abilities)\n         values ($1, $2, $3, $4, $5)\n         on conflict (device_id) do update\n         set state = $2, missing = $3, reason = $4, abilities = $5, updated_at = now()\n         where (r.state, r.missing, r.reason, r.abilities) is distinct from ($2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc40dedf3c07b92d95e398555b939d6b6c614ef81273a93497f6e97ccde4025a"
+}

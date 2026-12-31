@@ -20,7 +20,7 @@ use session::{
 };
 use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
-    Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Paused, Quality,
+    Can, Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Paused, Quality,
     ScreenshotWanted, Side, StartStream, StreamStarted, Usage,
 };
 
@@ -585,7 +585,7 @@ impl Show {
         let software = self.start.software;
         match self.kit.encoder(settings, device, software, &failed.names) {
             Ok(encoder) => Ok((encoder, Side::Unspecified)),
-            Err(_) if self.kit.has_no_encoder() => Ok((own()?, Side::Device)),
+            Err(_) if self.kit.can(Can::H264).is_err() => Ok((own()?, Side::Device)),
             Err(e) if failed.all >= ALL_FAILED => {
                 tracing::warn!(error = %e, "no encoder of H.264 works");
                 Ok((own()?, Side::Unspecified))

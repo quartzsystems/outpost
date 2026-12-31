@@ -8,7 +8,7 @@ use std::net::IpAddr;
 
 use model::{
     AgentKind, AgentSeen, CompanyId, Device, DeviceFacts, DeviceId, DevicePatching, DevicePolicy,
-    DeviceUninstall, Named, PackageId, PolicyId, SiteId,
+    DeviceUninstall, Named, PackageId, PolicyId, RemoteDesktop, SiteId,
 };
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
@@ -42,7 +42,9 @@ macro_rules! devices {
                       n.worst as worst_alert, d.created_at, d.updated_at, d.archived_at,
                       d.archive_reason, o.created_at as "uninstall_at?",
                       o.reason as uninstall_failure,
-                      btrim(u.first_name || ' ' || u.last_name) as "uninstall_by?"
+                      btrim(u.first_name || ' ' || u.last_name) as "uninstall_by?",
+                      k.state as "desktop_state?", k.missing as "desktop_missing?",
+                      k.reason as "desktop_reason?"
                from rmm_devices d
                join companies c on c.id = d.company_id
                join company_sites s on s.id = d.site_id
@@ -54,6 +56,7 @@ macro_rules! devices {
                left join rmm_uninstalls o
                  on o.device_id = d.id and o.state in ('pending', 'failed')
                left join users u on u.id = o.created_by
+               left join remote_desktops k on k.device_id = d.id
                cross join lateral (select count(*) as open, min(a.severity) as worst
                                    from rmm_alerts a
                                    where a.device_id = d.id and a.closed_at is null) n "# + $rest
@@ -93,6 +96,22 @@ macro_rules! devices {
                     first_seen_at: r.remote_first_seen_at,
                     last_seen_at: r.remote_last_seen_at,
                 },
+                remote_desktop: RemoteDesktop::of(
+                    stored(&r.os_family)?,
+                    match r.desktop_state {
+                        None => None,
+                        Some(state) => Some(RemoteDesktop {
+                            state: stored(&state)?,
+                            missing: r
+                                .desktop_missing
+                                .iter()
+                                .flatten()
+                                .map(|p| stored(p))
+                                .collect::<Result<_, _>>()?,
+                            reason: r.desktop_reason.unwrap_or_default(),
+                        }),
+                    },
+                ),
                 last_ip: r.last_ip,
                 clock_offset: r.clock_offset,
                 policy: DevicePolicy {

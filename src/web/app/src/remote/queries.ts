@@ -19,6 +19,7 @@ export type RemoteTransfer = Schemas["RemoteTransfer"];
 export type RemoteFile = Schemas["RemoteFile"];
 export type RemoteFileList = Schemas["RemoteFileList"];
 export type RemoteCredentials = Schemas["RemoteCredentials"];
+export type RemoteAbility = Schemas["RemoteAbility"];
 export type NewRemoteSession = Schemas["NewRemoteSession"];
 
 /** Who had a remote desktop session with a device, the newest first. */
@@ -79,6 +80,19 @@ export const remoteCredentialsQueryOptions = (device: string) =>
     },
     // The device says when it has forgotten some, and there is no event for it.
     refetchInterval: ({ state: { data } }) => (data?.some((c) => c.forgetting) ? 3000 : false),
+  });
+
+/** What a device can do in a session, and what not. */
+export const remoteAbilitiesQueryOptions = (device: string) =>
+  queryOptions({
+    queryKey: [...queryKeys.remoteSessions, "abilities", device],
+    queryFn: async (): Promise<RemoteAbility[]> => {
+      const { data, error, response } = await api.GET("/api/v1/remote/devices/{id}/abilities", {
+        params: { path: { id: device } },
+      });
+      if (data === undefined) throw new ApiProblem(response.status, error);
+      return data.items;
+    },
   });
 
 /** Has a device forget what a user stored on it. */

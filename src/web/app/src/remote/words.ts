@@ -30,6 +30,7 @@ const WHAT: Record<string, string> = {
   stay_awake: "Acquire Wake Lock",
   share_clipboard: "Share Clipboard",
   secure_attention: "Send Ctrl+Alt+Del",
+  lock_screen: "Lock Screen",
   type_clipboard: "Send Clipboard Keystrokes",
   restart: "Reboot to Normal Mode",
   restart_safe_mode: "Reboot to Safe Mode",
@@ -43,6 +44,25 @@ const WHAT: Record<string, string> = {
   credentials_sent: "Credentials sent to the screen",
   credentials_forgotten: "Credentials forgotten",
 };
+
+const ABILITY: Record<string, string> = {
+  control: "Mouse and keyboard",
+  restart: "Reboot and Reconnect",
+  safe_mode: "Reboot to Safe Mode",
+  store_credentials: "Prompt For Storage",
+  send_credentials: "Send To Screen",
+  clipboard_pictures: "Pictures on the clipboard",
+  print: "Activate Remote Printing",
+  logon_sessions: "Other logon sessions",
+  files: "File Transfer",
+  drop_targets: "Dropping files where they belong",
+  show_screen: "Share My Desktop",
+  screenshots: "Screenshots",
+  h264: "H.264",
+};
+
+/** What a device can do or not, as the viewer names it. */
+export const abilityName = (can: string) => ABILITY[can] ?? WHAT[can] ?? can;
 
 /** What was used in a session, as the viewer names it. */
 export const whatText = (what: string) => WHAT[what] ?? what;

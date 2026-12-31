@@ -15,6 +15,7 @@ mod exclusion;
 mod id;
 mod instance;
 mod policy;
+mod remote_desktop;
 mod settings;
 mod task;
 mod user;
@@ -58,6 +59,7 @@ pub use policy::{
     MAX_CHECKS, Named, Package, PackageInput, Policy, PolicyContent, PolicyFeatures, PolicyInput,
     PolicyKind, PolicySettings, Severity, TaskSettings, Volumes, check_id,
 };
+pub use remote_desktop::{RemoteDesktop, RemoteDesktopState, RemotePermission};
 pub use settings::{
     DEFAULT_IDLE_TIMEOUT_MINUTES, DEFAULT_PASSWORD_LENGTH, IDLE_TIMEOUT_MINUTES_RANGE,
     MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordPolicy, SecuritySettings,

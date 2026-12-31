@@ -56,6 +56,7 @@ export function device(n: number, name: string, over: Partial<Device> = {}): Dev
         last_seen_at: null,
       },
     },
+    remote_desktop: { state: "ready", can_begin: true, note: null },
     remote_user: null,
     last_ip: "203.0.113.7",
     clock_offset: 0,

@@ -37,11 +37,11 @@ use winit::{
     window::{Window, WindowId},
 };
 use wire::remote::{
-    Abilities, Codec, CredentialsState, CursorMoved, CursorShape, Display, DropAsked, DropTarget,
-    ForgetCredentials, InputTag, KeyFrameWanted, LogonSessions, PointerButton, PointerMoved,
-    PointerWheel, Preview, ReleaseAll, SecureAttention, SendCredentials, SetSwitch, StartStream,
-    StreamStarted, Switch, SwitchState, TypeText, Usage, ViewerMessage, What, blob_part,
-    drop_target::Kind, pointer_button::Button,
+    Abilities, Can, Codec, CredentialsState, CursorMoved, CursorShape, Display, DropAsked,
+    DropTarget, ForgetCredentials, InputTag, KeyFrameWanted, LockScreen, LogonSessions,
+    PointerButton, PointerMoved, PointerWheel, Preview, ReleaseAll, SecureAttention,
+    SendCredentials, SetSwitch, StartStream, StreamStarted, Switch, SwitchState, TypeText, Usage,
+    ViewerMessage, What, blob_part, drop_target::Kind, pointer_button::Button,
 };
 
 use crate::{
@@ -211,7 +211,10 @@ pub struct App {
     asking: Option<Asking>,
     files: transfers::State,
     /// What the device can do; `None` until it has said.
-    abilities: Option<Abilities>,
+    /// None yet, or never from an older agent: that is what it can do then.
+    abilities: Abilities,
+    /// It has said so.
+    greeted: bool,
     credentials: Option<CredentialsState>,
     /// These were just dropped onto a window, at this place in it.
     dropped: Vec<PathBuf>,
@@ -228,7 +231,8 @@ pub struct App {
     about: Device,
     sharing: sharing::State,
     /// This computer can share its screen.
-    can_share: bool,
+    /// Why nothing of this computer can be shown anywhere.
+    no_sharing: Option<&'static str>,
     /// The windows here are left out of what is captured.
     left_out: bool,
     prints: prints::State,
@@ -294,7 +298,8 @@ impl App {
             shape: None,
             asking: None,
             files: transfers::State::default(),
-            abilities: None,
+            abilities: Abilities::default(),
+            greeted: false,
             credentials: None,
             dropped: Vec::new(),
             dropped_at: None,
@@ -309,7 +314,7 @@ impl App {
             facts: Facts::default(),
             hearing: None,
             sharing: sharing::State::default(),
-            can_share: capture::can_share(),
+            no_sharing: capture::cannot_share(),
             left_out: false,
             volume: 100,
             joined: None,
@@ -501,19 +506,13 @@ impl App {
             notice: self.notice.as_ref().map(|(text, _)| text.as_str()),
             numbers: &self.numbers,
             files: &self.files,
-            no_files: self.lacks(|a| a.files),
+            abilities: &self.abilities,
             credentials: self.credentials.as_ref(),
-            no_credentials: self.lacks(|a| a.credentials),
             device: &self.device,
             sharing: &self.sharing,
-            no_sharing: if self.can_share {
-                self.lacks(|a| a.show_screen)
-            } else {
-                Some("Needs Windows 10 version 1903 or later on this computer.")
-            },
+            no_sharing: self.no_sharing,
             prints: &self.prints,
             shots: &self.shots,
-            no_shots: self.lacks(|a| a.screenshots),
             shot_of: self.shot_of(),
             facts: &self.facts,
             volume: self.volume,
@@ -521,11 +520,11 @@ impl App {
     }
 
     /// Why the device cannot do something, for people.
-    fn lacks(&self, has: impl Fn(&Abilities) -> bool) -> Option<&'static str> {
-        match &self.abilities {
-            _ if self.state != State::Joined => Some("The device is not there."),
-            Some(a) if has(a) => None,
-            _ => Some("The device's agent is too old for this. It updates itself soon."),
+    fn cannot(&self, can: Can) -> Option<&str> {
+        if self.state == State::Joined {
+            self.abilities.unavailable(can)
+        } else {
+            Some("The device is not there.")
         }
     }
 
@@ -783,7 +782,10 @@ impl App {
                 return;
             }
             Event::Blob(blob) => self.came(blob),
-            Event::Abilities(abilities) => self.abilities = Some(abilities),
+            Event::Abilities(abilities) => {
+                self.abilities = abilities;
+                self.greeted = true;
+            }
             Event::Credentials(state) => {
                 if !state.trouble.is_empty() {
                     let text = format!("That did not work: {}.", state.trouble);
@@ -1099,7 +1101,7 @@ impl App {
         let at = self.dropped_at.take();
         let pane = at.and_then(|(id, _)| self.panes.iter().find(|p| p.window.id() == id));
         let pixel = pane.zip(at).and_then(|(p, (_, at))| p.pixel_at(at));
-        let can = self.state == State::Joined && self.lacks(|a| a.drop_targets).is_none();
+        let can = self.state == State::Joined && self.cannot(Can::DropTargets).is_none();
         let Some((display, x, y)) = pixel.filter(|_| can) else {
             return self.send(sources);
         };
@@ -1137,7 +1139,7 @@ impl App {
 
     /// Asks for the folder on the device to put these into.
     fn send(&mut self, sources: Vec<PathBuf>) {
-        if let Some(why) = self.lacks(|a| a.files) {
+        if let Some(why) = self.cannot(Can::Files).map(str::to_owned) {
             return self.say_notice(why);
         }
         let next = self.files.browse(Purpose::Send(sources));
@@ -1322,7 +1324,7 @@ impl App {
             Copied::TooLarge if shared => {
                 self.say_notice("What was copied is larger than 1 MB, so it is not shared.");
             }
-            Copied::Picture(png) if shared && self.lacks(|a| a.clipboard_pictures).is_none() => {
+            Copied::Picture(png) if shared && self.cannot(Can::ClipboardPictures).is_none() => {
                 let _ = self.say.send(Command::CopyPicture(png));
             }
             Copied::PictureTooLarge if shared => {
@@ -1903,6 +1905,7 @@ impl App {
             Wish::Print(wish) => self.print(wish),
             Wish::OpenPage => self.open_page(),
             Wish::SecureAttention => self.tell(SecureAttention {}),
+            Wish::LockScreen => self.tell(LockScreen {}),
             Wish::Restart(safe_mode) => {
                 self.asking = Some(Asking::Restart(safe_mode));
                 self.redraw();
@@ -1957,7 +1960,7 @@ impl App {
 
     /// As if somebody had dropped a file onto the middle of the first window.
     fn drop_for_a_test(&mut self) {
-        let can = self.state == State::Joined && self.abilities.is_some();
+        let can = self.state == State::Joined && self.greeted;
         if !can || self.plan.drop.is_none() {
             return;
         }

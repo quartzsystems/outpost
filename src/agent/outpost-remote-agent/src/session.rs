@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
-        Arc, LazyLock, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU32, AtomicU64, Ordering},
         mpsc as blocking,
     },
@@ -36,15 +36,15 @@ use tokio::{
 use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
-        AWAY_LIMIT, Abilities, About, Codec, CredentialsState, DeviceKey, DeviceMessage, Ended,
-        Frame, Happened, LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder,
-        RestartRefused, Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch,
-        SwitchState, Switches, Time, ViewerMessage, What, blob_part, device_message, relay,
-        viewer_message,
+        AWAY_LIMIT, About, CredentialsState, DeviceKey, DeviceMessage, Ended, Frame, Happened,
+        LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused,
+        Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch, SwitchState,
+        Switches, Time, ViewerMessage, What, blob_part, device_message, relay, viewer_message,
     },
 };
 
 use crate::{
+    abilities::Known,
     credentials::{Credentials, wipe},
     orders::{Seen, allowed},
     pipe,
@@ -88,6 +88,8 @@ pub enum Say {
     Apart,
     /// Sealed, before any picture.
     Now(DeviceMessage),
+    /// What the device can do, as far as it is known.
+    Abilities,
     /// How the switches are, as one of them that is not a helper's has changed.
     Switches,
     /// Whether the device restarts now; if not, why.
@@ -144,7 +146,6 @@ impl Session {
         };
         drop(identity);
         let this = Arc::new(self);
-        let _ = spawn_blocking(codecs).await;
 
         let (output, mut shown) = mpsc::channel(8);
         let helpers = Helpers::new(this.stage.clone(), output);
@@ -172,7 +173,9 @@ impl Session {
             files,
             printing,
             user_name: this.order.user_name.clone(),
+            known: Arc::default(),
         };
+        parts.look();
         let helpers = &parts.helpers;
         let connected = async {
             let mut until = Instant::now() + AWAY_LIMIT;
@@ -268,6 +271,7 @@ async fn talk(
         line,
         records,
         printing,
+        known,
         ..
     } = parts;
     let (say, mut said) = mpsc::unbounded_channel();
@@ -288,8 +292,10 @@ async fn talk(
                             if helpers.is_from_before(&message) {
                                 continue;
                             }
-                            if let Some(device_message::Body::ShareEnded(_)) = message.body {
-                                helpers.shares(None);
+                            match message.body {
+                                Some(device_message::Body::ShareEnded(_)) => helpers.shares(None),
+                                Some(device_message::Body::Abilities(a)) => known.helper(a),
+                                _ => {}
                             }
                         }
                         sealer = Some(s);
@@ -304,6 +310,14 @@ async fn talk(
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
                         None => continue,
                     },
+                    Some(Say::Abilities) => {
+                        let Some(all) = known.all() else { continue };
+                        match sealer.as_mut().map(|s| s.seal(&DeviceMessage::from(all))) {
+                            Some(Ok(frame)) => frame,
+                            Some(Err(e)) => return End::Over(Some(e.to_string())),
+                            None => continue,
+                        }
+                    }
                     Some(Say::Switches) => {
                         // Before a helper has said how its own are, this goes
                         // with that.
@@ -341,6 +355,11 @@ async fn talk(
                     let message = match message.body.take() {
                         Some(device_message::Body::ClipboardPart(part)) => {
                             line.behind.send([Item::Clipboard(part)]);
+                            continue;
+                        }
+                        Some(device_message::Body::Abilities(said)) => {
+                            known.helper(said);
+                            line.say(Say::Abilities);
                             continue;
                         }
                         Some(device_message::Body::BlobPart(part)) => {
@@ -475,9 +494,21 @@ struct Parts {
     printing: Printing,
     /// Whose session it is.
     user_name: String,
+    /// What the device can do.
+    known: Arc<Known>,
 }
 
 impl Parts {
+    /// Finds out what the service knows of what the device can do.
+    fn look(&self) {
+        let (known, stage) = (self.known.clone(), self.helpers.stage.clone());
+        let line = self.line.clone();
+        spawn_blocking(move || {
+            known.look(&*stage);
+            line.say(Say::Abilities);
+        });
+    }
+
     /// Does something with the technician's stored credentials, and says how
     /// they are then.
     fn credentials(
@@ -516,29 +547,6 @@ impl Parts {
     }
 }
 
-/// What this device can decode. Asked once: it takes a moment.
-fn codecs() -> Vec<i32> {
-    static CODECS: LazyLock<Vec<i32>> = LazyLock::new(|| {
-        let has = video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
-        let h264 = has.then_some(Codec::H264);
-        let all = h264.into_iter().chain([Codec::Tiles]);
-        all.map(Into::into).collect()
-    });
-    CODECS.clone()
-}
-
-fn abilities() -> Abilities {
-    Abilities {
-        files: true,
-        screenshots: true,
-        clipboard_pictures: true,
-        credentials: true,
-        show_screen: true,
-        codecs: codecs(),
-        drop_targets: true,
-    }
-}
-
 fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
     use viewer_message::Body;
     let Parts {
@@ -564,6 +572,17 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
                 if let Err(reason) = stage.secure_attention() {
                     tracing::warn!(reason, "Ctrl+Alt+Del was not sent");
                     let text = format!("Ctrl+Alt+Del was not sent: {reason}.");
+                    line.say(Say::Now(Notice { text }.into()));
+                }
+            });
+        }
+        Some(Body::LockScreen(_)) => {
+            parts.used(What::LockScreen);
+            let (stage, line) = (helpers.stage.clone(), line.clone());
+            spawn_blocking(move || {
+                if let Err(reason) = stage.lock_screen() {
+                    tracing::warn!(reason, "the screen was not locked");
+                    let text = format!("The screen was not locked: {reason}.");
                     line.say(Say::Now(Notice { text }.into()));
                 }
             });
@@ -620,7 +639,7 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
         Some(body) => {
             if let Body::StartStream(start) = &body {
                 if start.counts_bulk && !std::mem::replace(greeted, true) {
-                    line.say(Say::Now(abilities().into()));
+                    line.say(Say::Abilities);
                     parts.credentials(|_| Ok(None));
                     line.behind.counted();
                     printing.viewed();

@@ -15,6 +15,7 @@
 //! Where a helper runs is a [`Stage`], and what it works with a [`Kit`]: the
 //! real ones, or for tests ones without a screen.
 
+mod abilities;
 #[cfg(windows)]
 mod console;
 mod credentials;

@@ -29,8 +29,8 @@ use video::{Decoder, tiles::TileDecoder};
 use wire::{
     Message as _,
     remote::{
-        Codec, Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved, Quality,
-        SecureAttention, SetSwitch, StartStream, Switch, TypeText, What, pointer_button,
+        Can, Codec, Happened, InputTag, KeyChanged, LogonSession, PointerButton, PointerMoved,
+        Quality, SecureAttention, SetSwitch, StartStream, Switch, TypeText, What, pointer_button,
     },
 };
 
@@ -908,7 +908,9 @@ async fn switches_go_along_and_come_back(pool: PgPool) {
     assert_eq!(is_on(&real.input, &real.held), [true; 3]);
     // The helper of another logon session takes them over.
     let (input, held) = (Recorder::default(), Held::default());
-    held.get().cannot_cover = Some("too old".into());
+    held.get()
+        .cannot
+        .push((Can::BlankScreens, "too old".into()));
     real.stage.all().push(PretendSession {
         about: LogonSession {
             id: 2,
@@ -1034,8 +1036,12 @@ impl Kit for Breaking {
         self.0.input()
     }
 
-    fn can_cover(&self) -> Result<(), String> {
-        self.0.can_cover()
+    // It has encoders, though they break.
+    fn can(&self, what: Can) -> Result<(), String> {
+        match what {
+            Can::H264 => Ok(()),
+            _ => self.0.can(what),
+        }
     }
 
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
@@ -1121,8 +1127,8 @@ impl Kit for Encoded {
         self.0.input()
     }
 
-    fn can_cover(&self) -> Result<(), String> {
-        self.0.can_cover()
+    fn can(&self, what: Can) -> Result<(), String> {
+        self.0.can(what)
     }
 
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
@@ -1135,10 +1141,6 @@ impl Kit for Encoded {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         self.0.clipboard(hear)
-    }
-
-    fn can_listen(&self) -> Result<(), String> {
-        self.0.can_listen()
     }
 
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
@@ -1215,12 +1217,16 @@ impl Kit for ThisScreen {
     }
 
     // Nothing happens to the computer this is measured on.
-    fn can_cover(&self) -> Result<(), String> {
-        Err("not while measuring".into())
+    fn can(&self, what: Can) -> Result<(), String> {
+        match what {
+            Can::Control | Can::TypeClipboard | Can::Screenshots | Can::H264 => Ok(()),
+            _ => Err("not while measuring".into()),
+        }
     }
 
     fn cover(&self, _lost: Lost) -> Result<Box<dyn Send>, String> {
-        self.can_cover().map(|()| Box::new(()) as Box<dyn Send>)
+        self.can(Can::BlankScreens)
+            .map(|()| Box::new(()) as Box<dyn Send>)
     }
 
     fn stay_awake(&self) -> Result<Box<dyn Send>, String> {

@@ -15,7 +15,7 @@ use std::{
 };
 
 use agent::{Monitor, Sessions};
-use link::Identity;
+use link::{Identity, Outbox};
 use signing::{Command, Purpose};
 use tokio::{
     sync::watch,
@@ -30,6 +30,7 @@ use wire::{
 };
 
 use crate::{
+    abilities,
     credentials::{self, Credentials},
     session::{self, TURNED_OFF},
     stage::Stage,
@@ -76,6 +77,12 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
         // The server cannot know it otherwise after the agent was installed
         // anew.
         with.outbox.push(credentials::kept(&with.state));
+        let (again, asked) = watch::channel(());
+        let _telling = Telling(tokio::spawn(tell_desktop(
+            stage.clone(),
+            with.outbox.clone(),
+            asked,
+        )));
         loop {
             let busy = current.is_some();
             with.busy
@@ -141,6 +148,7 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
                 },
                 () = over => {
                     current = None;
+                    again.send_replace(());
                     with.outbox.push(credentials::kept(&with.state));
                     // One that is cut off by a restart goes on after it.
                     if !seen.is_restarting() {
@@ -166,6 +174,50 @@ pub fn sessions_on(mut with: Sessions, stage: Arc<dyn Stage>) -> Monitor {
             }
         }
     })
+}
+
+/// How often it is looked whether the screen can be shown.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// Ends with whoever has it.
+struct Telling(JoinHandle<()>);
+
+impl Drop for Telling {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Tells the server whether the screen can be shown and what can be done in a
+/// session, whenever that has changed. What only the service knows is looked at
+/// at the start and when `asked`: it takes longer.
+async fn tell_desktop(stage: Arc<dyn Stage>, outbox: Outbox, mut asked: watch::Receiver<()>) {
+    let mut said = None;
+    loop {
+        asked.mark_unchanged();
+        let stage_now = stage.clone();
+        let Ok(service) = spawn_blocking(move || abilities::service(&*stage_now)).await else {
+            return;
+        };
+        loop {
+            let stage_now = stage.clone();
+            let Ok(mut now) = spawn_blocking(move || stage_now.desktop()).await else {
+                return;
+            };
+            now.abilities.splice(0..0, service.iter().cloned());
+            if said.as_ref() != Some(&now) {
+                outbox.push(now.clone());
+                said = Some(now);
+            }
+            tokio::select! {
+                () = sleep(LOOK_EVERY) => {}
+                done = asked.changed() => match done {
+                    Ok(()) => break,
+                    Err(_) => return,
+                },
+            }
+        }
+    }
 }
 
 /// Orders that were taken and have not expired. On the disk, so that a restart

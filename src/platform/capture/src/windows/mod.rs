@@ -29,7 +29,7 @@ use windows::{
 pub use board::Board;
 pub use cover::{Cover, can_cover};
 pub use device::{Device, Texture};
-pub use shared::{can_share, offers, open_shared};
+pub use shared::{cannot_share, offers, open_shared};
 
 use crate::{Display, Error, Source};
 

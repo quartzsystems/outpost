@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select abilities from remote_desktops where device_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "abilities",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "remote_desktops",
+            "name": "abilities"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f4e403cf060b000ff077d2ee079c23cbdceb1577336ba3fa4ae317092538ad35"
+}

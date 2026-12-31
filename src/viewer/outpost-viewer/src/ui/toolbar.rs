@@ -7,7 +7,8 @@
 use ::capture::Shared;
 use egui::{Context, RichText, TextureId, Ui};
 use wire::remote::{
-    CredentialsState, Display, LogonSession, LogonSessions, Quality, Switch, SwitchState,
+    Abilities, Can, CredentialsState, Display, LogonSession, LogonSessions, Quality, Switch,
+    SwitchState,
 };
 
 use super::{
@@ -87,6 +88,7 @@ pub enum Wish {
     /// Open the device's page in the web UI.
     OpenPage,
     SecureAttention,
+    LockScreen,
     /// Type what is on this computer's clipboard.
     TypeClipboard,
     /// Restart the device, in safe mode or not.
@@ -126,16 +128,16 @@ pub struct About<'a> {
     pub may_restart: bool,
     /// As the device said last.
     pub switches: &'a [SwitchState],
+    /// What the device can do, and why not.
+    pub abilities: &'a Abilities,
+    /// The device is there.
+    pub joined: bool,
     pub files: &'a transfers::State,
-    /// Why this device has no File Transfer.
-    pub no_files: Option<&'a str>,
     pub credentials: Option<&'a CredentialsState>,
-    pub no_credentials: Option<&'a str>,
     pub sharing: &'a sharing::State,
-    /// Why nothing of this computer can be shown there.
+    /// Why nothing of this computer can be shown anywhere.
     pub no_sharing: Option<&'a str>,
     pub shots: &'a shots::State,
-    pub no_shots: Option<&'a str>,
     /// The monitor a screenshot is taken of.
     pub shot_of: u32,
     pub facts: &'a Facts,
@@ -144,9 +146,35 @@ pub struct About<'a> {
 }
 
 impl About<'_> {
+    /// Why the device cannot do this, for people.
+    pub fn cannot(&self, can: Can) -> Option<&str> {
+        if self.joined {
+            self.abilities.unavailable(can)
+        } else {
+            Some("The device is not there.")
+        }
+    }
+
+    /// What the tile of something that is done once does now.
+    fn once(&self, can: Can) -> Does<'_> {
+        self.cannot(can).map_or(Does::Action, Does::Not)
+    }
+
+    /// The same for what the viewer's own mouse and keyboard would do.
+    fn typed(&self, can: Can) -> Does<'_> {
+        match self.once(can) {
+            Does::Action if self.suspended => Does::Not("Your input is suspended."),
+            does => does,
+        }
+    }
+
     /// What a switch's tile does now.
     fn does(&self, switch: Switch) -> Does<'_> {
         match self.switches.iter().find(|s| s.switch() == switch) {
+            // Off for good, whatever else it says.
+            _ if self.cannot(switch.can()).is_some() => {
+                Does::Not(self.cannot(switch.can()).unwrap_or_default())
+            }
             None => Does::Not("The device has not said whether it can."),
             Some(s) if !s.unavailable.is_empty() => Does::Not(&s.unavailable),
             Some(s) => Does::Switch(s.on),
@@ -181,14 +209,20 @@ pub fn show(
             heading(ui, "Zoom");
             zoom(ui, view, about.scale);
             heading(ui, "Select Logon Session");
-            wish = wish.take().or(logon_session(ui, about.sessions));
+            wish = wish.take().or(logon_session(ui, about));
             wish = wish.take().or(share(ui, view, about, &mut unfolded));
         }
         ESSENTIALS => wish = essentials(ui, about, &mut unfolded),
-        FILES => wish = files::panel(ui, about.files, about.no_files).map(Wish::Files),
+        FILES => wish = files::panel(ui, about.files, about.cannot(Can::Files)).map(Wish::Files),
         CAPTURE => {
             let (monitors, of) = (about.monitors, about.shot_of);
-            let shot = capture::panel(ui, about.shots, monitors, of, about.no_shots);
+            let shot = capture::panel(
+                ui,
+                about.shots,
+                monitors,
+                of,
+                about.cannot(Can::Screenshots),
+            );
             wish = shot.map(Wish::Shot);
         }
         SOUND => {
@@ -202,6 +236,7 @@ pub fn show(
         wish,
         Some(
             Wish::SecureAttention
+                | Wish::LockScreen
                 | Wish::TypeClipboard
                 | Wish::Restart(_)
                 | Wish::Credentials(CredentialsWish::Prompt | CredentialsWish::Send)
@@ -229,43 +264,52 @@ pub fn name(switch: Switch) -> &'static str {
 fn essentials(ui: &mut Ui, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
     let mut wish = None;
     ui.horizontal(|ui| {
-        if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", Does::Action) {
+        // One takes the place of the other: no system has both.
+        let attention = about.once(Can::SecureAttention);
+        let lock = about.once(Can::LockScreen);
+        if attention != Does::Action && lock == Does::Action {
+            if tile(ui, Icon::Lock, "Lock Screen", lock) {
+                wish = Some(Wish::LockScreen);
+            }
+        } else if tile(ui, Icon::Keyboard, "Send Ctrl+Alt+Del", attention) {
             wish = Some(Wish::SecureAttention);
         }
-        let does = if about.suspended {
-            Does::Not("Your input is suspended.")
-        } else {
-            Does::Action
-        };
+        let does = about.typed(Can::TypeClipboard);
         let icon = Icon::ClipboardTypography;
         if tile(ui, icon, "Send Clipboard Keystrokes", does) {
             wish = Some(Wish::TypeClipboard);
         }
-        let does = if about.may_restart {
-            Does::Switch(*unfolded)
-        } else {
-            Does::Not("You do not have the permission to restart devices.")
+        let does = match about.cannot(Can::Restart) {
+            Some(why) => Does::Not(why),
+            None if about.may_restart => Does::Switch(*unfolded),
+            None => Does::Not("You do not have the permission to restart devices."),
         };
         if tile(ui, Icon::Refresh, "Reboot and Reconnect", does) {
             *unfolded = !*unfolded;
         }
     });
     if *unfolded {
-        for (label, more, safe_mode) in [
-            ("To Normal Mode", "", false),
-            ("To Safe Mode", "With networking, once", true),
+        let no_safe_mode = about.cannot(Can::SafeMode).unwrap_or_default();
+        for (label, more, safe_mode, cannot) in [
+            ("To Normal Mode", "", false, ""),
+            ("To Safe Mode", "With networking, once", true, no_safe_mode),
         ] {
-            if entry(ui, label, more, false, "") {
+            if entry(ui, label, more, false, cannot) {
                 wish = Some(Wish::Restart(safe_mode));
             }
         }
     }
-    let credentials =
-        credentials::tiles(ui, about.credentials, about.no_credentials, about.suspended);
+    let credentials = credentials::tiles(
+        ui,
+        about.credentials,
+        about.cannot(Can::StoreCredentials),
+        about.typed(Can::SendCredentials),
+    );
     wish = wish.or(credentials.map(Wish::Credentials));
     heading(ui, "Switches");
     ui.horizontal(|ui| {
         let suspended = Does::Switch(about.suspended);
+        let suspended = about.cannot(Can::Control).map_or(suspended, Does::Not);
         if tile(ui, Icon::MouseOff, "Suspend My Input", suspended) {
             wish = Some(Wish::Suspend(!about.suspended));
         }
@@ -320,12 +364,18 @@ fn described(session: &LogonSession) -> (&str, &'static str) {
     (user, how)
 }
 
-fn logon_session(ui: &mut Ui, sessions: &LogonSessions) -> Option<Wish> {
+fn logon_session(ui: &mut Ui, about: &About<'_>) -> Option<Wish> {
+    let sessions = about.sessions;
+    let none = about.cannot(Can::LogonSessions).unwrap_or_default();
     let mut wish = None;
     for session in &sessions.sessions {
         let (user, how) = described(session);
         let shown = session.id == sessions.shown;
-        if entry(ui, user, how, shown, &session.unavailable) && !shown {
+        let cannot = match session.unavailable.as_str() {
+            "" if !shown => none,
+            why => why,
+        };
+        if entry(ui, user, how, shown, cannot) && !shown {
             wish = Some(Wish::LogonSession(session.id));
         }
     }
@@ -337,7 +387,7 @@ fn logon_session(ui: &mut Ui, sessions: &LogonSessions) -> Option<Wish> {
 fn share(ui: &mut Ui, view: &mut View, about: &About<'_>, unfolded: &mut bool) -> Option<Wish> {
     let State { offers, now } = about.sharing;
     heading(ui, "More");
-    let does = match about.no_sharing {
+    let does = match about.no_sharing.or_else(|| about.cannot(Can::ShowScreen)) {
         Some(why) => Does::Not(why),
         None => Does::Switch(now.is_some() || *unfolded),
     };
@@ -499,7 +549,22 @@ pub fn bar(context: &Context, number: usize, view: &mut View, scale: f32) -> Opt
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use wire::remote::Ability;
+
     use super::*;
+
+    /// A device that can do everything but these.
+    fn all_but(cannot: &[(Can, &str)]) -> Abilities {
+        let one = |can| {
+            let why = cannot.iter().find(|(c, _)| *c == can);
+            Ability::new(can, why.map_or(Ok(()), |(_, why)| Err(*why)))
+        };
+        Abilities::default().with(Can::ALL.map(one).into())
+    }
+
+    fn able() -> Abilities {
+        all_but(&[(Can::LockScreen, "It has Ctrl+Alt+Del.")])
+    }
 
     #[test]
     fn every_panel_is_as_wide_as_it_needs_whatever_was_open_before() {
@@ -531,13 +596,12 @@ mod tests {
                 may_restart: true,
                 switches: &[],
                 files: &files,
-                no_files: None,
+                abilities: &able(),
+                joined: true,
                 credentials: None,
-                no_credentials: None,
                 sharing: &sharing,
                 no_sharing: None,
                 shots: &shots,
-                no_shots: None,
                 shot_of: 1,
                 facts: &facts,
                 volume: 100,
@@ -608,13 +672,12 @@ mod tests {
                 may_restart: true,
                 switches: &[],
                 files: &files,
-                no_files: None,
+                abilities: &able(),
+                joined: true,
                 credentials: None,
-                no_credentials: None,
                 sharing: &sharing,
                 no_sharing: None,
                 shots: &shots,
-                no_shots: None,
                 shot_of: 1,
                 facts: &facts,
                 volume: 100,
@@ -662,6 +725,9 @@ mod tests {
         strip: Strip,
         view: View,
         time: f64,
+        abilities: Abilities,
+        switches: Vec<SwitchState>,
+        wish: Option<Wish>,
     }
 
     impl Hand {
@@ -673,6 +739,9 @@ mod tests {
                 strip: Strip::default(),
                 view: View::default(),
                 time: 0.0,
+                abilities: able(),
+                switches: Vec::new(),
+                wish: None,
             }
         }
 
@@ -692,15 +761,14 @@ mod tests {
                 sessions: &sessions,
                 suspended: false,
                 may_restart: true,
-                switches: &[],
+                switches: &self.switches,
                 files: &files,
-                no_files: None,
+                abilities: &self.abilities,
+                joined: true,
                 credentials: None,
-                no_credentials: None,
                 sharing: &sharing,
                 no_sharing: None,
                 shots: &shots,
-                no_shots: None,
                 shot_of: 1,
                 facts: &facts,
                 volume: 100,
@@ -714,8 +782,10 @@ mod tests {
                 ..Default::default()
             };
             let (strip, view) = (&mut self.strip, &mut self.view);
+            let wish = &mut self.wish;
             let mut drawn = self.context.run_ui(input, |ui| {
-                show(ui.ctx(), strip, view, &about);
+                let wished = show(ui.ctx(), strip, view, &about);
+                *wish = wished.or(wish.take());
             });
             drawn.textures_delta.clear();
             drawn.shapes
@@ -736,6 +806,86 @@ mod tests {
             };
             self.draw(0.02, vec![button]);
         }
+    }
+
+    /// The tiles of Essentials that ask something of the device at once.
+    const TILES: [(Can, &str); 9] = [
+        (Can::SecureAttention, "Send Ctrl+Alt+Del"),
+        (Can::TypeClipboard, "Send Clipboard Keystrokes"),
+        (Can::StoreCredentials, "Prompt For Storage"),
+        (Can::Control, "Suspend My Input"),
+        (Can::BlockInput, "Block Guest Input"),
+        (Can::BlankScreens, "Blank Guest Monitor"),
+        (Can::StayAwake, "Acquire Wake Lock"),
+        (Can::Print, "Activate Remote Printing"),
+        (Can::ShareClipboard, "Share Clipboard"),
+    ];
+
+    impl Hand {
+        /// Points at a tile of Essentials.
+        fn point(&mut self, label: &str) -> egui::Pos2 {
+            self.strip.pin(ESSENTIALS);
+            self.draw(0.02, Vec::new());
+            let shapes = self.draw(0.02, Vec::new());
+            let found = shapes.iter().rev().find_map(|s| written(&s.shape, label));
+            let at = found.unwrap_or_else(|| panic!("there is no {label}"));
+            // From elsewhere: after a click nothing is told until it moves.
+            self.moves(at + egui::vec2(3.0, 3.0));
+            self.moves(at);
+            at
+        }
+
+        /// Clicks on a tile of Essentials; what came of it.
+        fn click(&mut self, label: &str) -> Option<Wish> {
+            let at = self.point(label);
+            self.wish = None;
+            self.button(at, true);
+            self.button(at, false);
+            self.wish.take()
+        }
+    }
+
+    #[test]
+    fn every_tile_works_or_does_nothing_and_says_why() {
+        let mut hand = Hand::new();
+        // It says that all of them are there, whatever its list says.
+        let every = [
+            Switch::BlockInput,
+            Switch::BlankScreens,
+            Switch::StayAwake,
+            Switch::ShareClipboard,
+            Switch::Printing,
+        ];
+        hand.switches = every
+            .map(|switch| SwitchState {
+                switch: switch.into(),
+                ..SwitchState::default()
+            })
+            .into();
+        for (can, label) in TILES {
+            hand.abilities = able();
+            assert!(hand.click(label).is_some(), "{label}");
+            hand.abilities = all_but(&[(can, "Not here.")]);
+            // The one that would take its place is not there either.
+            if can == Can::SecureAttention {
+                let none = [(can, "Not here."), (Can::LockScreen, "Nor this.")];
+                hand.abilities = all_but(&none);
+            }
+            // Long enough for its reason to appear beside the pointer.
+            hand.point(label);
+            hand.draw(2.0, Vec::new());
+            let shapes = hand.draw(0.1, Vec::new());
+            let why = shapes.iter().find_map(|s| written(&s.shape, "Not here."));
+            assert!(why.is_some(), "{label} does not say why");
+            assert_eq!(hand.click(label), None, "{label}");
+        }
+    }
+
+    #[test]
+    fn a_device_without_ctrl_alt_del_has_its_screen_locked() {
+        let mut hand = Hand::new();
+        hand.abilities = all_but(&[(Can::SecureAttention, "A Mac has none.")]);
+        assert_eq!(hand.click("Lock Screen"), Some(Wish::LockScreen));
     }
 
     /// The middle of an icon of the toolbar.

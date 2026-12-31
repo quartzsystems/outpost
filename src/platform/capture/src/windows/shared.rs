@@ -49,9 +49,14 @@ use crate::{Change, Error, Offer, Picture, Pixels, Shared, Source, now_us};
 
 /// Whether this Windows can: since version 1903 of Windows 10, where a program
 /// may say itself what is captured.
-pub fn can_share() -> bool {
+fn can_share() -> bool {
     GraphicsCaptureSession::IsSupported().unwrap_or(false)
         && factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().is_ok()
+}
+
+/// Why nothing of this computer can be shared, for people.
+pub fn cannot_share() -> Option<&'static str> {
+    (!can_share()).then_some("Needs Windows 10 version 1903 or later on this computer.")
 }
 
 unsafe extern "system" fn each(window: HWND, list: LPARAM) -> BOOL {

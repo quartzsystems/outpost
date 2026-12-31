@@ -129,6 +129,7 @@ impl Rmm {
             | Body::TerminalEnd(_)
             | Body::Hello(_)
             | Body::CredentialsKept(_)
+            | Body::RemoteDesktop(_)
             | Body::Heartbeat(_) => Ok(()),
         }
     }

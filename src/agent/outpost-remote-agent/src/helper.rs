@@ -33,7 +33,7 @@ use wire::remote::{
 
 use crate::{
     credentials::wipe,
-    kit::Kit,
+    kit::{Kit, abilities},
     outgoing::Outgoing,
     pipe,
     show::{Director, Order, Origins},
@@ -92,6 +92,22 @@ pub fn run(
         let out = out.clone();
         thread::spawn(move || out.write_to(to))
     };
+    // Asking the system takes a moment, and the picture does not wait for it.
+    let (ask, asked) = mpsc::channel();
+    let _ = ask.send(());
+    let teller = {
+        let (kit, out) = (kit.clone(), out.clone());
+        thread::spawn(move || {
+            let mut said = None;
+            while let Ok(()) = asked.recv() {
+                let now = abilities(&*kit);
+                if said.as_ref() != Some(&now) {
+                    out.now(now.clone());
+                    said = Some(now);
+                }
+            }
+        })
+    };
     let (order, orders) = mpsc::channel();
     let origins = Arc::new(Origins::default());
     let director = {
@@ -110,6 +126,7 @@ pub fn run(
                 switches: Switches::new(kit, out.clone(), again),
                 out,
                 order,
+                ask,
                 origins,
                 trouble: None,
                 typing: VecDeque::new(),
@@ -129,6 +146,7 @@ pub fn run(
     let _ = actor.join();
     let _ = order.send(Order::End);
     let _ = director.join();
+    let _ = teller.join();
     out.end();
     let _ = writer.join();
 }
@@ -142,6 +160,8 @@ struct Actor {
     shown: Shown,
     out: Arc<Outgoing>,
     order: mpsc::Sender<Order>,
+    /// Has the viewer told what this device can do, if that has changed.
+    ask: mpsc::Sender<()>,
     origins: Arc<Origins>,
     /// What input last failed with.
     trouble: Option<String>,
@@ -216,6 +236,7 @@ impl Actor {
             }
             Some(Body::StartStream(s)) => {
                 self.switches.viewed(&self.hands, s.counts_bulk);
+                let _ = self.ask.send(());
                 Order::Start(s)
             }
             Some(Body::KeyFrameWanted(k)) => Order::KeyFrame(k.display),

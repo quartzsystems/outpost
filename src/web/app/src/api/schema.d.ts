@@ -674,6 +674,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote/devices/{id}/abilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what a device can do in a remote desktop session. Empty while its
+         *     agent has not said it, which older ones never do.
+         */
+        get: operations["listRemoteAbilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/remote/devices/{id}/credentials": {
         parameters: {
             query?: never;
@@ -725,7 +745,7 @@ export interface paths {
         get: operations["listRemoteSessions"];
         put?: never;
         /**
-         * Start a remote desktop session with a Windows device that is online. Open
+         * Start a remote desktop session with a device that is online. Open
          *     the link it answers with to have the viewer join.
          */
         post: operations["startRemoteSession"];
@@ -3556,6 +3576,7 @@ export interface components {
             os_version: string;
             patching: components["schemas"]["DevicePatchingView"];
             policy: components["schemas"]["DevicePolicyView"];
+            remote_desktop: components["schemas"]["RemoteDesktopView"];
             remote_user: components["schemas"]["RemoteUserView"] | null;
             /**
              * Format: int64
@@ -4515,6 +4536,22 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        RemoteAbilities: {
+            items: components["schemas"]["RemoteAbility"][];
+        };
+        /** @description Something a viewer can ask of a device. */
+        RemoteAbility: {
+            /**
+             * @description `control`, `secure_attention`, `lock_screen`, `type_clipboard`,
+             *     `restart`, `safe_mode`, `store_credentials`, `send_credentials`,
+             *     `block_input`, `blank_screens`, `stay_awake`, `share_clipboard`,
+             *     `clipboard_pictures`, `print`, `sound`, `logon_sessions`, `files`,
+             *     `drop_targets`, `show_screen`, `screenshots` or `h264`.
+             */
+            can: string;
+            /** @description Why the device cannot do it; null if it can. */
+            unavailable: string | null;
+        };
         /**
          * @description A technician's credentials on a device: that they are there, and never what
          *     they are.
@@ -4528,6 +4565,19 @@ export interface components {
         };
         RemoteCredentialsList: {
             items: components["schemas"]["RemoteCredentials"][];
+        };
+        /**
+         * @description Whether a device's screen can be shown.
+         * @enum {string}
+         */
+        RemoteDesktopState: "ready" | "no_desktop" | "needs_permission" | "needs_consent" | "not_possible" | "not_available" | "agent_too_old";
+        /** @description Whether a device's screen can be shown while its remote agent is online. */
+        RemoteDesktopView: {
+            /** @description A session can begin: `ready` or `needs_consent`. */
+            can_begin: boolean;
+            /** @description Why none can, or what to know before one does; null if there is nothing. */
+            note: string | null;
+            state: components["schemas"]["RemoteDesktopState"];
         };
         /** @description A file that arrived whole. */
         RemoteFile: {
@@ -4569,7 +4619,7 @@ export interface components {
             transfer: components["schemas"]["RemoteTransfer"] | null;
             /**
              * @description `suspend_input`, `block_input`, `blank_screens`, `stay_awake`,
-             *     `share_clipboard`, `secure_attention`, `type_clipboard`, `restart`,
+             *     `share_clipboard`, `secure_attention`, `lock_screen`, `type_clipboard`, `restart`,
              *     `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
              *     `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
              *     `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
@@ -7751,6 +7801,38 @@ export interface operations {
             };
         };
     };
+    listRemoteAbilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id or short id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What it can do, and what not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteAbilities"];
+                };
+            };
+            /** @description No such device */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listRemoteCredentials: {
         parameters: {
             query?: never;
@@ -7895,7 +7977,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description It is no Windows device (`not_supported`), its policy has Remote Access off (`remote_access_off`), its remote agent is offline (`offline`), somebody has a session with it (`in_use`), or this server has no https:// site URL (`site_url_required`) */
+            /** @description Its screen cannot be shown (`not_possible`), its policy has Remote Access off (`remote_access_off`), its remote agent is offline (`offline`), somebody has a session with it (`in_use`), or this server has no https:// site URL (`site_url_required`) */
             409: {
                 headers: {
                     [name: string]: unknown;

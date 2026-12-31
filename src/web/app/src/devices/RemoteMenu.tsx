@@ -16,12 +16,13 @@ function whyNoTerminal(device: DeviceView): string | null {
 
 /** Why no remote desktop session can begin, or null if one can. */
 function whyNoRemoteDesktop(device: DeviceView, mayConnect: boolean): string | null {
-  if (device.os_family !== "windows") return "Arrives in a later release";
   if (!mayConnect) return "You do not have the permission to connect";
   // As the device has it, which it is told at once.
   if (device.policy.remote_access === false) {
     return `The policy ${device.policy.name} has Remote Access off`;
   }
+  // Before whether it is online: that would not help.
+  if (!device.remote_desktop.can_begin) return device.remote_desktop.note;
   // Who is connected already the server says: one's own lost session makes way.
   return device.agents.remote.online ? null : "The device's remote agent is offline";
 }

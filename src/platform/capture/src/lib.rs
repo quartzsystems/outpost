@@ -20,7 +20,7 @@ use std::{sync::Arc, time::Duration};
 
 #[cfg(windows)]
 pub use windows::{
-    Board, Cover, Device, Texture, can_cover, can_share, displays, offers, open, open_plain,
+    Board, Cover, Device, Texture, can_cover, cannot_share, displays, offers, open, open_plain,
     open_shared, prepare,
 };
 
@@ -223,8 +223,8 @@ pub fn displays() -> Result<Vec<Display>, Error> {
 }
 
 #[cfg(not(windows))]
-pub fn can_share() -> bool {
-    false
+pub fn cannot_share() -> Option<&'static str> {
+    Some("Nothing of this computer can be shown on this system yet.")
 }
 
 /// All that can be shared.

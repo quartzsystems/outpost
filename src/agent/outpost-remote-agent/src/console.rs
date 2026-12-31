@@ -26,10 +26,15 @@ use service::{
     restart::{self, SafeMode},
 };
 use video::{Encoder, Settings};
-use wire::remote::LogonSession;
+use wire::{
+    RemoteDesktop,
+    remote::{Ability, Can, LogonSession},
+    remote_desktop::State,
+};
 
 use crate::{
-    kit::{Board, Closed, Kit, Lost},
+    abilities::sentence,
+    kit::{Board, Closed, Kit, Lost, listed},
     printing::{Printed, Printer},
     stage::{Helper, Stage},
 };
@@ -42,6 +47,8 @@ pub struct Console {
     /// Whether a printer was added since this process started, held while one
     /// is added or taken away.
     printed: Arc<Mutex<bool>>,
+    /// What a helper can do here.
+    abilities: OnceLock<Vec<Ability>>,
 }
 
 /// Where the printer's files are.
@@ -166,6 +173,16 @@ impl Stage for Console {
         })
     }
 
+    fn desktop(&self) -> RemoteDesktop {
+        // The same in every logon session, and for as long as this runs.
+        let abilities = self.abilities.get_or_init(|| listed(&Screen::new()));
+        RemoteDesktop {
+            state: State::Ready.into(),
+            abilities: abilities.clone(),
+            ..RemoteDesktop::default()
+        }
+    }
+
     fn secure_attention(&self) -> Result<(), String> {
         service::attention::send()
     }
@@ -187,8 +204,13 @@ impl Stage for Console {
         service::protect::open(sealed, bound_to.as_bytes())
     }
 
-    fn can_print(&self) -> Result<(), String> {
-        service::printer::can_print()
+    fn can(&self, what: Can) -> Result<(), String> {
+        match what {
+            Can::LockScreen => Err("Ctrl+Alt+Del does it on this device.".into()),
+            Can::SafeMode => restart::may_use_safe_mode().map_err(|e| sentence(&e)),
+            Can::Print => service::printer::can_print(),
+            _ => Ok(()),
+        }
     }
 
     fn printer(&self, state: &Path) -> Result<Box<dyn Printer>, String> {
@@ -277,20 +299,21 @@ impl Kit for Screen {
         video::encoder(settings, device, software, failed)
     }
 
-    fn has_no_encoder(&self) -> bool {
-        video::encoders().is_empty()
+    fn can(&self, what: Can) -> Result<(), String> {
+        match what {
+            Can::H264 if video::encoders().is_empty() => {
+                Err("This device has no encoder of H.264.".into())
+            }
+            Can::BlankScreens if !capture::can_cover() => {
+                Err("Needs Windows 10 version 2004 or later on the device.".into())
+            }
+            Can::Sound => sound::can_listen().map_err(|e| e.0),
+            _ => Ok(()),
+        }
     }
 
     fn input(&self) -> Box<dyn Input + Send> {
         input::open()
-    }
-
-    fn can_cover(&self) -> Result<(), String> {
-        if capture::can_cover() {
-            Ok(())
-        } else {
-            Err("Needs Windows 10 version 2004 or later on the device.".into())
-        }
     }
 
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
@@ -305,10 +328,6 @@ impl Kit for Screen {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         input::clipboard::open(hear).map_err(|e| e.0)
-    }
-
-    fn can_listen(&self) -> Result<(), String> {
-        sound::can_listen().map_err(|e| e.0)
     }
 
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {

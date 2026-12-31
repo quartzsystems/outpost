@@ -260,7 +260,7 @@ async fn only_who_may_has_one_and_with_what_can(pool: PgPool) {
     assert_eq!(bed.start(&rae, &device.id).await.0, StatusCode::FORBIDDEN);
     assert_eq!(bed.start(&tess, &device.id).await.0, StatusCode::NOT_FOUND);
     assert_eq!(bed.code(&sam, &away.id).await, "offline");
-    assert_eq!(bed.code(&sam, &linux.id).await, "not_supported");
+    assert_eq!(bed.code(&sam, &linux.id).await, "not_possible");
 
     let (viewer, _side) = bed.joined(&device, &mut c).await;
     let id = viewer.welcome.session_id.clone();
@@ -492,4 +492,53 @@ async fn a_slow_viewer_holds_the_device_back(pool: PgPool) {
     for _ in 0..sent {
         viewer.link.opened().await.unwrap();
     }
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn a_device_says_whether_its_screen_can_be_shown(pool: PgPool) {
+    use wire::remote::{Ability, Can};
+    use wire::remote_desktop::{Permission, State};
+
+    let bed = Bed::new(pool).await;
+    let (device, mut c) = bed.online(1).await;
+    let one = format!("/api/v1/rmm/devices/{}", device.id);
+    let desktop = async || {
+        let (status, body) = bed.app.get_as(&one, &bed.admin).await;
+        assert_eq!(status, StatusCode::OK);
+        body["remote_desktop"].clone()
+    };
+    // Windows, whose older agents do not say it.
+    assert_eq!(desktop().await["state"], "ready");
+    let abilities = format!("/api/v1/remote/devices/{}/abilities", device.id);
+    let (_, none) = bed.app.get_as(&abilities, &bed.admin).await;
+    assert_eq!(none["items"], json!([]));
+
+    c.send(wire::RemoteDesktop {
+        state: State::NeedsPermission.into(),
+        missing: vec![Permission::ScreenRecording.into()],
+        reason: String::new(),
+        abilities: vec![
+            Ability::new(Can::SafeMode, Err("It has none.")),
+            Ability::new(Can::Files, Ok::<_, String>(())),
+        ],
+    })
+    .await
+    .unwrap();
+    let says = "Needs permission on the Mac: Screen Recording";
+    let kept = async {
+        while desktop().await["note"] != says {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(SOON, kept).await.unwrap();
+    assert_eq!(desktop().await["can_begin"], false);
+    assert_eq!(bed.code(&bed.admin, &device.id).await, "not_possible");
+    let (_, all) = bed.app.get_as(&abilities, &bed.admin).await;
+    assert_eq!(
+        all["items"],
+        json!([
+            { "can": "safe_mode", "unavailable": "It has none." },
+            { "can": "files", "unavailable": null },
+        ])
+    );
 }

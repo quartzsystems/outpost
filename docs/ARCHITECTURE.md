@@ -168,7 +168,7 @@ terminal sessions) and `0014_updates` (updates, exclusions and installs), whose 
 types, statuses, favorites, visits, quick notes and sidebars. `0017` to `0020` are remote
 sessions. `0021_device_storage`, `0022_device_search`, `0023_device_views`,
 `0024_device_sections` (more of the inventory) and `0025_uninstalls` belong to the tables
-and pages of devices.
+and pages of devices. `0026_remote_desktops` keeps whether a device's screen can be shown.
 
 ## Devices and their agents
 
@@ -393,6 +393,17 @@ or the viewer chooses another logon session, and ends with the session. Without 
 there is none. Windows draws nothing for a logon session that nobody sees, so a disconnected
 one is given the device's own console for as long as it is shown, which is refused while
 somebody uses that. The service notes which one it is and leaves it after a crash too.
+
+**What a device can do.** Only the device knows, so it says so in one list,
+`remote::Abilities`: for everything a viewer can ask for (`remote::Can`) nothing, or a
+sentence with why not. The service answers for what it does itself (`stage::SERVICES`), the
+helper for the rest (`kit::HELPERS`), as that depends on the desktop it is in. Inside a
+session the list goes to the viewer, which shows what is not possible disabled with that
+sentence and never asks which system it talks to. Outside one the agent tells the server
+whether its screen can be shown, or why not, together with the list, whenever that changes.
+That is all the server learns of it; `remote_desktops` keeps it for the **Remote** menu and the
+device's page, and `POST /remote/devices/{id}/sessions` refuses with the same reason. Agents
+from before this say nothing: one on Windows is ready, any other is not.
 
 **Displays.** Each display is a stream of its own, with its own capture, encoder and
 decoder, and only those that a window shows exist. They share the line: equal parts of its

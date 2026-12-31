@@ -19,7 +19,7 @@ use std::{
 
 use bytes::Bytes;
 use session::{blob::Blob, bulk::Item, line::Line};
-use wire::remote::{Happened, Notice, Switch, SwitchState, What, blob_part::Kind};
+use wire::remote::{Can, Happened, Notice, Switch, SwitchState, What, blob_part::Kind};
 
 use crate::{records::Records, session::Say, stage::Stage};
 
@@ -164,7 +164,7 @@ impl Work {
             match next {
                 Ok(Do::Set(on)) => self.set(on),
                 Ok(Do::Viewed) => {
-                    let unavailable = self.stage.can_print().err().unwrap_or_default();
+                    let unavailable = self.stage.can(Can::Print).err().unwrap_or_default();
                     lock(&self.how).unavailable = unavailable;
                     self.line.say(Say::Switches);
                     self.send();

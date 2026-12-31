@@ -17,6 +17,7 @@ use input::{
     sign_in::{self, Prompts},
 };
 use video::{Encoder, Plain, Settings};
+use wire::remote::{Abilities, Ability, Can, Codec};
 
 /// The device's screen, encoders and input. What it makes stays on the thread
 /// it is made on.
@@ -34,14 +35,16 @@ pub trait Kit: Send + Sync {
         software: bool,
         failed: &[String],
     ) -> Result<Box<dyn Encoder>, video::Error>;
-    /// Whether the system has no encoder at all, so that there is no use in
-    /// trying again.
-    fn has_no_encoder(&self) -> bool {
-        false
+    /// Whether this can be done here; if not, why, for people. Asked for all of
+    /// [`HELPERS`], whenever a viewer is there anew.
+    fn can(&self, what: Can) -> Result<(), String>;
+    /// What of the technician's own screen it can decode. It may take a while.
+    fn decodes(&self) -> Vec<Codec> {
+        let h264 = video::decoder(video::Codec::H264, 1280, 720, None).is_ok();
+        let h264 = h264.then_some(Codec::H264);
+        h264.into_iter().chain([Codec::Tiles]).collect()
     }
     fn input(&self) -> Box<dyn Input + Send>;
-    /// Why the displays cannot be covered, for people.
-    fn can_cover(&self) -> Result<(), String>;
     /// Covers the displays for whoever is in front of them, for as long as
     /// what this gives is there. `lost` is told if that ends before.
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String>;
@@ -50,10 +53,6 @@ pub trait Kit: Send + Sync {
     /// Listens to the device's clipboard for as long as what this gives is
     /// there.
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String>;
-    /// Why nobody can hear what the device plays, for people.
-    fn can_listen(&self) -> Result<(), String> {
-        Err("there is no sound output".into())
-    }
     /// Listens to what it plays, on the thread that asks.
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {
         Err("there is no sound output".into())
@@ -69,6 +68,38 @@ pub trait Kit: Send + Sync {
     /// take a while.
     fn below(&self, _x: i32, _y: i32) -> Below {
         Below::Nowhere
+    }
+}
+
+/// What depends on the logon session a helper is in. The rest is the
+/// service's to know, see [`crate::Stage::can`].
+pub const HELPERS: [Can; 13] = [
+    Can::Control,
+    Can::TypeClipboard,
+    Can::SendCredentials,
+    Can::BlockInput,
+    Can::BlankScreens,
+    Can::StayAwake,
+    Can::ShareClipboard,
+    Can::ClipboardPictures,
+    Can::Sound,
+    Can::DropTargets,
+    Can::ShowScreen,
+    Can::Screenshots,
+    Can::H264,
+];
+
+/// What a helper with this kit can do.
+pub fn listed(kit: &dyn Kit) -> Vec<Ability> {
+    HELPERS.map(|c| Ability::new(c, kit.can(c))).into()
+}
+
+/// A helper's part of what the device can do.
+pub fn abilities(kit: &dyn Kit) -> Abilities {
+    Abilities {
+        codecs: kit.decodes().into_iter().map(Into::into).collect(),
+        list: listed(kit),
+        ..Abilities::default()
     }
 }
 
@@ -124,8 +155,8 @@ pub struct Holds {
     pub awake: bool,
     /// Whom to tell that the cover is gone.
     pub cover: Option<Lost>,
-    /// Why the displays cannot be covered.
-    pub cannot_cover: Option<String>,
+    /// What it cannot do, and why.
+    pub cannot: Vec<(Can, String)>,
     /// The window that shows the technician's screen.
     pub board: Option<Seen>,
     /// What the screen asks somebody who signs in.
@@ -217,16 +248,17 @@ impl Kit for Pretend {
         Ok(Box::new(Plain::new(settings.width, settings.height)))
     }
 
-    fn has_no_encoder(&self) -> bool {
-        self.has_no_encoder
+    fn can(&self, what: Can) -> Result<(), String> {
+        if what == Can::H264 && self.has_no_encoder {
+            return Err("this device has none".into());
+        }
+        let held = self.held.get();
+        let why = held.cannot.iter().find(|(can, _)| *can == what);
+        why.map_or(Ok(()), |(_, why)| Err(why.clone()))
     }
 
     fn input(&self) -> Box<dyn Input + Send> {
         Box::new(self.input.clone())
-    }
-
-    fn can_cover(&self) -> Result<(), String> {
-        self.held.get().cannot_cover.clone().map_or(Ok(()), Err)
     }
 
     fn cover(&self, lost: Lost) -> Result<Box<dyn Send>, String> {
@@ -241,10 +273,6 @@ impl Kit for Pretend {
 
     fn clipboard(&self, hear: Hear) -> Result<Box<dyn Clipboard>, String> {
         Ok(self.clipboard.open(hear))
-    }
-
-    fn can_listen(&self) -> Result<(), String> {
-        Ok(())
     }
 
     fn listen(&self) -> Result<Box<dyn sound::Source>, String> {

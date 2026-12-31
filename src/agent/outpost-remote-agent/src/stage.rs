@@ -12,11 +12,15 @@ use std::{
     thread,
 };
 
-use wire::remote::LogonSession;
+use wire::{
+    RemoteDesktop,
+    remote::{Can, LogonSession},
+    remote_desktop::State,
+};
 
 use crate::{
     helper,
-    kit::Kit,
+    kit::{Kit, listed},
     printing::{Printed, Printer},
 };
 
@@ -27,6 +31,18 @@ pub struct Helper {
     pub from: Box<dyn Read + Send>,
     pub guard: Box<dyn Send>,
 }
+
+/// What of a session the service does or knows of, see [`Stage::can`].
+pub const SERVICES: [Can; 8] = [
+    Can::SecureAttention,
+    Can::LockScreen,
+    Can::Restart,
+    Can::SafeMode,
+    Can::StoreCredentials,
+    Can::Print,
+    Can::LogonSessions,
+    Can::Files,
+];
 
 pub trait Stage: Send + Sync {
     /// The session at the console. `None` while nobody has it, between two
@@ -42,8 +58,15 @@ pub trait Stage: Send + Sync {
     /// Starts a helper in a session. Its frames are numbered on from `sent`,
     /// of which `dropped` were given up.
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper>;
+    /// Whether the screen can be shown now, and what a helper could do. Asked
+    /// often, on a thread that may wait.
+    fn desktop(&self) -> RemoteDesktop;
     /// Ctrl+Alt+Del. An error is for the person at the viewer.
     fn secure_attention(&self) -> Result<(), String>;
+    /// Locks the screen of whoever is signed in at the console.
+    fn lock_screen(&self) -> Result<(), String> {
+        Err("this device has nothing for it".into())
+    }
     /// Where somebody who looks for a file begins: at the desktop of whoever is
     /// signed in at the console.
     fn start_folder(&self) -> Option<PathBuf>;
@@ -53,8 +76,9 @@ pub trait Stage: Send + Sync {
     /// one it is bound to.
     fn seal(&self, what: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
     fn unseal(&self, sealed: &[u8], bound_to: &str) -> io::Result<Vec<u8>>;
-    /// Why this device cannot print to a technician, for people.
-    fn can_print(&self) -> Result<(), String>;
+    /// Whether this can be done here; if not, why, for people. Asked for all of
+    /// [`SERVICES`]. It may take a while.
+    fn can(&self, what: Can) -> Result<(), String>;
     /// Adds the printer, with its files in the directory `state`.
     fn printer(&self, state: &Path) -> Result<Box<dyn Printer>, String>;
     /// The agent has started: takes back what must not outlive a restart, or
@@ -232,6 +256,23 @@ impl Stage for InProcess {
         })
     }
 
+    fn desktop(&self) -> RemoteDesktop {
+        let all = self.all();
+        let kit = all.iter().find(|s| s.about.console).map(|s| s.kit.clone());
+        drop(all);
+        match kit {
+            Some(kit) => RemoteDesktop {
+                state: State::Ready.into(),
+                abilities: listed(&*kit),
+                ..RemoteDesktop::default()
+            },
+            None => RemoteDesktop {
+                state: State::NoDesktop.into(),
+                ..RemoteDesktop::default()
+            },
+        }
+    }
+
     fn secure_attention(&self) -> Result<(), String> {
         Err("there is nobody to call here".into())
     }
@@ -259,12 +300,15 @@ impl Stage for InProcess {
         }
     }
 
-    fn can_print(&self) -> Result<(), String> {
-        self.paper().cannot.clone().map_or(Ok(()), Err)
+    fn can(&self, what: Can) -> Result<(), String> {
+        match what {
+            Can::Print => self.paper().cannot.clone().map_or(Ok(()), Err),
+            _ => Ok(()),
+        }
     }
 
     fn printer(&self, _state: &Path) -> Result<Box<dyn Printer>, String> {
-        self.can_print()?;
+        self.can(Can::Print)?;
         self.paper().is_there = true;
         Ok(Box::new(Pretended(self.4.clone())))
     }
@@ -306,6 +350,18 @@ impl Stage for NoScreen {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    fn desktop(&self) -> RemoteDesktop {
+        #[cfg(target_os = "macos")]
+        let (state, reason) = (State::NotAvailable, "");
+        #[cfg(not(target_os = "macos"))]
+        let (state, reason) = (State::NotPossible, "Not available on Linux yet");
+        RemoteDesktop {
+            state: state.into(),
+            reason: reason.into(),
+            ..RemoteDesktop::default()
+        }
+    }
+
     fn secure_attention(&self) -> Result<(), String> {
         Err("this system has none".into())
     }
@@ -326,8 +382,8 @@ impl Stage for NoScreen {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    fn can_print(&self) -> Result<(), String> {
-        Err("This system has no such printer.".into())
+    fn can(&self, _what: Can) -> Result<(), String> {
+        Err("This system has no remote desktop yet.".into())
     }
 
     fn printer(&self, _state: &Path) -> Result<Box<dyn Printer>, String> {

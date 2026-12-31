@@ -11,12 +11,7 @@ use std::time::Duration;
 use prost::Message as _;
 use prost::bytes::{BufMut, Bytes, BytesMut};
 
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/outpost.remote.v1.rs"));
-}
-
-pub use generated::*;
+pub use crate::generated::remote::v1::*;
 
 /// The largest frame on a session's connections.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -130,6 +125,104 @@ counts! {
     };
 }
 
+impl Can {
+    /// Every one there is.
+    pub const ALL: [Self; 21] = [
+        Self::Control,
+        Self::SecureAttention,
+        Self::LockScreen,
+        Self::TypeClipboard,
+        Self::Restart,
+        Self::SafeMode,
+        Self::StoreCredentials,
+        Self::SendCredentials,
+        Self::BlockInput,
+        Self::BlankScreens,
+        Self::StayAwake,
+        Self::ShareClipboard,
+        Self::ClipboardPictures,
+        Self::Print,
+        Self::Sound,
+        Self::LogonSessions,
+        Self::Files,
+        Self::DropTargets,
+        Self::ShowScreen,
+        Self::Screenshots,
+        Self::H264,
+    ];
+}
+
+impl Switch {
+    /// What the device needs for it.
+    pub fn can(self) -> Can {
+        match self {
+            Self::BlockInput => Can::BlockInput,
+            Self::BlankScreens => Can::BlankScreens,
+            Self::StayAwake => Can::StayAwake,
+            Self::ShareClipboard => Can::ShareClipboard,
+            Self::Printing => Can::Print,
+            Self::Sound => Can::Sound,
+            Self::Unspecified => Can::Unspecified,
+        }
+    }
+}
+
+/// What people are told while the device has not said it.
+const NOT_SAID: &str = "The device has not said whether it can.";
+const TOO_OLD: &str = "The device's agent is too old for this. It updates itself soon.";
+/// Agents from before the list are Windows' only.
+const HAS_ANOTHER: &str = "This device has Ctrl+Alt+Del for it.";
+
+impl Abilities {
+    /// Why the device cannot do this, for people; `None` if it can.
+    pub fn unavailable(&self, can: Can) -> Option<&str> {
+        if self.list.is_empty() {
+            let has = match can {
+                Can::Files => self.files,
+                Can::Screenshots => self.screenshots,
+                Can::ClipboardPictures => self.clipboard_pictures,
+                Can::StoreCredentials | Can::SendCredentials => self.credentials,
+                Can::ShowScreen => self.show_screen,
+                Can::DropTargets => self.drop_targets,
+                Can::LockScreen => return Some(HAS_ANOTHER),
+                _ => true,
+            };
+            return (!has).then_some(TOO_OLD);
+        }
+        match self.list.iter().find(|a| a.can() == can) {
+            Some(a) if a.unavailable.is_empty() => None,
+            Some(a) => Some(&a.unavailable),
+            None => Some(NOT_SAID),
+        }
+    }
+
+    /// With this list, and what it says to older viewers.
+    #[must_use]
+    pub fn with(self, list: Vec<Ability>) -> Self {
+        let all = Self { list, ..self };
+        let can = |can| all.unavailable(can).is_none();
+        Self {
+            files: can(Can::Files),
+            screenshots: can(Can::Screenshots),
+            clipboard_pictures: can(Can::ClipboardPictures),
+            credentials: can(Can::StoreCredentials) && can(Can::SendCredentials),
+            show_screen: can(Can::ShowScreen),
+            drop_targets: can(Can::DropTargets),
+            ..all
+        }
+    }
+}
+
+impl Ability {
+    /// An error is why not, for people.
+    pub fn new(can: Can, may: Result<(), impl Into<String>>) -> Self {
+        Self {
+            can: can.into(),
+            unavailable: may.err().map(Into::into).unwrap_or_default(),
+        }
+    }
+}
+
 impl std::fmt::Debug for StoreCredentials {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StoreCredentials").finish_non_exhaustive()
@@ -173,7 +266,7 @@ bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, T
     ClipboardPart, TypeText, BulkSeen, ScreenshotWanted, BlobPart, ListFolder, StartTransfer,
     FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
     StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped,
-    PrintedArrived, DropAsked);
+    PrintedArrived, DropAsked, LockScreen);
 bodies!(DeviceMessage, device_message: Paused, Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
@@ -185,6 +278,33 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn an_older_agent_can_do_all_but_what_it_leaves_out() {
+        let old = Abilities {
+            files: true,
+            ..Abilities::default()
+        };
+        assert_eq!(old.unavailable(Can::Files), None);
+        assert_eq!(old.unavailable(Can::BlockInput), None);
+        assert_eq!(old.unavailable(Can::Screenshots), Some(TOO_OLD));
+        assert_eq!(old.unavailable(Can::LockScreen), Some(HAS_ANOTHER));
+
+        let new = Abilities::default().with(vec![
+            Ability::new(Can::Files, Ok::<_, String>(())),
+            Ability::new(Can::ShowScreen, Err("No.")),
+        ]);
+        assert!(new.files && !new.show_screen && !new.screenshots);
+        assert_eq!(new.unavailable(Can::Files), None);
+        assert_eq!(new.unavailable(Can::ShowScreen), Some("No."));
+        assert_eq!(new.unavailable(Can::Screenshots), Some(NOT_SAID));
+    }
+
+    #[test]
+    fn every_ability_is_listed() {
+        let named = (1..).map_while(|n| Can::try_from(n).ok());
+        assert!(named.eq(Can::ALL));
+    }
 
     #[test]
     fn frames_are_told_apart() {

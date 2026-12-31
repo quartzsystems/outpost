@@ -49,9 +49,10 @@ pub enum Icon {
     Trash,
     DeviceFloppy,
     Copy,
+    Lock,
 }
 
-const ALL: [Icon; 38] = [
+const ALL: [Icon; 39] = [
     Icon::DeviceDesktop,
     Icon::Tools,
     Icon::Maximize,
@@ -90,6 +91,7 @@ const ALL: [Icon; 38] = [
     Icon::Trash,
     Icon::DeviceFloppy,
     Icon::Copy,
+    Icon::Lock,
 ];
 
 /// Tabler draws on 24 by 24, with lines 2 wide.
@@ -216,6 +218,10 @@ impl Icon {
             Self::Trash => {
                 "M4 7l16 0M10 11l0 6M14 11l0 6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 \
                  -12M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"
+            }
+            Self::Lock => {
+                "M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6\
+                 M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0M8 11v-4a4 4 0 1 1 8 0v4"
             }
             Self::DeviceFloppy => {
                 "M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2M10 14a2 \

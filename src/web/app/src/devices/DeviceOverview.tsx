@@ -11,6 +11,7 @@ import { SeverityDot } from "../alerts/Severity";
 import { sitesQueryOptions } from "../companies/sitesQueries";
 import { GroupLink } from "../groups/GroupLink";
 import { groupsOfDeviceQueryOptions } from "../groups/queries";
+import { RemoteDesktopState } from "../remote/RemoteDesktopState";
 import { DeviceCharts } from "./DeviceCharts";
 import { FactRows, type FactRow } from "./Facts";
 import { FriendlyName } from "./FriendlyName";
@@ -171,7 +172,10 @@ function DeviceCard({ device, canManage }: { device: DeviceView; canManage: bool
           <AgentRows agent={device.agents.rmm} />
         </Part>
         <Part title="Outpost Remote Agent">
-          <AgentRows agent={device.agents.remote} />
+          <AgentRows
+            agent={device.agents.remote}
+            more={[["Remote desktop", <RemoteDesktopState key="desktop" device={device} />]]}
+          />
         </Part>
       </Stack>
     </Paper>
@@ -196,12 +200,13 @@ function Status({ agent, text }: { agent: Agent; text: string }) {
   );
 }
 
-function AgentRows({ agent }: { agent: Agent }) {
+function AgentRows({ agent, more = [] }: { agent: Agent; more?: FactRow[] }) {
   return (
     <FactRows
       rows={[
         ["Version", agent.version],
         ["Status", <Status key="status" agent={agent} text={statusText(agent)} />],
+        ...more,
       ]}
     />
   );

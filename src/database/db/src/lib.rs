@@ -33,6 +33,7 @@ pub mod packages;
 pub mod password_resets;
 pub mod policies;
 pub mod remote_credentials;
+pub mod remote_desktops;
 pub mod remote_sessions;
 pub mod roles;
 pub mod rotation;

@@ -34,6 +34,15 @@ use crate::{hearing::Hearing, helper::Do, kit::Kit, outgoing::Outgoing};
 const STIR_EVERY: Duration = Duration::from_secs(30);
 const GIVEN_BACK: &str = "Somebody at the device pressed Ctrl+Alt+Del";
 
+/// The helper's. Printing is the service's.
+const OURS: [Switch; 5] = [
+    Switch::BlockInput,
+    Switch::BlankScreens,
+    Switch::StayAwake,
+    Switch::ShareClipboard,
+    Switch::Sound,
+];
+
 pub struct Switches {
     kit: Arc<dyn Kit>,
     out: Arc<Outgoing>,
@@ -51,16 +60,15 @@ pub struct Switches {
     pictures: Blobs,
     /// The viewer takes pictures as well: it is not an older one.
     takes_pictures: Arc<AtomicBool>,
-    cannot_cover: String,
     sound: Option<Hearing>,
-    cannot_listen: String,
+    /// Those this device does not have, and why.
+    cannot: Vec<(Switch, String)>,
     /// The viewer is there to be told.
     viewing: bool,
 }
 
 impl Switches {
     pub fn new(kit: Arc<dyn Kit>, out: Arc<Outgoing>, again: mpsc::Sender<Do>) -> Self {
-        let cannot_cover = kit.can_cover().err().unwrap_or_default();
         Self {
             kit,
             out,
@@ -74,9 +82,8 @@ impl Switches {
             coming: Texts::default(),
             pictures: Blobs::default(),
             takes_pictures: Arc::default(),
-            cannot_cover,
             sound: None,
-            cannot_listen: String::new(),
+            cannot: Vec::new(),
             viewing: false,
         }
     }
@@ -87,10 +94,10 @@ impl Switches {
         if !self.viewing {
             return;
         }
-        let state = |switch: Switch, on: bool, unavailable: &str| SwitchState {
+        let state = |switch: Switch, on: bool| SwitchState {
             switch: switch.into(),
             on,
-            unavailable: unavailable.into(),
+            unavailable: self.cannot(switch).unwrap_or_default().to_owned(),
             ended: match &ended {
                 Some((which, why)) if *which == switch => why.clone(),
                 _ => String::new(),
@@ -98,17 +105,18 @@ impl Switches {
         };
         self.out.now(Said {
             states: vec![
-                state(Switch::BlockInput, hands.is_blocking(), ""),
-                state(
-                    Switch::BlankScreens,
-                    self.cover.is_some(),
-                    &self.cannot_cover,
-                ),
-                state(Switch::StayAwake, self.awake.is_some(), ""),
-                state(Switch::ShareClipboard, self.clipboard.is_some(), ""),
-                state(Switch::Sound, self.sound.is_some(), &self.cannot_listen),
+                state(Switch::BlockInput, hands.is_blocking()),
+                state(Switch::BlankScreens, self.cover.is_some()),
+                state(Switch::StayAwake, self.awake.is_some()),
+                state(Switch::ShareClipboard, self.clipboard.is_some()),
+                state(Switch::Sound, self.sound.is_some()),
             ],
         });
+    }
+
+    fn cannot(&self, switch: Switch) -> Option<&str> {
+        let why = self.cannot.iter().find(|(which, _)| *which == switch);
+        why.map(|(_, why)| why.as_str())
     }
 
     /// A viewer is there, for the first time or again.
@@ -117,9 +125,10 @@ impl Switches {
         self.coming = Texts::default();
         self.pictures = Blobs::default();
         self.takes_pictures.store(takes_pictures, Ordering::Relaxed);
-        self.cannot_listen = self.kit.can_listen().err().unwrap_or_default();
+        let why = |s: Switch| Some((s, self.kit.can(s.can()).err()?));
+        self.cannot = OURS.into_iter().filter_map(why).collect();
         let mut ended = None;
-        if !self.clipboard_set {
+        if !self.clipboard_set && self.cannot(Switch::ShareClipboard).is_none() {
             // The only one that is on by itself.
             let done = self.share_clipboard(true);
             ended = done.err().map(|reason| (Switch::ShareClipboard, reason));
@@ -129,7 +138,15 @@ impl Switches {
 
     pub fn set(&mut self, set: SetSwitch, hands: &mut Hands) {
         let switch = set.switch();
+        // Asked now: switches go along to another helper before anybody has looked
+        // at it.
+        let can = if set.on {
+            self.kit.can(switch.can())
+        } else {
+            Ok(())
+        };
         let done = match switch {
+            _ if can.is_err() => can,
             Switch::BlockInput => hands.block(set.on).map_err(|e| e.0),
             Switch::BlankScreens => self.blank(set.on),
             Switch::StayAwake => self.keep_awake(set.on),
@@ -150,9 +167,6 @@ impl Switches {
                 self.cover = None;
             }
             return Ok(());
-        }
-        if !self.cannot_cover.is_empty() {
-            return Err(self.cannot_cover.clone());
         }
         self.covers += 1;
         let (again, which) = (self.again.clone(), self.covers);
