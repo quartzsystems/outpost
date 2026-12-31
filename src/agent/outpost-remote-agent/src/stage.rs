@@ -63,6 +63,10 @@ pub trait Stage: Send + Sync {
     fn desktop(&self) -> RemoteDesktop;
     /// Ctrl+Alt+Del. An error is for the person at the viewer.
     fn secure_attention(&self) -> Result<(), String>;
+    /// It is only keys here, which a helper presses like others.
+    fn attention_is_keys(&self) -> bool {
+        false
+    }
     /// Locks the screen of whoever is signed in at the console.
     fn lock_screen(&self) -> Result<(), String> {
         Err("this device has nothing for it".into())
@@ -327,10 +331,10 @@ impl Stage for InProcess {
 
 /// A system whose screen cannot be shown yet. The server offers no sessions
 /// for it.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct NoScreen;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Stage for NoScreen {
     fn console(&self) -> Option<u32> {
         None
@@ -351,13 +355,8 @@ impl Stage for NoScreen {
     }
 
     fn desktop(&self) -> RemoteDesktop {
-        #[cfg(target_os = "macos")]
-        let (state, reason) = (State::NotAvailable, "");
-        #[cfg(not(target_os = "macos"))]
-        let (state, reason) = (State::NotPossible, "Not available on Linux yet");
         RemoteDesktop {
-            state: state.into(),
-            reason: reason.into(),
+            state: State::NotAvailable.into(),
             ..RemoteDesktop::default()
         }
     }

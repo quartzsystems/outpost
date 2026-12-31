@@ -53,7 +53,7 @@ impl Guard {
         let (say, said) = mpsc::channel();
         let (ends, tells) = (Arc::clone(&over), Arc::clone(&lifted));
         let thread = thread::spawn(move || {
-            let begun = begin();
+            let begun = begin(true);
             let holds = match begun {
                 Ok(holds) => {
                     let _ = say.send(Ok(()));
@@ -93,13 +93,19 @@ impl Drop for Guard {
     }
 }
 
+/// Whether the server tells its devices apart, so that some can be held.
+pub fn can_block() -> Result<(), Error> {
+    begin(false).map(|_| ())
+}
+
 struct Holds {
     server: RustConnection,
     root: u32,
     held: BTreeSet<DeviceId>,
 }
 
-fn begin() -> Result<Holds, Error> {
+/// Knows the devices, and takes them if it is to.
+fn begin(takes: bool) -> Result<Holds, Error> {
     let (server, screen) = x11rb::connect(None).map_err(failed)?;
     let root = server.setup().roots[screen].root;
     let version = server.xinput_xi_query_version(2, 2).map_err(failed)?;
@@ -119,7 +125,7 @@ fn begin() -> Result<Holds, Error> {
         root,
         held: BTreeSet::new(),
     };
-    if let Err(name) = holds.grab().map_err(failed)? {
+    if takes && let Err(name) = holds.grab().map_err(failed)? {
         return Err(failed(format!("{name} is somebody else's now")));
     }
     Ok(holds)

@@ -17,6 +17,9 @@
 # agents in them must trust the other half of AGENT_SIGNING_KEY, a throwaway
 # key. DATABASE_URL names an empty PostgreSQL database.
 #
+# OUTPOST_TEST_PARTS names the parts to try, such as "remote_sessions", instead of
+# everything; OUTPOST_TEST_PICTURES a directory for pictures of the viewer.
+#
 # It adds a certificate authority to the system's trust store and needs root
 # or administrator rights. Meant for machines that are thrown away afterwards.
 
@@ -1009,7 +1012,153 @@ drop_on_explorer() {
   wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
 }
 
+# What the server has of this device's desktop: its state, and why.
+desktop_is() {
+  wait_for "$1" "/rmm/devices/$id" "$2" "$3"
+}
+
+# What xdotool does at the technician's own desktop, where the viewer is.
+technician() { DISPLAY=:99 LC_ALL=C.UTF-8 "$@"; }
+
+viewer_window() { technician xdotool search --onlyvisible --class outpost-viewer; }
+
+managed() { [[ "$(technician xprop -root _NET_SUPPORTING_WM_CHECK 2> /dev/null)" == *0x* ]]; }
+
+types() {
+  technician xdotool type --delay 40 "$1"
+  technician xdotool key Return
+}
+
+# Waits until something is so: SECONDS WHAT COMMAND...
+until_it() {
+  local limit="$1" what="$2" began=$SECONDS
+  shift 2
+  until "$@"; do
+    [ $((SECONDS - began)) -lt "$limit" ] || fail "not within $limit s: $what"
+    sleep 0.5
+  done
+  echo "ok: $what (after $((SECONDS - began)) s)"
+}
+
+# Whether somebody is signed in to a desktop.
+signed_in() { loginctl list-sessions --no-legend | grep -q "$1.*seat0"; }
+
+helpers() { pgrep -cf 'outpost-remote-agent helper' || true; }
+no_helper() { [ "$(helpers)" -eq 0 ]; }
+
+# A desktop with a login screen, as devices have one: lightdm, whose X server
+# draws to nobody. The viewer is on another, with somebody who types.
+remote_sessions_linux() {
+  say "a device without a desktop"
+  # Installing one has started it, and has it start with the device.
+  systemctl disable --now lightdm > /dev/null 2>&1 || true
+  rm -f /etc/systemd/system/display-manager.service
+  desktop_is 30 '.remote_desktop.state == "no_desktop"' "it says that it has none"
+  if ! command -v lightdm > /dev/null; then
+    [ -z "${CI:-}" ] || fail "there is no lightdm"
+    echo "skipped: there is no lightdm"
+    return
+  fi
+
+  say "its login screen"
+  # shellcheck disable=SC2016
+  printf '%s\n' '#!/bin/bash' 'display=:0; auth=()' 'while [ $# -gt 0 ]; do case "$1" in' \
+    ':*) display="$1" ;; -auth) auth=(-auth "$2"); shift ;; esac; shift; done' \
+    'exec Xvfb "$display" "${auth[@]}" -nolisten tcp -screen 0 1280x800x24' > /usr/local/bin/outpost-test-x
+  chmod +x /usr/local/bin/outpost-test-x
+  mkdir -p /etc/lightdm/lightdm.conf.d
+  printf '%s\n' '[LightDM]' 'logind-check-graphical=false' '[Seat:*]' 'xserver-command=/usr/local/bin/outpost-test-x' \
+    'greeter-session=lightdm-gtk-greeter' 'greeter-hide-users=true' 'user-session=openbox' \
+    'allow-guest=false' > /etc/lightdm/lightdm.conf.d/99-outpost-test.conf
+  useradd --create-home --shell /bin/bash pat
+  echo "pat:$PASSWORD" | chpasswd
+  # What this person sees: a terminal that keeps what is typed, and a desktop.
+  install -d -o pat -g pat /home/pat/.config /home/pat/.config/openbox /home/pat/Desktop
+  # shellcheck disable=SC2016
+  printf '%s\n' 'pcmanfm --desktop &' \
+    'xterm -geometry 60x8+0+0 -e sh -c "cat > /home/pat/typed" &' > /home/pat/.config/openbox/autostart
+  chown pat:pat /home/pat/.config/openbox/autostart
+  systemctl restart lightdm
+  desktop_is 60 '.remote_desktop.state == "ready"' "the login screen can be shown"
+
+  say "signing in there, in the viewer"
+  Xvfb :99 -screen 0 1400x900x24 -nolisten tcp > "$work/technician.log" 2>&1 &
+  technicians=("$!")
+  sleep 1
+  DISPLAY=:99 openbox > /dev/null 2>&1 &
+  technicians+=("$!")
+  # A window that opens while it starts may never be shown.
+  until_it 10 "the technician has a desktop" managed
+  curl -sS --fail-with-body -o "$work/outpost-viewer" "${API%/api/v1}/download/viewer/linux"
+  chmod +x "$work/outpost-viewer"
+  local link window
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
+  DISPLAY=:99 HOME="$work/home" "$work/outpost-viewer" "$link" --seconds 90 > "$work/session" 2>&1 &
+  technicians+=("$!")
+  until_it 20 "the viewer's window is there" viewer_window
+  sleep 3
+  window="$(viewer_window | tail -n 1)"
+  technician xdotool windowactivate --sync "$window"
+  picture "login screen"
+  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)")" = lightdm ] ||
+    fail "the helper is not the login screen's"
+  types pat
+  sleep 2
+  types "$PASSWORD"
+  until_it 30 "somebody is signed in" signed_in pat
+  until_it 30 "their terminal is there" test -e /home/pat/typed
+  sleep 3
+  picture "desktop"
+  types "it works"
+  until_it 10 "what is typed gets there" grep -q "it works" /home/pat/typed
+  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)")" = pat ] ||
+    fail "the helper is not theirs"
+  # The rights that a service has are not the helper's.
+  grep -E '^(CapEff|CapPrm|CapInh)' "/proc/$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)/status" |
+    awk '$2 !~ /^0+$/ { exit 1 }' || fail "the helper has rights that they do not have"
+
+  say "its screen is captured and nobody helps a killed helper"
+  pkill -9 -f 'outpost-remote-agent helper [0-9]'
+  sleep 3
+  types "it goes on"
+  until_it 10 "another helper takes over" grep -q "it goes on" /home/pat/typed
+  kill "${technicians[-1]}"
+  # A viewer that is gone all of a sudden is waited for, for 30 seconds.
+  until_it 45 "no helper is left after the session" no_helper
+
+  say "a file dropped onto the desktop"
+  echo "dropped" > "$work/letter.txt"
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
+  HOME="$work/home" "$work/outpost-viewer" "$link" --headless --drop "$work/letter.txt" --seconds 40 |
+    tee "$work/session" || fail "the session did not go well"
+  cmp "$work/letter.txt" /home/pat/Desktop/letter.txt || fail "the file is not on the desktop"
+  [ "$(stat -c %U:%G /home/pat/Desktop/letter.txt)" = pat:pat ] || fail "the file is not theirs"
+
+  say "pictures, all of them"
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
+  HOME="$work/home" "$work/outpost-viewer" "$link" --headless --pattern 1280x720 --pictures 300 --seconds 60 |
+    tee "$work/session" || fail "the session did not go well"
+  grep -q "Checked  *0 wrong, 0 lost" "$work/session" || fail "not every picture was right"
+  wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
+
+  say "without its login manager"
+  systemctl stop lightdm
+  desktop_is 30 '.remote_desktop.state != "ready"' "it cannot be shown any more"
+  call GET "/rmm/devices/$id" | jq .remote_desktop
+  kill "${technicians[@]}" 2> /dev/null || true
+}
+
+# What the technician sees now, for whoever looks into a failure.
+picture() {
+  [ -z "${OUTPOST_TEST_PICTURES:-}" ] ||
+    technician import -window root "$OUTPOST_TEST_PICTURES/$1.png" || true
+}
+
 remote_sessions() {
+  if [ "$system" = linux ]; then
+    remote_sessions_linux
+    return
+  fi
   if [ "$system" != windows ]; then
     say "remote desktop is not available here"
     return
@@ -1145,11 +1294,13 @@ main() {
   online 5 "$current"
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "it is another device now"
 
-  monitoring
-  tasks
-  remote_sessions
-  updates
+  local part
+  for part in ${OUTPOST_TEST_PARTS:-monitoring tasks remote_sessions updates new_versions}; do "$part"; done
+  say "all good"
+}
 
+# Updating the agents, and every way to remove them.
+new_versions() {
   say "a service that is stopped shows as offline"
   service stop remote-agent
   wait_for 5 /rmm/devices '.items[0].agents | .rmm.online and (.remote.online | not)' \
@@ -1249,8 +1400,6 @@ main() {
   if [ "$system" = windows ]; then given_back "uninstalled by the server's order"; fi
   gone_within 60
   expect_nothing_left "after the server's order"
-
-  say "all good"
 }
 
 main "$@"

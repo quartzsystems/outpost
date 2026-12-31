@@ -309,8 +309,10 @@ look at who has these permissions under Settings, Roles:
 
 ### Remote desktop
 
-See and use the screens of a Windows device, from a computer with Windows or Linux. The device needs
-nothing beyond its agents. **Windows Server** has no H.264 until Media Foundation is added;
+See and use the screens of a Windows device, or of one with Linux and X11 (see
+[Remote desktop on Linux](#remote-desktop-on-linux)), from a computer with Windows or Linux. The
+device needs nothing beyond its agents. What a device cannot do is disabled in the viewer and says
+why. **Windows Server** has no H.264 until Media Foundation is added;
 sessions work without it, but are smoother with it. Add it once, with administrator rights,
 and restart if it says so:
 
@@ -420,6 +422,36 @@ Restart-Service OutpostRemoteAgent
 Remove-ItemProperty $service Environment
 Restart-Service OutpostRemoteAgent
 ```
+
+#### Remote desktop on Linux
+
+The device needs a desktop on **X11**, x86_64 and systemd. The device's page says under **Outpost
+Remote Agent** whether its screen can be shown now. Nobody at the device is asked, and the
+login screen is shown as well, so you can sign in from there.
+
+- **"This device has no desktop"**: it is a server without one. Use **Remote > Terminal**.
+- **"The device shows a text console now, and not its desktop"**: somebody switched to one with
+  Ctrl+Alt+F3 or the like, or the desktop is not running. Use the Terminal, where
+  `systemctl status display-manager` says more.
+- **"Not available on Wayland yet"**: the desktop that is shown now draws with Wayland. Where the
+  login screen offers it, choose the session with **X11** or **Xorg** in its name. A login screen can
+  itself be one of Wayland's: for GDM, set `WaylandEnable=false` below `[daemon]` in
+  `/etc/gdm3/custom.conf` (Debian, Ubuntu) or `/etc/gdm/custom.conf`, and restart. Newer versions of
+  GNOME have no session for X11 any more.
+- **Files** you send belong to whoever owns the folder they go to. Files dropped onto the desktop go
+  to its folder; anywhere else you are asked for one.
+- **Block Guest Input** takes the device's mice and keyboards away from its desktop. Ctrl+Alt+F1 to
+  F12, which the system itself listens to, may still switch to a text console.
+- **Blank Guest Monitor** is not possible: X would leave the screens dark if the session ended
+  unexpectedly.
+- **Send To Screen** types a user name, Tab and a password into the window that has the focus. On a
+  login or lock screen it types only the password: choose the user there first.
+- **Lock Screen**: use the desktop's own keys, mostly Super+L.
+- There is no safe mode, and no remote printing yet.
+- Pictures are encoded by the processor, as **Outpost Tiles**.
+- The logs: `journalctl -u outpost-remote-agent`. Its sessions run in a unit of their own,
+  `outpost-remote-agent-worker`, which has the rights to reach desktops and files that the
+  service itself does not.
 
 ### Patching
 

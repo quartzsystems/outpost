@@ -94,7 +94,7 @@ src/platform/facts   what a device is, how it is doing and what it is made of: f
                      measuring, inventory
 src/platform/service services on Windows, macOS and Linux; programs that end with all
                      they started; logon sessions, Ctrl+Alt+Del, restarting, safe mode; accounts, shares and
-                     attached devices
+                     attached devices; on Linux the desktops of its logon sessions
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back

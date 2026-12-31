@@ -51,6 +51,11 @@ All notable changes to Outpost are recorded here. Add entries under
 - **Outpost Viewer for Linux** (x86_64), as `.deb`, `.rpm` or one file that needs nothing
   installed, on X11 and Wayland. It does what the one for Windows does, updates itself unless a package manager
   has it, and the web page offers it to whoever visits from Linux.
+- **Remote desktop to Linux devices with X11**, without a question at the device, and to its login
+  screen too: screens, mouse and keyboard, clipboard, sound, files, credentials,
+  screenshots and Share My Desktop. A device without a desktop, or with one of Wayland, says so.
+- The viewer's packages for Linux ask for the libraries it needs, and the viewer names one
+  that is missing instead of just ending.
 - The install script says what to set when the reverse proxy is on another machine, and
   how to let it through `firewalld` where that is running.
 

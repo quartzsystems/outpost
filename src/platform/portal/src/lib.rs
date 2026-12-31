@@ -4,9 +4,12 @@
 
 //! Asking a Linux desktop for what only it may allow: its portal shows people
 //! what is asked, and answers once they have decided. There is no way around
-//! it here. All of this waits, so it is not for a runtime's own threads.
+//! it here. Whoever would send the device to sleep is asked as well ([`Awake`]).
+//! All of this waits, so it is not for a runtime's own threads.
 
 #![cfg(target_os = "linux")]
+
+mod awake;
 
 use std::{
     collections::HashMap,
@@ -27,6 +30,7 @@ use zbus::{
     wire::DynamicDeserialize,
 };
 
+pub use awake::Awake;
 pub use zbus::{Fd, OwnedFd, OwnedVariant, Variant};
 
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";

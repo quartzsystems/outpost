@@ -67,6 +67,14 @@ pub enum Act {
 #[error("{0}")]
 pub struct Error(pub String);
 
+/// Why the device's own mouse and keyboard work again although nobody here ended
+/// that.
+pub const GIVEN_BACK: &str = if cfg!(windows) {
+    "Somebody at the device pressed Ctrl+Alt+Del"
+} else {
+    "The device's desktop has given them back"
+};
+
 /// What takes input.
 pub trait Input {
     fn act(&mut self, act: Act) -> Result<(), Error>;
@@ -211,9 +219,15 @@ pub fn open() -> Box<dyn Input + Send> {
     #[cfg(windows)]
     return Box::new(windows::Session::with(MARK));
     #[cfg(target_os = "linux")]
-    return Box::new(linux::X11::default());
+    return Box::new(linux::X11::new());
     #[cfg(not(any(windows, target_os = "linux")))]
     Box::new(Recorder::default())
+}
+
+/// Whether [`Input::block`] can do anything here; if not, why.
+#[cfg(target_os = "linux")]
+pub fn can_block() -> Result<(), Error> {
+    linux::can_block()
 }
 
 /// The same, but nobody can tell it from a person's: for tests that use a

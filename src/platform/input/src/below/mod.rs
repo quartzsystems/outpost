@@ -4,6 +4,8 @@
 
 //! What is at a point of the desktop, for somebody who drops files there.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -25,13 +27,13 @@ pub enum Below {
 /// for a thread that has anything else to do, or uses COM in a way of its own.
 pub fn below(x: i32, y: i32) -> Below {
     #[cfg(windows)]
-    return windows::below(x, y).unwrap_or_else(|why| {
+    let found = windows::below(x, y);
+    #[cfg(target_os = "linux")]
+    let found = linux::below(x, y);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let found = Err(format!("nobody looks at {x}, {y}"));
+    found.unwrap_or_else(|why| {
         tracing::warn!(why, "it is not known what is there");
         Below::Nowhere
-    });
-    #[cfg(not(windows))]
-    {
-        let _ = (x, y);
-        Below::Nowhere
-    }
+    })
 }

@@ -15,6 +15,7 @@ fn main() -> ExitCode {
         monitor: Some(monitor::monitor),
         commands: &[tasks::tasks, terminals::terminals, agent::uninstall],
         sessions: None,
+        is_outside: false,
         helper: None,
     }
     .main()

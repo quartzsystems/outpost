@@ -32,7 +32,6 @@ use crate::{hearing::Hearing, helper::Do, kit::Kit, outgoing::Outgoing};
 /// Windows locks a device whose policy says so when nobody has touched it for
 /// some time, awake or not: this often somebody does.
 const STIR_EVERY: Duration = Duration::from_secs(30);
-const GIVEN_BACK: &str = "Somebody at the device pressed Ctrl+Alt+Del";
 
 /// The helper's. Printing is the service's.
 const OURS: [Switch; 5] = [
@@ -264,7 +263,7 @@ impl Switches {
     /// Looks whether all is as it should be. Called some times a second.
     pub fn look(&mut self, hands: &mut Hands) {
         if hands.was_unblocked() {
-            self.say(hands, Some((Switch::BlockInput, GIVEN_BACK.into())));
+            self.say(hands, Some((Switch::BlockInput, input::GIVEN_BACK.into())));
         }
         if self.awake.is_some() && self.stirred.elapsed() > STIR_EVERY {
             self.stirred = Instant::now();

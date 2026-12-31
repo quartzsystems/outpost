@@ -11,6 +11,8 @@
 //! people who cannot see it ([`Prompts`]). A password is only typed into a
 //! place that hides it, except where nothing can be known about a program.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -55,9 +57,12 @@ pub trait Prompts {
 }
 
 /// The screen of this process's session.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn open() -> Box<dyn Prompts> {
-    Box::new(windows::Screen::new())
+    #[cfg(windows)]
+    return Box::new(windows::Screen::new());
+    #[cfg(target_os = "linux")]
+    Box::new(linux::Screen)
 }
 
 /// The screen may take this long to show where a password goes.

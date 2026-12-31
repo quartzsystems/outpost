@@ -130,15 +130,22 @@ jobs:
       - name: Install a desktop
         run: >-
           sudo apt-get update -qq && sudo apt-get install -y -qq
-          xvfb openbox dbus x11-utils xclip pulseaudio mesa-vulkan-drivers desktop-file-utils
+          xvfb openbox dbus x11-utils xclip xterm pulseaudio mesa-vulkan-drivers
+          libxkbcommon-x11-0 desktop-file-utils
       - run: desktop-file-validate src/packaging/viewer/outpost-viewer.desktop
       - name: Take its mouse, keyboard, clipboard and sound
         run: >-
           ci/desktop.sh cargo nextest run --locked -p capture -p input -p window -p sound -p video
-          -p portal -p service -p outpost-viewer --no-fail-fast --success-output final
+          -p portal -p service -p files -p outpost-viewer -p outpost-remote-agent
+          --no-fail-fast --success-output final
       - name: Start PostgreSQL
         if: ${{ !cancelled() }}
         run: ci/test-postgres.sh
+      - name: Work at a desktop of Linux in whole sessions
+        if: ${{ !cancelled() }}
+        run: >-
+          ci/desktop.sh cargo nextest run --locked -p api --test remote_desktop
+          --no-fail-fast --success-output final
       - name: Use the viewer's window by hand
         if: ${{ !cancelled() }}
         run: |
@@ -224,7 +231,8 @@ jobs:
           OUTPOST_TEST_PRINTER: 1
         run: >-
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
-          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-viewer -p outpost-agent -p outpost-remote-agent -p outpost-setup
+          -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup
+          ${{ matrix.system == 'windows' && '-p outpost-viewer' || '' }}
       - name: Build for the tests, as this version and the next
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
@@ -257,6 +265,11 @@ jobs:
           path: ${{ runner.temp }}/agent-key
       - name: Build the test server
         run: cargo build --locked -p outpost -p sim -p signing
+      - name: Install a desktop with a login screen
+        if: matrix.system == 'linux'
+        run: >-
+          sudo apt-get install -y -qq --no-install-recommends lightdm lightdm-gtk-greeter xvfb
+          openbox xterm pcmanfm xdotool imagemagick x11-utils mesa-vulkan-drivers libxkbcommon-x11-0
       - name: Start PostgreSQL
         run: ci/test-postgres.sh
       - name: Hold whole remote desktop sessions through the system's codecs

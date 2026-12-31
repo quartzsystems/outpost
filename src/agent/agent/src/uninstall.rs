@@ -302,6 +302,17 @@ mod tests {
             panic!("it said nothing");
         }
 
+        /// It has been started, once: that may take a moment.
+        async fn is_started(&self) {
+            for _ in 0..500 {
+                if self.started.load(Ordering::SeqCst) > 0 {
+                    break;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!(self.starts().await, 1);
+        }
+
         async fn starts(&self) -> usize {
             sleep(Duration::from_millis(100)).await;
             self.started.load(Ordering::SeqCst)
@@ -326,7 +337,7 @@ mod tests {
         bed.order(DEVICE, &bed.key, Purpose::Uninstall);
         assert_eq!(state(&bed.said(2).await), (Kind::Starting, ""));
         bed.revoked.send_replace(true);
-        assert_eq!(bed.starts().await, 1);
+        bed.is_started().await;
 
         // Never a second time, also not by an agent that has started again.
         bed.revoked.send_replace(false);

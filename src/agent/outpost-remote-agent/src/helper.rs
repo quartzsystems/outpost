@@ -47,10 +47,22 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 const TYPE_EVERY: Duration = Duration::from_millis(10);
 const TYPE_AT_ONCE: usize = 16;
 
-/// `outpost-remote-agent helper SENT DROPPED`, as the service starts it.
+/// Saying what a helper could do takes no longer than this.
+#[cfg(target_os = "linux")]
+const ABILITIES_WITHIN: Duration = Duration::from_secs(10);
+
+/// Ctrl, Alt and Delete.
+const ATTENTION: [(u16, bool); 3] = [(0x1d, false), (0x38, false), (0x53, true)];
+
+/// `outpost-remote-agent helper SENT DROPPED`, as the service starts it, or
+/// `outpost-remote-agent helper abilities`, which only says what one could do.
 pub fn main(arguments: &[String]) -> ExitCode {
     let number = |i: usize| arguments.get(i).and_then(|a| a.parse().ok()).unwrap_or(0);
-    #[cfg(windows)]
+    #[cfg(target_os = "linux")]
+    if arguments == ["abilities"] {
+        return say_abilities(&crate::console::Screen::new());
+    }
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let kit = Arc::new(crate::console::Screen::new());
         run(
@@ -62,11 +74,35 @@ pub fn main(arguments: &[String]) -> ExitCode {
         );
         ExitCode::SUCCESS
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _: (u64, u64) = (number(0), number(1));
         eprintln!("this system's screen cannot be shown yet");
         ExitCode::FAILURE
+    }
+}
+
+/// Fails where the screen cannot be seen.
+#[cfg(target_os = "linux")]
+fn say_abilities(kit: &dyn Kit) -> ExitCode {
+    use wire::Message as _;
+
+    // A desktop that hangs would keep whoever asks waiting.
+    thread::spawn(|| {
+        thread::sleep(ABILITIES_WITHIN);
+        std::process::exit(1);
+    });
+    if let Err(error) = kit.displays() {
+        tracing::warn!(%error, "no display can be shown");
+        return ExitCode::FAILURE;
+    }
+    let said = wire::remote::Abilities {
+        list: crate::kit::listed(kit),
+        ..Default::default()
+    };
+    match std::io::stdout().write_all(&said.encode_to_vec()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }
 
@@ -251,6 +287,21 @@ impl Actor {
                     self.keys.push_back((Body::ReleaseAll(all), received_us));
                 }
                 self.hands.release();
+                return true;
+            }
+            // Only where it is keys like others, see `Stage::attention_is_keys`.
+            Some(Body::SecureAttention(_)) => {
+                self.hands.release();
+                for down in [true, false] {
+                    for (code, extended) in ATTENTION {
+                        let key = Act::Key {
+                            code,
+                            extended,
+                            down,
+                        };
+                        self.done(key, None, 0);
+                    }
+                }
                 return true;
             }
             Some(Body::SetSwitch(set)) => {

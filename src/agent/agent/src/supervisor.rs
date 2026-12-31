@@ -10,6 +10,9 @@ use std::{
     time::Duration,
 };
 
+use service::Service;
+#[cfg(target_os = "linux")]
+use service::contained::{end_unit, has_units};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdout, Command},
@@ -51,6 +54,10 @@ pub struct Supervisor {
     pub memory: Memory,
     pub log: Log,
     pub limits: Limits,
+    /// Its workers run outside of this service's sandbox, where it has one.
+    /// Only systemd has them.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub outside_of: Option<Service>,
 }
 
 /// A running worker. It ends with this process: its standard input does.
@@ -167,8 +174,19 @@ impl Supervisor {
         }
     }
 
+    /// What starts `program`, but for its arguments.
+    fn command(&self, program: &Path) -> Command {
+        #[cfg(target_os = "linux")]
+        if let Some(service) = self.outside_of
+            && has_units()
+        {
+            return outside(&service, program);
+        }
+        Command::new(program)
+    }
+
     fn start(&self, program: &Path) -> std::io::Result<Worker> {
-        let mut command = Command::new(program);
+        let mut command = self.command(program);
         command
             .args(&self.arguments)
             .stdin(Stdio::piped())
@@ -205,9 +223,61 @@ impl Supervisor {
             .is_err()
         {
             tracing::warn!("the agent did not end in time");
+            #[cfg(target_os = "linux")]
+            if let Some(service) = self.outside_of.filter(|_| has_units()) {
+                end_unit(&unit(&service));
+            }
             let _ = worker.child.kill().await;
         }
     }
+}
+
+/// The unit a worker has outside of its service's.
+#[cfg(target_os = "linux")]
+fn unit(service: &Service) -> String {
+    format!("{}-worker.service", service.program)
+}
+
+/// Starts a program by systemd itself, in a unit that ends with the service at
+/// the latest. An agent that is installed already gets this with an update,
+/// which does not touch its unit file.
+#[cfg(target_os = "linux")]
+fn outside(service: &Service, program: &Path) -> Command {
+    // Only what reaching the whole system does not need is still kept from it.
+    const KEPT: [&str; 7] = [
+        "ProtectKernelModules=yes",
+        "ProtectKernelLogs=yes",
+        "ProtectClock=yes",
+        "RestrictRealtime=yes",
+        "LockPersonality=yes",
+        "SystemCallArchitectures=native",
+        "UMask=0022",
+    ];
+    // One that hangs would keep the name.
+    end_unit(&unit(service));
+    let mut command = Command::new("systemd-run");
+    command
+        .args(["--quiet", "--collect", "--wait", "--pipe"])
+        .arg(format!("--unit={}", unit(service)))
+        .arg("--description=Outpost remote desktop sessions")
+        .arg(format!("--property=BindsTo={}.service", service.program));
+    for property in KEPT {
+        command.arg(format!("--property={property}"));
+    }
+    if let Ok(directory) = std::env::current_dir() {
+        command.arg(format!(
+            "--property=WorkingDirectory={}",
+            directory.display()
+        ));
+    }
+    // Its log and what else it is told that way.
+    for (name, value) in std::env::vars() {
+        if name.starts_with("OUTPOST_") {
+            command.arg(format!("--setenv={name}={value}"));
+        }
+    }
+    command.arg("--").arg(program);
+    command
 }
 
 impl Worker {
@@ -305,6 +375,7 @@ mod tests {
                     ending: Duration::from_millis(300),
                     pause: Duration::from_millis(50),
                 },
+                outside_of: None,
             },
             dir,
         }

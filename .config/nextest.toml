@@ -12,7 +12,7 @@ hands = { max-threads = 1 }
 
 # The first that fits is the one that counts.
 [[profile.default.overrides]]
-filter = 'package(input) or package(window) or (package(capture) and binary(x11)) or (package(api) and binary(remote_window))'
+filter = 'package(input) or package(window) or (package(outpost-remote-agent) and binary(helper)) or (package(capture) and binary(x11)) or (package(api) and binary(/^remote_(window|desktop)$/))'
 test-group = "hands"
 
 [[profile.default.overrides]]

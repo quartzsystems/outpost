@@ -4,12 +4,15 @@
 
 //! The screens of a Linux desktop. An X server lets every program see them.
 
+mod board;
+mod lit;
 mod memory;
 mod server;
 mod x11;
 
 use std::env;
 
+pub use self::{board::Board, lit::Lit};
 use self::{server::Server, x11::Screen};
 use crate::{Display, Error, Offer, Shared, Source};
 

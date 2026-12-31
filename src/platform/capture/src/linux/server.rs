@@ -71,6 +71,11 @@ impl Server {
         }
     }
 
+    /// Of the screen and of windows on it that ask for nothing else.
+    pub fn depth(&self) -> u8 {
+        self.connection.setup().roots[self.screen].root_depth
+    }
+
     fn monitors(&self) -> Result<Vec<Display>, ReplyError> {
         let connection = &self.connection;
         if connection

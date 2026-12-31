@@ -354,7 +354,7 @@ end with it. `rmm_terminal_sessions` says who had one, not what was typed.
 
 ## Remote desktop
 
-From Windows to Windows for now.
+From Windows and Linux to Windows, and to Linux with X11.
 
 **Starting.** `POST /remote/devices/{id}/sessions` checks the right, the company, the
 policy's Remote Access, that the remote agent is online and that nobody else has a session
@@ -394,6 +394,23 @@ or the viewer chooses another logon session, and ends with the session. Without 
 there is none. Windows draws nothing for a logon session that nobody sees, so a disconnected
 one is given the device's own console for as long as it is shown, which is refused while
 somebody uses that. The service notes which one it is and leaves it after a crash too.
+
+**On Linux** systemd's login manager says which sessions there are and which one people see
+(`service::logins`), the login screen's among them. The helper runs in that session as whoever it
+belongs to, without any right of root: its environment, account and groups are read off a
+program that already runs there. It captures through the X server's shared memory, looks only when
+something was drawn, and types with its extension for tests. The service's unit is hardened so
+that it could reach neither a desktop nor anybody's files, and an update of the agent does not
+change installed units. So the supervisor stays in it, and has systemd start its worker in a unit of its
+own, `outpost-remote-agent-worker`, that ends with the service at the latest. That worker is root with
+its rights, as the service is the system account on Windows; it takes orders only as signed ones.
+Files it writes are given to the owner of the folder they are in, through the folder that was
+opened and not its name again. Credentials are sealed with a key that lies beside them for root
+only: Linux has nothing that every device could keep it in.
+
+What a helper of Linux switched on ends with its connection to the X server: the devices it
+holds, the screens it keeps lit, the clipboard. Keys do not, so the next helper first lets go of
+what is still held by the server's devices for programs.
 
 **What a device can do.** Only the device knows, so it says so in one list,
 `remote::Abilities`: for everything a viewer can ask for (`remote::Can`) nothing, or a

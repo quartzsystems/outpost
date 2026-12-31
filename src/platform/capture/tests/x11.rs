@@ -11,19 +11,21 @@
 
 use std::{
     process,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     time::{Duration, Instant},
 };
 
-use capture::{Bitmap, Change, Error, Shared, Source};
+use capture::{Bitmap, Board, Change, Error, Shared, Source};
 use x11rb::{
     COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, NONE,
     connection::Connection,
     protocol::{
         randr::{ConnectionExt as _, MonitorInfo},
+        screensaver::ConnectionExt as _,
         xproto::{
-            AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _,
-            CreateWindowAux, PropMode, WindowClass,
+            AtomEnum, Blanking, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+            ConnectionExt as _, CreateWindowAux, EventMask, Exposures, PropMode, ScreenSaver,
+            WindowClass,
         },
     },
     rust_connection::RustConnection,
@@ -334,4 +336,101 @@ fn others_windows_are_offered_and_our_own_are_not() {
     assert_eq!(windows.len(), 1, "{windows:?}");
     assert_eq!(windows[0].name, "their título");
     assert_eq!(windows[0].what, theirs.shared());
+}
+
+#[test]
+fn a_board_shows_the_picture_and_says_when_it_is_closed() {
+    let Some(_one) = alone() else { return };
+    let (server, screen) = x11rb::connect(None).unwrap();
+    let root = server.setup().roots[screen].root;
+    let atom = |name: &str| {
+        let atom = server.intern_atom(false, name.as_bytes()).unwrap();
+        atom.reply().unwrap().atom
+    };
+    // The window manager lists it, if there is one; else it is on the root.
+    let name = atom("_NET_WM_NAME");
+    let find = |title: &str| {
+        let mut all = vec![root];
+        while let Some(window) = all.pop() {
+            let named = server.get_property(false, window, name, AtomEnum::ANY, 0, 99);
+            let named = named.unwrap().reply();
+            if named.is_ok_and(|n| n.value == title.as_bytes()) {
+                return Some(window);
+            }
+            if let Ok(tree) = server.query_tree(window).unwrap().reply() {
+                all.extend(tree.children);
+            }
+        }
+        None
+    };
+    let (say, closed) = mpsc::channel();
+    let board = Board::open("One\nshows", move || say.send(()).unwrap()).unwrap();
+    let mut picture = Bitmap::new(64, 64);
+    for pixel in picture.data.as_chunks_mut::<4>().0 {
+        *pixel = [10, 200, 90, 0];
+    }
+    board.show(Arc::new(picture));
+    let window = find("One shows").unwrap();
+    let since = Instant::now();
+    let mut source = loop {
+        match capture::open_shared(Shared::Window(window as isize)) {
+            Ok(source) => break source,
+            Err(e) => assert!(since.elapsed() < Duration::from_secs(5), "{e}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let (width, height) = source.size();
+    // Not in the middle: the pointer may be there, and is in the picture.
+    let took = shows(&mut *source, width / 2, height / 4, 0x5a_c80a);
+    eprintln!("the picture is there after {took:?}");
+    assert!(closed.try_recv().is_err());
+    // As a window manager says it.
+    let close = [atom("WM_DELETE_WINDOW"), 0, 0, 0, 0];
+    let message = ClientMessageEvent::new(32, window, atom("WM_PROTOCOLS"), close);
+    server
+        .send_event(false, window, EventMask::NO_EVENT, message)
+        .unwrap();
+    server.sync().unwrap();
+    closed.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(lost(&mut *source), "it is not there any more");
+    drop(board);
+    // Closed from here, nobody is told.
+    let (say, closed) = mpsc::channel::<()>();
+    drop(Board::open("Another", move || say.send(()).unwrap()).unwrap());
+    assert!(closed.try_recv().is_err());
+    assert_eq!(find("Another"), None);
+}
+
+#[test]
+fn the_screen_stays_on_for_as_long_as_it_is_wanted() {
+    let Some(_one) = alone() else { return };
+    let (server, screen) = x11rb::connect(None).unwrap();
+    let root = server.setup().roots[screen].root;
+    let idle = || {
+        let about = server.screensaver_query_info(root).unwrap();
+        about.reply().unwrap().state == 1
+    };
+    let before = server.get_screen_saver().unwrap().reply().unwrap();
+    let set = |timeout| {
+        server
+            .set_screen_saver(timeout, 0, Blanking::PREFERRED, Exposures::DEFAULT)
+            .unwrap();
+        server.sync().unwrap();
+    };
+    set(1);
+    let lit = capture::Lit::new().unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!idle(), "it went off");
+    drop(lit);
+    let since = Instant::now();
+    while !idle() {
+        assert!(
+            since.elapsed() < Duration::from_secs(5),
+            "it is still kept on"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    set(before.timeout.cast_signed());
+    server.force_screen_saver(ScreenSaver::RESET).unwrap();
+    server.sync().unwrap();
 }

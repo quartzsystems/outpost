@@ -280,6 +280,12 @@ impl Screen {
     }
 }
 
+impl Default for Screen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Kit for Screen {
     fn displays(&self) -> Result<Vec<Display>, Error> {
         capture::displays()

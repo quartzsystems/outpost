@@ -21,7 +21,7 @@ mod windows;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "linux")]
-pub use linux::{cannot_share, displays, offers, open, open_plain, open_shared};
+pub use linux::{Board, Lit, cannot_share, displays, offers, open, open_plain, open_shared};
 #[cfg(windows)]
 pub use windows::{
     Board, Cover, Device, Texture, can_cover, cannot_share, displays, offers, open, open_plain,

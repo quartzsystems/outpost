@@ -9,4 +9,4 @@ mod guard;
 mod keyboard;
 mod x11;
 
-pub use x11::X11;
+pub use self::{guard::can_block, x11::X11};

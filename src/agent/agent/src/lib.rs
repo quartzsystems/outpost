@@ -40,6 +40,9 @@ pub struct Agent {
     pub commands: &'static [fn(Commands) -> Monitor],
     /// Has remote desktop sessions, if it does, for as long as the worker runs.
     pub sessions: Option<fn(Sessions) -> Monitor>,
+    /// Its worker is to reach the whole system: files, and what others run.
+    /// Under systemd it is started outside of the service's sandbox then.
+    pub is_outside: bool,
     /// What the program does when it is started as `helper`, with the rest of
     /// its arguments.
     pub helper: Option<fn(&[String]) -> ExitCode>,
@@ -182,6 +185,7 @@ impl Agent {
                 memory: worker::memory(&places, self.service.program),
                 log,
                 limits: supervisor::Limits::default(),
+                outside_of: self.is_outside.then_some(self.service),
             };
             supervisor.run(stop).await
         })

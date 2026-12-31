@@ -565,8 +565,12 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
             };
             line.say(Say::Now(time.into()));
         }
-        Some(Body::SecureAttention(_)) => {
+        Some(Body::SecureAttention(asked)) => {
             parts.used(What::SecureAttention);
+            if helpers.stage.attention_is_keys() {
+                helpers.tell(asked.into());
+                return;
+            }
             let (stage, line) = (helpers.stage.clone(), line.clone());
             spawn_blocking(move || {
                 if let Err(reason) = stage.secure_attention() {

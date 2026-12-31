@@ -33,6 +33,8 @@ pub mod contained;
 #[cfg(windows)]
 pub mod desktop;
 pub mod detached;
+#[cfg(target_os = "linux")]
+pub mod logins;
 #[cfg(windows)]
 pub mod pnp;
 #[cfg(windows)]

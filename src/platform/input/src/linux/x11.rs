@@ -9,6 +9,7 @@ use x11rb::{
     connection::Connection,
     errors::ReplyError,
     protocol::{
+        xinput::{ConnectionExt as _, Device, DeviceType, InputStateData},
         xproto::{
             BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConnectionExt as _, KEY_PRESS_EVENT,
             KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, ScreenSaver, Window,
@@ -59,6 +60,14 @@ fn button(button: Button) -> u8 {
     }
 }
 
+/// Those whose bit is set.
+fn down(bits: &[u8]) -> impl Iterator<Item = u8> {
+    (0..=u8::MAX).filter(|n| {
+        let byte = bits.get(usize::from(n / 8)).copied().unwrap_or(0);
+        byte & 1 << (n % 8) != 0
+    })
+}
+
 /// Which buttons a wheel presses, and how often, once so much has been turned.
 fn notches(turned: &mut [i32; 2], vertical: i32, horizontal: i32) -> [(u8, i32); 2] {
     let mut whole = |i: usize, by: i32, more: u8, less: u8| {
@@ -74,7 +83,63 @@ fn notches(turned: &mut [i32; 2], vertical: i32, horizontal: i32) -> [(u8, i32);
     [whole(0, vertical, 4, 5), whole(1, horizontal, 7, 6)]
 }
 
+impl X11 {
+    /// Lets go first of what whoever acted before still holds: a server does
+    /// not do that when somebody is gone all of a sudden.
+    pub fn new() -> Self {
+        let server = Server::open().and_then(|server| {
+            server.let_go().map_err(failed)?;
+            Ok(server)
+        });
+        Self {
+            // If it cannot be reached now it is tried again when there is
+            // something to do.
+            server: server
+                .inspect_err(|e| tracing::warn!(error = %e, "there is no mouse and keyboard yet"))
+                .ok(),
+            ..Self::default()
+        }
+    }
+}
+
 impl Server {
+    /// The server's own mouse and keyboard, which only programs use.
+    fn let_go(&self) -> Result<(), ReplyError> {
+        let version = self.connection.xinput_xi_query_version(2, 2)?;
+        version.reply()?;
+        let all = self.connection.xinput_xi_query_device(Device::ALL)?;
+        for info in all.reply()?.infos {
+            let name = String::from_utf8_lossy(&info.name);
+            let own = matches!(
+                info.type_,
+                DeviceType::SLAVE_POINTER | DeviceType::SLAVE_KEYBOARD
+            );
+            let (true, true, Ok(id)) = (own, name.contains("XTEST"), u8::try_from(info.deviceid))
+            else {
+                continue;
+            };
+            self.connection.xinput_open_device(id)?.reply()?;
+            let state = self.connection.xinput_query_device_state(id)?.reply()?;
+            for class in state.classes {
+                match class.data {
+                    InputStateData::Key(keys) => {
+                        for code in down(&keys.keys) {
+                            self.key(code, false)?;
+                        }
+                    }
+                    InputStateData::Button(buttons) => {
+                        for number in down(&buttons.buttons).filter(|n| *n > 0) {
+                            self.button(number, false)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            self.connection.xinput_close_device(id)?.check()?;
+        }
+        x11rb::wrapper::ConnectionExt::sync(&self.connection)
+    }
+
     fn open() -> Result<Self, Error> {
         let (connection, screen) = x11rb::connect(None).map_err(failed)?;
         let root = connection.setup().roots[screen].root;
@@ -210,6 +275,14 @@ impl Input for X11 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_held_is_read_off_its_bits() {
+        let mut bits = [0; 32];
+        (bits[0], bits[4], bits[31]) = (1, 0b100, 0x80);
+        assert_eq!(down(&bits).collect::<Vec<_>>(), [0, 34, 255]);
+        assert_eq!(down(&[2]).collect::<Vec<_>>(), [1]);
+    }
 
     #[test]
     fn a_wheel_that_turns_slowly_makes_whole_notches() {

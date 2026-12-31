@@ -646,7 +646,7 @@ async fn switches_are_confirmed_undone_and_written_down(pool: PgPool) {
     assert_eq!(is_on(&real.input, &real.held), [true, true, false]);
     // Somebody at the device presses Ctrl+Alt+Del; the cover cannot be kept.
     real.input.unblock();
-    let why = "Somebody at the device pressed Ctrl+Alt+Del";
+    let why = input::GIVEN_BACK;
     hears(&heard, Heard::Off(Switch::BlockInput, why.into()), LIMIT).await;
     let lost = real.held.get().cover.take().unwrap();
     lost("a test took it".into());

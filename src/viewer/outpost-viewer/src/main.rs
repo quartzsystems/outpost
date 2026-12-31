@@ -65,10 +65,12 @@ fn main() -> ExitCode {
             say(args::HELP);
             Ok(ExitCode::SUCCESS)
         }
-        Ok(What::Ready) => ready::show(home::settle()),
+        Ok(What::Ready) => has_libraries().and_then(|()| ready::show(home::settle())),
         Ok(What::Session(link, options)) => session(&link, options, &arguments),
         // A link that is none was clicked, not typed: that needs a window.
-        Err(reason) if arguments.first().is_some_and(|a| a == "--link") => ready::show(Err(reason)),
+        Err(reason) if arguments.first().is_some_and(|a| a == "--link") => {
+            has_libraries().and_then(|()| ready::show(Err(reason)))
+        }
         Err(reason) => Err(reason),
     };
     done.unwrap_or_else(|reason| {
@@ -90,6 +92,28 @@ fn begin_log() {
         Some(file) => log.with_writer(std::sync::Mutex::new(file)).init(),
         None => log.with_writer(std::io::stderr).init(),
     }
+}
+
+/// Desktops have these libraries. A computer without one gets to know which,
+/// where the window's own code would only end.
+fn has_libraries() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        let missing = if xkbcommon_dl::xkbcommon_option().is_none() {
+            "libxkbcommon"
+        } else if !on_wayland && xkbcommon_dl::x11::xkbcommon_x11_option().is_none() {
+            "libxkbcommon-x11"
+        } else {
+            return Ok(());
+        };
+        Err(format!(
+            "There can be no window: this computer lacks the library {missing}. \
+             Your distribution has it as a package."
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
 }
 
 fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<ExitCode, String> {
@@ -133,6 +157,7 @@ fn session(link: &Link, options: args::Options, arguments: &[String]) -> Result<
     if options.headless {
         return look(theirs, &options, record, arguments);
     }
+    has_libraries()?;
     let wants_report = record.is_some();
     let event_loop = EventLoop::with_user_event()
         .build()

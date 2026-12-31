@@ -14,6 +14,7 @@ fn main() -> ExitCode {
         monitor: None,
         commands: &[],
         sessions: Some(outpost_remote_agent::sessions),
+        is_outside: true,
         helper: Some(outpost_remote_agent::helper::main),
     }
     .main()

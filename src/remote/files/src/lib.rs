@@ -20,6 +20,7 @@
 mod folder;
 mod give;
 pub mod notes;
+mod owner;
 mod take;
 mod transfers;
 

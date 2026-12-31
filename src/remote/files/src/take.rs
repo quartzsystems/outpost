@@ -32,7 +32,7 @@ use wire::{
 use crate::{
     Progress, Tell, Told, at, below,
     notes::{self, Note},
-    ns, shown, trouble,
+    ns, owner, shown, trouble,
 };
 
 /// What was said longer ago than this before the connection was lost has
@@ -349,6 +349,7 @@ impl Work {
         }
         match fs::create_dir(place) {
             Ok(()) => {
+                owner::give_folder(place).map_err(|e| trouble(&e))?;
                 self.folders.push((place.to_owned(), modified));
                 Ok(())
             }
@@ -665,7 +666,9 @@ impl Coming {
         }
         // Never through something that somebody else has put there.
         let _ = fs::remove_file(&self.part);
-        self.file = Some(File::create_new(&self.part)?);
+        let file = File::create_new(&self.part)?;
+        owner::give(&file, &self.part)?;
+        self.file = Some(file);
         Ok(())
     }
 }

@@ -6,9 +6,9 @@
 //!
 //! It is two processes. The service ([`orders`], [`session`]) speaks with the
 //! server: it takes orders the server has signed, and holds a session's
-//! connection and its keys. On Windows a service has no screen, so for each
-//! session it starts the same program again as a **helper** ([`helper`]) in
-//! the session that has the console. The helper captures, encodes, and does
+//! connection and its keys. A service has no screen, so for each session it
+//! starts the same program again as a **helper** ([`helper`]) in the logon
+//! session that has the console. The helper captures, encodes, and does
 //! what the viewer's mouse and keyboard do; it speaks with the service only,
 //! through its standard input and output, and ends when that does.
 //!
@@ -16,9 +16,11 @@
 //! real ones, or for tests ones without a screen.
 
 mod abilities;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod console;
 mod credentials;
+#[cfg(any(target_os = "linux", test))]
+mod device_key;
 mod glance;
 mod hearing;
 pub mod helper;
@@ -36,6 +38,8 @@ mod stage;
 mod switches;
 mod transfers;
 
+#[cfg(any(windows, target_os = "linux"))]
+pub use console::Screen;
 pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Pretend, Seen};
 pub use orders::{sessions, sessions_on};
 pub use printing::{Printed, Printer};
