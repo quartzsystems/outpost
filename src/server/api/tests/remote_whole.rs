@@ -1158,11 +1158,10 @@ impl Kit for Encoded {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
     // Linux has only what its adapter does.
-    if cfg!(not(windows)) && std::env::var_os("OUTPOST_TEST_ADAPTER").is_none() {
+    if cfg!(target_os = "linux") && std::env::var_os("OUTPOST_TEST_ADAPTER").is_none() {
         eprintln!("skipped: OUTPOST_TEST_ADAPTER is not set");
         return;
     }
@@ -1175,10 +1174,10 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
         ..Pretend::default()
     });
     let real = Real::with(pool, kit, input).await;
-    let all: &[bool] = if cfg!(windows) {
-        &[true, false]
-    } else {
+    let all: &[bool] = if cfg!(target_os = "linux") {
         &[false]
+    } else {
+        &[true, false]
     };
     for &software in all {
         let mut options = real.start(&real.bed.server).await;
@@ -1197,10 +1196,8 @@ async fn pictures_go_through_the_system_s_own_codecs(pool: PgPool) {
 }
 
 /// This computer's screen, with input that is only written down.
-#[cfg(windows)]
 struct ThisScreen(Recorder);
 
-#[cfg(windows)]
 impl Kit for ThisScreen {
     fn displays(&self) -> Result<Vec<capture::Display>, capture::Error> {
         capture::displays()
@@ -1255,7 +1252,6 @@ impl Kit for ThisScreen {
 
 /// Not a test: each quality in both codecs, with a pattern of which all moves
 /// and with this computer's screen as it is.
-#[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "measures"]
 async fn measure_qualities(pool: PgPool) {
@@ -1290,7 +1286,6 @@ async fn measure_qualities(pool: PgPool) {
 /// Not a test: from choosing a display or a logon session of this computer to
 /// its first picture. The other session is a pretended one with the same
 /// screen, so that the time Windows takes to start a helper is not in it.
-#[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "measures"]
 async fn measure_choosing(pool: PgPool) {
@@ -1436,10 +1431,7 @@ async fn measure_the_viewer_s_window(pool: PgPool) {
             };
             Real::with(pool, Encoded(pretend), input).await
         }
-        #[cfg(windows)]
         Err(_) => Real::with(pool, ThisScreen(input.clone()), input).await,
-        #[cfg(not(windows))]
-        Err(_) => panic!("set OUTPOST_DISPLAYS"),
     };
     // For whoever wants to look at the panels.
     real.stage.has_files_in(env!("CARGO_MANIFEST_DIR").as_ref());
@@ -1645,10 +1637,8 @@ async fn a_viewer_without_h264_is_sent_our_own_codec(pool: PgPool) {
 
 /// A moving picture in place of the technician's screen, through the system's
 /// own encoder.
-#[cfg(windows)]
 struct Shares;
 
-#[cfg(windows)]
 impl client::share::Screen for Shares {
     fn open(&self) -> Result<Box<dyn capture::Source>, capture::Error> {
         Ok(Box::new(capture::pattern::Pattern::new(1920, 1080)))
@@ -1664,13 +1654,11 @@ impl client::share::Screen for Shares {
     }
 }
 
-#[cfg(windows)]
 static SHARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What a session takes with nothing on, and with everything: sound, printing,
 /// the technician's screen and files on their way. The device's memory is that
 /// of this program, in which both ends are.
-#[cfg(windows)]
 #[sqlx::test(migrator = "db::MIGRATOR")]
 #[ignore = "measures"]
 async fn measure_everything_on(pool: PgPool) {

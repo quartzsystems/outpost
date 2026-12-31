@@ -100,6 +100,9 @@ fn helper(login: &Login, arguments: &[String], token: &str) -> io::Result<Child>
         .desktop()?
         .command(program::helper()?)
         .env(wayland::TOKEN, token)
+        // Else each of its threads, of which every stream has new ones, may
+        // keep memory of its own that no other uses.
+        .env("MALLOC_ARENA_MAX", "2")
         .arg("helper")
         .args(arguments)
         .stdin(Stdio::piped())

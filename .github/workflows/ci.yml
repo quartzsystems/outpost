@@ -244,6 +244,7 @@ jobs:
         run: >-
           cargo nextest run --locked -p wire -p signing -p facts -p service -p link -p update
           -p agent -p task -p tasks -p patching -p updates -p patcher -p pty -p terminals -p session -p files -p capture -p sound -p video -p input -p window -p client -p outpost-agent -p outpost-remote-agent -p outpost-setup -p outpost-viewer
+          --no-fail-fast ${{ matrix.system == 'macos' && '--success-output final' || '' }}
       - name: Build for the tests, as this version and the next
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}
@@ -300,6 +301,11 @@ jobs:
       - name: Hold whole remote desktop sessions through the system's codecs
         if: matrix.system == 'windows'
         run: cargo nextest run --locked -p api --test remote_whole --no-capture
+      - name: Hold whole sessions through the Mac's codecs, and measure its screen
+        if: matrix.system == 'macos'
+        run: >-
+          cargo nextest run --locked --cargo-profile measure -p api --test remote_whole --run-ignored all --no-capture
+          -E 'test(system_s_own_codecs) or test(measure_qualities)'
       - name: Install, update and remove the agents
         env:
           OUTPOST_AGENT_PUBLIC_KEY: ${{ needs.agent-test-key.outputs.public }}

@@ -168,7 +168,7 @@ mod tests {
         };
         let awake = Screen::new().stay_awake().unwrap();
         let mine = format!(
-            "caffeinate asserting on behalf of 'Process ID {}'",
+            "caffeinate asserting on behalf of Process ID {}\n",
             std::process::id()
         );
         let has = |wanted: bool| {
