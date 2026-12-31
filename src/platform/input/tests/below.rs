@@ -40,21 +40,34 @@ use windows::{
                 UIA_ListItemControlTypeId, UIA_NamePropertyId,
             },
             WindowsAndMessaging::{
-                FindWindowW, GetSystemMetrics, HWND_TOPMOST, SM_CYSCREEN, SW_MINIMIZE,
-                SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
+                FindWindowExW, FindWindowW, GetSystemMetrics, HWND_TOPMOST, IsIconic, SM_CYSCREEN,
+                SW_MINIMIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
             },
         },
     },
     core::{BSTR, PCWSTR, w},
 };
 
-const LIMIT: Duration = Duration::from_secs(20);
+/// Explorer takes more than 20 s for a window on GitHub's Windows on ARM.
+const LIMIT: Duration = Duration::from_secs(60);
 
 fn shell(script: &str) {
     let done = Command::new("powershell.exe")
         .args(["-NoProfile", "-Command", script])
         .status();
     assert!(done.unwrap().success(), "{script}");
+}
+
+/// Windows 11 opens a terminal now and then, over what is looked at.
+fn put_terminals_away() {
+    let class = w!("CASCADIA_HOSTING_WINDOW_CLASS");
+    let mut after = None;
+    while let Ok(window) = unsafe { FindWindowExW(None, after, class, PCWSTR::null()) } {
+        if !unsafe { IsIconic(window) }.as_bool() {
+            let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
+        }
+        after = Some(window);
+    }
 }
 
 /// Waits until this gives something.
@@ -133,6 +146,7 @@ fn says(at: (i32, i32), wanted: &Below) {
             return;
         }
         assert!(Instant::now() < until, "{at:?}: {is:?}, not {wanted:?}");
+        put_terminals_away();
         sleep(Duration::from_millis(300));
     }
 }
@@ -152,11 +166,7 @@ fn system_says(at: (i32, i32), wanted: &Below) {
         if system_said(at).0 == wanted {
             return;
         }
-        // Windows 11 opens a terminal now and then, over what is looked at.
-        let terminal = w!("CASCADIA_HOSTING_WINDOW_CLASS");
-        if let Ok(window) = unsafe { FindWindowW(terminal, PCWSTR::null()) } {
-            let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
-        }
+        put_terminals_away();
         sleep(Duration::from_secs(1));
     }
     let (said, all) = system_said(at);

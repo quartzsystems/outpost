@@ -26,12 +26,12 @@ use windows_sys::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         UI::WindowsAndMessaging::{
             BS_DEFPUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-            ES_AUTOHSCROLL, ES_PASSWORD, GetForegroundWindow, GetWindowTextW, IDOK,
-            IsDialogMessageW, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_SHOW,
-            SetForegroundWindow, ShowWindow, TranslateMessage, WM_CHAR, WM_COMMAND, WM_KEYDOWN,
-            WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSW, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP,
-            WS_VISIBLE,
+            ES_AUTOHSCROLL, ES_PASSWORD, FindWindowExW, GetClassNameW, GetForegroundWindow,
+            GetWindowTextW, IDOK, IsDialogMessageW, IsIconic, MSG, PM_REMOVE, PeekMessageW,
+            RegisterClassW, SW_MINIMIZE, SW_SHOW, SetForegroundWindow, ShowWindow,
+            TranslateMessage, WM_CHAR, WM_COMMAND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+            WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_XBUTTONDOWN,
+            WM_XBUTTONUP, WNDCLASSW, WS_CHILD, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
         },
     },
     w,
@@ -44,6 +44,28 @@ thread_local! {
 unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     HEARD.with_borrow_mut(|h| h.push((message, w, l)));
     unsafe { DefWindowProcW(window, message, w, l) }
+}
+
+/// Windows 11 opens a terminal now and then, which takes the keyboard.
+fn put_terminals_away() {
+    let class = w!("CASCADIA_HOSTING_WINDOW_CLASS");
+    let mut window = null_mut();
+    loop {
+        window = unsafe { FindWindowExW(null_mut(), window, class, null()) };
+        if window.is_null() {
+            return;
+        }
+        if unsafe { IsIconic(window) } == 0 {
+            unsafe { ShowWindow(window, SW_MINIMIZE) };
+        }
+    }
+}
+
+/// The class of the window that has the keyboard.
+fn in_front() -> String {
+    let mut name = [0u16; 64];
+    let length = unsafe { GetClassNameW(GetForegroundWindow(), name.as_mut_ptr(), 64) };
+    String::from_utf16_lossy(&name[..length as usize])
 }
 
 fn pump(until: impl Fn(&[(u32, WPARAM, LPARAM)]) -> bool) -> bool {
@@ -335,6 +357,7 @@ fn asks_for(name: bool, user: &'static str, password: &'static str) -> Vec<Strin
     fields.push(create(w!("EDIT"), w!("old"), hides, window, 12, 90));
     let button = field | BS_DEFPUSHBUTTON as u32;
     create(w!("BUTTON"), w!("OK"), button, window, IDOK as usize, 130);
+    put_terminals_away();
     unsafe { SetForegroundWindow(window) };
     HEARD.with_borrow_mut(Vec::clear);
     let types = std::thread::spawn(move || {
@@ -386,9 +409,17 @@ fn asks_for(name: bool, user: &'static str, password: &'static str) -> Vec<Strin
     if types.is_finished() || pressed {
         let looked = types.join().unwrap();
         eprintln!("{looked:?}");
-        assert!(pressed && looked.is_ok(), "{texts:?}, {looked:?}");
+        let front = in_front();
+        assert!(
+            pressed && looked.is_ok(),
+            "{texts:?}, {looked:?}, in front: {front}"
+        );
     }
-    assert!(pressed, "nobody pressed Enter: {texts:?}");
+    assert!(
+        pressed,
+        "nobody pressed Enter: {texts:?}, in front: {}",
+        in_front()
+    );
     unsafe { DestroyWindow(window) };
     texts
 }
