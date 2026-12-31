@@ -133,9 +133,23 @@ fn to_png(picture: &NSData) -> Option<Retained<NSData>> {
 
 impl Clipboard for System {
     fn put(&self, what: Put) {
+        let what = match what {
+            Put::Text(text) => Put::Text(text.replace("\r\n", "\n")),
+            picture @ Put::Picture(_) => picture,
+        };
         autoreleasepool(|_| {
             let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
             let clipboard = NSPasteboard::generalPasteboard();
+            // The same again would be news to whoever else listens, and go around
+            // forever between two of them.
+            let is_there = match (copied(&clipboard), &what) {
+                (Some(Copied::Text(there)), Put::Text(new)) => there == *new,
+                (Some(Copied::Picture(there)), Put::Picture(new)) => there == *new,
+                _ => false,
+            };
+            if is_there {
+                return;
+            }
             clipboard.clearContents();
             // SAFETY: the system's own names.
             unsafe {

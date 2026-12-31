@@ -10,11 +10,17 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::{
+    io::Write,
+    process::{Command, Stdio},
+    sync::mpsc::{Receiver, channel},
     thread::sleep,
     time::{Duration, Instant},
 };
 
-use input::{Act, Button, Hands};
+use input::{
+    Act, Button, Hands,
+    clipboard::{self, Clipboard, Copied, MOST, Put},
+};
 use objc2_core_graphics::{CGEvent, CGEventSource, CGEventSourceStateID, CGMouseButton};
 
 const SESSION: CGEventSourceStateID = CGEventSourceStateID::CombinedSessionState;
@@ -85,4 +91,82 @@ fn what_is_done_here_reaches_the_system() {
 fn blocking_is_refused_with_a_reason() {
     assert!(input::can_block().unwrap_err().0.ends_with('.'));
     assert!(Hands::new(input::open()).block(true).is_err());
+}
+
+const WITHIN: Duration = Duration::from_secs(3);
+
+fn listens() -> (Box<dyn Clipboard>, Receiver<Copied>) {
+    let (say, heard) = channel();
+    let hear = move |copied| {
+        let _ = say.send(copied);
+    };
+    (clipboard::open(Box::new(hear)).unwrap(), heard)
+}
+
+/// Longer than it takes to notice anything.
+fn silent(heard: &Receiver<Copied>) -> bool {
+    heard.recv_timeout(Duration::from_millis(700)).is_err()
+}
+
+/// Another program copies this text.
+fn copies(text: &str) {
+    let mut program = Command::new("/usr/bin/pbcopy")
+        .env("LC_CTYPE", "UTF-8")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = program.stdin.take().unwrap();
+    to.write_all(text.as_bytes()).unwrap();
+    drop(to);
+    assert!(program.wait().unwrap().success());
+}
+
+fn pastes() -> String {
+    let mut program = Command::new("/usr/bin/pbpaste");
+    let done = program.env("LC_CTYPE", "UTF-8").output().unwrap();
+    String::from_utf8(done.stdout).unwrap()
+}
+
+/// One test, as there is one clipboard.
+#[test]
+fn what_is_copied_goes_both_ways() {
+    if !is_allowed() {
+        return;
+    }
+    let text = |text: &str| Copied::Text(text.into());
+    copies("from before");
+    let (one, theirs) = listens();
+    let (other, ours) = listens();
+    assert!(silent(&ours) && silent(&theirs));
+    assert_eq!(one.read().unwrap(), Some(text("from before")));
+    // Each hears the other, and not itself; and lines end as they do here.
+    one.put(Put::Text("one\r\n€😀".into()));
+    assert_eq!(ours.recv_timeout(WITHIN).unwrap(), text("one\n€😀"));
+    other.put(Put::Text("two".into()));
+    assert_eq!(theirs.recv_timeout(WITHIN).unwrap(), text("two"));
+    // The same again changes nothing: it would go around forever.
+    one.put(Put::Text("two".into()));
+    assert!(silent(&ours) && silent(&theirs));
+    // Other programs get it, and what they copy is heard.
+    assert_eq!(pastes(), "two");
+    copies("drei ü");
+    assert_eq!(ours.recv_timeout(WITHIN).unwrap(), text("drei ü"));
+    assert_eq!(theirs.recv_timeout(WITHIN).unwrap(), text("drei ü"));
+    // A picture arrives as it is, and once.
+    let picture = capture::Bitmap {
+        width: 300,
+        height: 200,
+        data: [30, 20, 10, 255].repeat(300 * 200),
+    };
+    let picture = picture.to_png().unwrap();
+    one.put(Put::Picture(picture.clone()));
+    assert_eq!(
+        ours.recv_timeout(WITHIN).unwrap(),
+        Copied::Picture(picture.clone())
+    );
+    other.put(Put::Picture(picture));
+    assert!(silent(&ours) && silent(&theirs));
+    // More text than is passed on.
+    copies(&"a".repeat(MOST + 1));
+    assert_eq!(ours.recv_timeout(WITHIN).unwrap(), Copied::TooLarge);
 }
