@@ -140,9 +140,11 @@ fn arrived(prompts: &mut dyn Prompts, name: &str, before: Option<&str>) -> bool 
             Ok(Some(now)) if last.as_ref() != Some(&now) => {
                 (last, changed) = (Some(now), Instant::now());
             }
-            // Some write it in another way.
-            Ok(Some(_)) => {
-                let is_other = before.is_some() && before != last.as_deref();
+            // Some write it in another way. Only its beginning is no other way:
+            // the rest went somewhere else.
+            Ok(Some(now)) => {
+                let is_cut = name.to_lowercase().starts_with(&now.to_lowercase());
+                let is_other = !is_cut && before.is_some() && before != Some(now.as_str());
                 if is_other && changed.elapsed() > SETTLES {
                     return true;
                 }
@@ -372,7 +374,7 @@ mod tests {
         const OLD: Option<&str> = Some("old");
         // What was there, what is shown when, and whether the name is there after
         // at least so many milliseconds.
-        let cases: [(Option<&str>, Shown, Option<u128>); 6] = [
+        let cases: [(Option<&str>, Shown, Option<u128>); 7] = [
             // Later than a name written in another way is waited for.
             (OLD, &[(0, "old"), (2500, "HOME\\anna")], Some(2500)),
             // Half of it is not all of it.
@@ -386,6 +388,8 @@ mod tests {
                 ],
                 Some(3000),
             ),
+            // Nor is it when no more of it comes.
+            (OLD, &[(0, "old"), (100, "H")], None),
             (OLD, &[(0, "old"), (100, "anna@home")], Some(2000)),
             (OLD, &[(0, ""), (500, "HOME\\anna")], Some(500)),
             // No answer is not a yes, nor is what may have been there all along.

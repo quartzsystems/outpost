@@ -90,6 +90,7 @@ All notable changes to Outpost are recorded here. Add entries under
   **Hypervisor** of the device tables. Hypervisors keep the policies, groups and scripts
   that servers have.
 - A device's inventory has its **System UUID**.
+- **Send To Screen** types no password when only the beginning of the user name has arrived.
 - A Linux device takes on policies, tasks, terminals and updates while somebody is signed in. Its agent could stop
   listening to the server until that person signed out, although it was shown as online.
 - The install script says what to set when the reverse proxy is on another machine, and
