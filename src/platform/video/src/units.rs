@@ -40,10 +40,26 @@ mod whole {
     }
 
     /// Without its repetition: a driver of NVIDIA's for Linux writes the picture's
-    /// parameters twice into one unit, and macOS then takes neither.
+    /// parameters twice into one unit, and later once, which is no change.
     pub fn once(unit: &[u8]) -> &[u8] {
         let (first, second) = unit.split_at(unit.len() / 2);
         if first == second { first } else { unit }
+    }
+
+    /// The parameters that apply once these have come: a stream may repeat the
+    /// picture's without the sequence's, which then stay as they were.
+    pub fn applying(known: &[Vec<u8>], new: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let mut all = Vec::with_capacity(known.len() + new.len());
+        for of in [SEQUENCE, PICTURE] {
+            let is = |unit: &&Vec<u8>| kind(unit) == of;
+            let from = if new.iter().any(|u| kind(u) == of) {
+                &new[..]
+            } else {
+                known
+            };
+            all.extend(from.iter().filter(is).cloned());
+        }
+        all
     }
 
     fn after_mark(stream: &[u8]) -> Option<&[u8]> {
@@ -81,6 +97,21 @@ mod whole {
             assert_eq!(split(&[]).count(), 0);
             assert_eq!(split(&[0x5a; 40]).count(), 0);
             assert_eq!(split(&[0, 0, 1]).count(), 0);
+        }
+
+        #[test]
+        fn parameters_apply_until_others_come() {
+            let (sequence, picture) = (vec![0x67, 1], vec![0x68, 2]);
+            let first = applying(&[], vec![sequence.clone(), picture.clone()]);
+            assert_eq!(first, [sequence.clone(), picture.clone()]);
+            assert_eq!(applying(&first, vec![picture.clone()]), first);
+            assert_eq!(applying(&first, Vec::new()), first);
+            let other = applying(&first, vec![vec![0x68, 3]]);
+            assert_eq!(other, [sequence, vec![0x68, 3]]);
+            assert_eq!(
+                applying(&other, vec![vec![0x67, 4], picture.clone()]),
+                [vec![0x67, 4], picture]
+            );
         }
 
         #[test]

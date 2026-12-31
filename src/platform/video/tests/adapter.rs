@@ -152,7 +152,7 @@ fn the_adapter_reads_what_other_devices_encode() {
         let mut decoder = made().unwrap();
         for (number, data) in &pictures {
             let shown = decoder.decode(data);
-            let shown = shown.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let shown = shown.unwrap_or_else(|e| panic!("{}, {number}: {e}", path.display()));
             let shown = shown.unwrap().to_memory().unwrap();
             assert_eq!(read(&shown), Some(*number), "{}", path.display());
         }

@@ -250,7 +250,11 @@ impl Decoder for System {
                 }
             }
         }
-        if !parameters.is_empty() && (parameters != self.parameters || self.session.is_none()) {
+        let begins = parameters.iter().any(|p| units::kind(p) == units::SEQUENCE);
+        let parameters = units::applying(&self.parameters, parameters);
+        // Without a session only a picture that stands alone can begin one.
+        let changed = self.session.is_some() && parameters != self.parameters;
+        if changed || begins && self.session.is_none() {
             self.session = None;
             let session = Session::new(&parameters)?;
             self.hardware = session.hardware();
