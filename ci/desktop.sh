@@ -50,6 +50,8 @@ for _ in $(seq 100); do
   [[ "$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null || true)" == *0x* ]] && break
   sleep 0.1
 done
+# It says so a little before it is, and loses windows that open in between.
+sleep 1
 pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit --use-pid-file=no \
   -n -L "module-null-sink sink_name=nobody" -L module-native-protocol-unix \
   >"$runtime/pulseaudio.log" 2>&1 &

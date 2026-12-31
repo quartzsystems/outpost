@@ -256,10 +256,14 @@ impl Pane {
         if at.1 < self.top {
             return true;
         }
-        let scale = egui_winit::pixels_per_point(&self.context, &self.window);
-        let at = pos2(at.0 / scale, at.1 / scale);
-        let layer = self.context.layer_id_at(at);
+        let layer = self.layer_at(at);
         layer.is_some_and(|l| l.order != egui::Order::Background)
+    }
+
+    /// What of the interface is on top there.
+    pub fn layer_at(&self, at: (f32, f32)) -> Option<egui::LayerId> {
+        let scale = egui_winit::pixels_per_point(&self.context, &self.window);
+        self.context.layer_id_at(pos2(at.0 / scale, at.1 / scale))
     }
 
     pub fn shape(&mut self, shape: CursorShape) {

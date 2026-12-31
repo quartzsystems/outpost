@@ -1065,6 +1065,15 @@ impl App {
         let pixel = pane.zip(at).and_then(|(p, (_, at))| p.pixel_at(at));
         let can = self.state == State::Joined && self.cannot(Can::DropTargets).is_none();
         let Some((display, x, y)) = pixel.filter(|_| can) else {
+            let on = pane
+                .zip(at)
+                .map(|(p, (_, at))| (p.desk.displays.len(), p.placed.at, p.layer_at(at)));
+            tracing::debug!(
+                can,
+                ?at,
+                ?on,
+                "files fell where the device is not asked about"
+            );
             return self.send(sources);
         };
         self.drops += 1;
@@ -1090,6 +1099,7 @@ impl App {
             return;
         };
         let sources = self.falling.remove(i).sources;
+        tracing::debug!(kind = ?target.kind(), "the device says what files fell onto");
         if target.kind() == Kind::Nowhere || target.folder.is_empty() {
             return self.send(sources);
         }
@@ -2254,6 +2264,7 @@ impl ApplicationHandler<Happened> for App {
         }
         let now = Instant::now();
         while let Some(i) = self.falling.iter().position(|f| f.until <= now) {
+            tracing::debug!("the device does not say in time what files fell onto");
             let sources = self.falling.remove(i).sources;
             self.send(sources);
         }

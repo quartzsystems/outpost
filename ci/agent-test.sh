@@ -1038,6 +1038,7 @@ technician() { DISPLAY=:99 LC_ALL=C.UTF-8 "$@"; }
 
 viewer_window() { technician xdotool search --onlyvisible --class outpost-viewer; }
 
+answers() { technician xprop -root > /dev/null 2>&1; }
 managed() { [[ "$(technician xprop -root _NET_SUPPORTING_WM_CHECK 2> /dev/null)" == *0x* ]]; }
 
 types() {
@@ -1064,13 +1065,16 @@ no_helper() { [ "$(helpers)" -eq 0 ]; }
 
 # The technician's own desktop, and the viewer from the server.
 technician_comes() {
-  Xvfb :99 -screen 0 1400x900x24 -nolisten tcp > "$work/technician.log" 2>&1 &
+  # It would begin anew whenever the last program leaves it, such as the one that asks.
+  Xvfb :99 -screen 0 1400x900x24 -nolisten tcp -noreset > "$work/technician.log" 2>&1 &
   technicians=("$!")
-  sleep 1
+  until_it 20 "the technician has a screen" answers
   DISPLAY=:99 openbox > /dev/null 2>&1 &
   technicians+=("$!")
-  # A window that opens while it starts may never be shown.
+  # It says that it is there a little before it is: one window in five that
+  # opens in between is never shown.
   until_it 10 "the technician has a desktop" managed
+  sleep 1
   curl -sS --fail-with-body -o "$work/outpost-viewer" "${API%/api/v1}/download/viewer/linux"
   chmod +x "$work/outpost-viewer"
 }
