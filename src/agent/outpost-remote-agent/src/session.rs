@@ -1042,9 +1042,14 @@ impl Helpers {
                 }
             }
         });
-        let output = self.output.clone();
+        let (output, stage) = (self.output.clone(), self.stage.clone());
         thread::spawn(move || {
             while let Ok(message) = pipe::read::<DeviceMessage>(&mut helper.from) {
+                // Nobody else's to know.
+                if let Some(device_message::Body::RestoreToken(said)) = &message.body {
+                    stage.remember(session, &said.token);
+                    continue;
+                }
                 if output.blocking_send(message).is_err() {
                     return;
                 }

@@ -24,7 +24,7 @@ use input::{
     Act,
     sign_in::{Field, Prompt},
 };
-use outpost_remote_agent::{Printed, Seen};
+use outpost_remote_agent::{Missing, Printed, Seen};
 use remote_bed::{LIMIT, Line, Real};
 use sqlx::PgPool;
 use tokio::{sync::mpsc, time::Instant};
@@ -807,4 +807,36 @@ async fn nothing_outlives_its_session_however_it_ends(pool: PgPool) {
     let off = |p: &mut Option<wire::Policy>| p.as_mut().unwrap().remote_access = false;
     real.policy.send_modify(off);
     nothing_is_left(&real, "remote access was switched off").await;
+}
+
+#[sqlx::test(migrator = "db::MIGRATOR")]
+async fn the_viewer_says_what_it_waits_for_at_the_device(pool: PgPool) {
+    let real = Real::new(pool).await;
+    let missing = |now: Option<(Missing, &str)>| {
+        real.held.get().missing = now.map(|(what, why)| (what, why.to_owned()));
+    };
+    let because = |e: &Event| match e {
+        Event::NoPicture(why, asked) => Some((why.clone(), *asked)),
+        Event::Notice(text) => panic!("a notice as well: {text}"),
+        _ => None,
+    };
+    let shown = |e: &Event| match e {
+        Event::Displays(all) => Some(all.len()),
+        _ => None,
+    };
+    missing(Some((Missing::Asked, "Somebody is asked")));
+    let viewer = Viewer::new(real.start(&real.bed.server).await).await;
+    let why = viewer.hears("what is missing", because).await;
+    assert_eq!(why, ("Somebody is asked".into(), true));
+    missing(None);
+    assert!(viewer.hears("the displays", shown).await > 0);
+    // It goes, and comes back.
+    missing(Some((Missing::Now, "It is locked")));
+    let why = viewer.hears("that it is gone", because).await;
+    assert_eq!(why, ("It is locked".into(), false));
+    missing(None);
+    assert!(viewer.hears("the displays again", shown).await > 0);
+    missing(Some((Missing::Over, "Somebody said no")));
+    let report = viewer.runs.await.unwrap();
+    assert_eq!(report.ended, "Somebody said no.");
 }

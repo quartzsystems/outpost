@@ -27,13 +27,13 @@ use std::{
 use input::{Act, Button, Hands, below::Below, sign_in::sign_in};
 use session::timing::now_us;
 use wire::remote::{
-    DropAsked, DropTarget, InputDone, InputTag, MAX_TYPED, Notice, StoreCredentials, ViewerMessage,
-    drop_target::Kind, pointer_button, viewer_message::Body,
+    DropAsked, DropTarget, InputDone, InputTag, MAX_TYPED, Notice, RestoreToken, StoreCredentials,
+    ViewerMessage, drop_target::Kind, pointer_button, viewer_message::Body,
 };
 
 use crate::{
     credentials::wipe,
-    kit::{Kit, abilities},
+    kit::{Kit, Told, abilities},
     outgoing::Outgoing,
     pipe,
     show::{Director, Order, Origins},
@@ -60,13 +60,12 @@ pub fn main(arguments: &[String]) -> ExitCode {
     let number = |i: usize| arguments.get(i).and_then(|a| a.parse().ok()).unwrap_or(0);
     #[cfg(target_os = "linux")]
     if arguments == ["abilities"] {
-        return say_abilities(&crate::console::Screen::new());
+        return say_abilities(&*crate::console::kit());
     }
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let kit = Arc::new(crate::console::Screen::new());
         run(
-            kit,
+            crate::console::kit(),
             std::io::stdin(),
             std::io::stdout(),
             number(0),
@@ -82,7 +81,11 @@ pub fn main(arguments: &[String]) -> ExitCode {
     }
 }
 
-/// Fails where the screen cannot be seen.
+/// What it exits with if somebody at the device is asked first.
+#[cfg(target_os = "linux")]
+pub const ASKS: u8 = 3;
+
+/// Says instead why the screen cannot be seen, and fails, where that is so.
 #[cfg(target_os = "linux")]
 fn say_abilities(kit: &dyn Kit) -> ExitCode {
     use wire::Message as _;
@@ -92,8 +95,8 @@ fn say_abilities(kit: &dyn Kit) -> ExitCode {
         thread::sleep(ABILITIES_WITHIN);
         std::process::exit(1);
     });
-    if let Err(error) = kit.displays() {
-        tracing::warn!(%error, "no display can be shown");
+    if let Some(why) = kit.cannot_show() {
+        let _ = std::io::stdout().write_all(why.as_bytes());
         return ExitCode::FAILURE;
     }
     let said = wire::remote::Abilities {
@@ -101,6 +104,7 @@ fn say_abilities(kit: &dyn Kit) -> ExitCode {
         ..Default::default()
     };
     match std::io::stdout().write_all(&said.encode_to_vec()) {
+        Ok(()) if kit.asks() => ExitCode::from(ASKS),
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }
@@ -131,6 +135,15 @@ pub fn run(
     // Asking the system takes a moment, and the picture does not wait for it.
     let (ask, asked) = mpsc::channel();
     let _ = ask.send(());
+    kit.begin({
+        let (ask, out) = (ask.clone(), out.clone());
+        Box::new(move |told| match told {
+            Told::Changed => {
+                let _ = ask.send(());
+            }
+            Told::Token(token) => out.now(RestoreToken { token }),
+        })
+    });
     let teller = {
         let (kit, out) = (kit.clone(), out.clone());
         thread::spawn(move || {
@@ -152,6 +165,7 @@ pub fn run(
         thread::spawn(move || director.run(&orders))
     };
     let (act, acts) = mpsc::channel();
+    let quiet = kit.clone();
     let actor = {
         let (out, order, again) = (out.clone(), order.clone(), act.clone());
         thread::spawn(move || {
@@ -182,6 +196,8 @@ pub fn run(
     let _ = actor.join();
     let _ = order.send(Order::End);
     let _ = director.join();
+    // The kit has a way to ask the teller, which ends once nobody does.
+    quiet.begin(Box::new(|_| {}));
     let _ = teller.join();
     out.end();
     let _ = writer.join();

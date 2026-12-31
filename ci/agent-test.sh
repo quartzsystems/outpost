@@ -1041,10 +1041,34 @@ until_it() {
 }
 
 # Whether somebody is signed in to a desktop.
-signed_in() { loginctl list-sessions --no-legend | grep -q "$1.*seat0"; }
+signed_in() { grep -q "$1.*seat0" < <(loginctl list-sessions --no-legend); }
 
-helpers() { pgrep -cf 'outpost-remote-agent helper' || true; }
+helpers() { pgrep -cf 'outpost-remote-(agent|desktop) helper' || true; }
 no_helper() { [ "$(helpers)" -eq 0 ]; }
+
+# The technician's own desktop, and the viewer from the server.
+technician_comes() {
+  Xvfb :99 -screen 0 1400x900x24 -nolisten tcp > "$work/technician.log" 2>&1 &
+  technicians=("$!")
+  sleep 1
+  DISPLAY=:99 openbox > /dev/null 2>&1 &
+  technicians+=("$!")
+  # A window that opens while it starts may never be shown.
+  until_it 10 "the technician has a desktop" managed
+  curl -sS --fail-with-body -o "$work/outpost-viewer" "${API%/api/v1}/download/viewer/linux"
+  chmod +x "$work/outpost-viewer"
+}
+
+# A session in the viewer's window, which has the keyboard then.
+opens_viewer() {
+  local link window
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
+  DISPLAY=:99 HOME="$work/home" "$work/outpost-viewer" "$link" --seconds 90 > "$work/session" 2>&1 &
+  technicians+=("$!")
+  until_it 20 "the viewer's window is there" viewer_window
+  window="$(viewer_window | tail -n 1)"
+  technician xdotool windowactivate --sync "$window"
+}
 
 # A desktop with a login screen, as devices have one: lightdm, whose X server
 # draws to nobody. The viewer is on another, with somebody who types.
@@ -1082,25 +1106,12 @@ remote_sessions_linux() {
   desktop_is 60 '.remote_desktop.state == "ready"' "the login screen can be shown"
 
   say "signing in there, in the viewer"
-  Xvfb :99 -screen 0 1400x900x24 -nolisten tcp > "$work/technician.log" 2>&1 &
-  technicians=("$!")
-  sleep 1
-  DISPLAY=:99 openbox > /dev/null 2>&1 &
-  technicians+=("$!")
-  # A window that opens while it starts may never be shown.
-  until_it 10 "the technician has a desktop" managed
-  curl -sS --fail-with-body -o "$work/outpost-viewer" "${API%/api/v1}/download/viewer/linux"
-  chmod +x "$work/outpost-viewer"
-  local link window
-  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
-  DISPLAY=:99 HOME="$work/home" "$work/outpost-viewer" "$link" --seconds 90 > "$work/session" 2>&1 &
-  technicians+=("$!")
-  until_it 20 "the viewer's window is there" viewer_window
+  local link
+  technician_comes
+  opens_viewer
   sleep 3
-  window="$(viewer_window | tail -n 1)"
-  technician xdotool windowactivate --sync "$window"
   picture "login screen"
-  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)")" = lightdm ] ||
+  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-(agent|desktop) helper [0-9]' | head -n 1)")" = lightdm ] ||
     fail "the helper is not the login screen's"
   types pat
   sleep 2
@@ -1111,14 +1122,14 @@ remote_sessions_linux() {
   picture "desktop"
   types "it works"
   until_it 10 "what is typed gets there" grep -q "it works" /home/pat/typed
-  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)")" = pat ] ||
+  [ "$(ps -o user= -p "$(pgrep -f 'outpost-remote-(agent|desktop) helper [0-9]' | head -n 1)")" = pat ] ||
     fail "the helper is not theirs"
   # The rights that a service has are not the helper's.
-  grep -E '^(CapEff|CapPrm|CapInh)' "/proc/$(pgrep -f 'outpost-remote-agent helper [0-9]' | head -n 1)/status" |
+  grep -E '^(CapEff|CapPrm|CapInh)' "/proc/$(pgrep -f 'outpost-remote-(agent|desktop) helper [0-9]' | head -n 1)/status" |
     awk '$2 !~ /^0+$/ { exit 1 }' || fail "the helper has rights that they do not have"
 
   say "its screen is captured and nobody helps a killed helper"
-  pkill -9 -f 'outpost-remote-agent helper [0-9]'
+  pkill -9 -f 'outpost-remote-(agent|desktop) helper [0-9]'
   sleep 3
   types "it goes on"
   until_it 10 "another helper takes over" grep -q "it goes on" /home/pat/typed
@@ -1145,6 +1156,134 @@ remote_sessions_linux() {
   systemctl stop lightdm
   desktop_is 30 '.remote_desktop.state != "ready"' "it cannot be shown any more"
   call GET "/rmm/devices/$id" | jq .remote_desktop
+  kill "${technicians[@]}" 2> /dev/null || true
+}
+
+# Runs something in pat's desktop.
+at_desktop() {
+  local uid
+  uid="$(id -u pat)"
+  runuser -u pat -- env "XDG_RUNTIME_DIR=/run/user/$uid" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" "$@"
+}
+
+# Somebody in front of GNOME, through what it has for its own remote desktop:
+# "click X Y" and "key KEYSYM". The screen is 1280 by 800.
+person() {
+  at_desktop python3 - "$@" << 'PYTHON'
+import sys, time, dbus
+name = "org.gnome.Mutter.RemoteDesktop"
+bus, words = dbus.SessionBus(), sys.argv[1:]
+desk = dbus.Interface(bus.get_object(name, "/org/gnome/Mutter/RemoteDesktop"), name)
+session = dbus.Interface(bus.get_object(name, desk.CreateSession()), name + ".Session")
+session.Start()
+while words:
+    if words.pop(0) == "click":
+        x, y = float(words.pop(0)), float(words.pop(0))
+        # From the corner below at the right: the other one opens the overview.
+        session.NotifyPointerMotionRelative(5000.0, 5000.0)
+        time.sleep(0.1)
+        session.NotifyPointerMotionRelative(x - 1279, y - 799)
+        time.sleep(0.2)
+        for down in (True, False):
+            session.NotifyPointerButton(dbus.Int32(272), down)
+            time.sleep(0.05)
+    else:
+        key = dbus.UInt32(int(words.pop(0), 0))
+        for down in (True, False):
+            session.NotifyKeyboardKeysym(key, down)
+    time.sleep(0.4)
+session.Stop()
+PYTHON
+}
+
+seat() { loginctl list-sessions --no-legend | awk '$4 == "seat0" { print $1; exit }'; }
+active_seat() { [ "$(loginctl show-session "$(seat)" -p Active --value)" = yes ]; }
+
+# GNOME on Wayland, as somebody has it who is signed in, but on no screen: its
+# portal asks them before anything is shown.
+remote_sessions_wayland() {
+  [ "$system" = linux ] || return 0
+  if ! command -v gnome-shell > /dev/null; then
+    [ -z "${CI:-}" ] || fail "there is no gnome-shell"
+    echo "skipped: there is no gnome-shell"
+    return
+  fi
+  say "a desktop with Wayland, which is asked"
+  id pat > /dev/null 2>&1 || useradd --create-home --shell /bin/bash pat
+  rm -f /home/pat/typed
+  # shellcheck disable=SC2016
+  printf '%s\n' '#!/bin/bash' 'export XDG_CURRENT_DESKTOP=GNOME' \
+    'systemctl --user set-environment XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-0' \
+    'systemd-run --quiet --user --unit=there --property=BindsTo=graphical-session.target \
+      --property=Before=graphical-session.target sleep infinity' \
+    'gnome-shell --headless --wayland --virtual-monitor 1280x800 &' \
+    'until [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; do sleep 0.2; done; sleep 3' \
+    'WAYLAND_DISPLAY=wayland-0 gnome-terminal --maximize -- sh -c "cat > ~/typed" &' \
+    'wait %1' > /usr/local/bin/outpost-test-gnome
+  chmod +x /usr/local/bin/outpost-test-gnome
+  systemd-run --quiet --unit=outpost-test-gnome --property=User=pat --property=PAMName=login \
+    --setenv=XDG_SESSION_TYPE=wayland --setenv=XDG_SESSION_CLASS=user --setenv=XDG_SEAT=seat0 \
+    --setenv=XDG_VTNR=2 /usr/local/bin/outpost-test-gnome
+  until_it 30 "somebody is signed in" signed_in pat
+  loginctl activate "$(seat)"
+  until_it 10 "the device shows their desktop" active_seat
+  until_it 40 "their terminal is there" test -e /home/pat/typed
+  # It begins with an overview of all windows.
+  sleep 2
+  person key 0xff1b key 0xff1b
+  desktop_is 45 '.remote_desktop.state == "needs_consent"' "it says that somebody is asked"
+
+  technician_comes
+  opens_viewer
+  sleep 5
+  picture "asked"
+  # "Allow Remote Interaction", and "Share".
+  person click 890 323 click 927 189
+  desktop_is 30 '.remote_desktop.state == "ready"' "what they allowed is remembered"
+  sleep 2
+  picture "allowed"
+  types "it works"
+  until_it 10 "what is typed gets there" grep -q "it works" /home/pat/typed
+  pgrep -f '/opt/outpost-agent/outpost-remote-desktop helper [0-9]' > /dev/null ||
+    fail "the helper is not the program for desktops"
+  kill "${technicians[-1]}"
+  until_it 45 "no helper is left after the session" no_helper
+
+  say "the next session, without a question"
+  opens_viewer
+  sleep 4
+  types "nobody is asked"
+  until_it 10 "what is typed gets there" grep -q "nobody is asked" /home/pat/typed
+  picture "remembered"
+  kill "${technicians[-1]}"
+  until_it 45 "no helper is left after the session" no_helper
+
+  say "somebody allows looking only, which is not remembered"
+  find /var/lib/outpost-agent -name desktops -prune -exec rm -r {} +
+  opens_viewer
+  sleep 5
+  person click 927 189
+  sleep 3
+  types "not allowed"
+  picture "looking only"
+  kill "${technicians[-1]}"
+  until_it 45 "no helper is left after the session" no_helper
+  ! grep -q "not allowed" /home/pat/typed || fail "it was typed all the same"
+  [ -z "$(find /var/lib/outpost-agent -path '*desktops/*')" ] || fail "they would not be asked again"
+
+  say "somebody says no"
+  find /var/lib/outpost-agent -name desktops -prune -exec rm -r {} +
+  local link
+  link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link)"
+  HOME="$work/home" "$work/outpost-viewer" "$link" --headless --seconds 40 > "$work/session" 2>&1 &
+  local viewer="$!"
+  sleep 6
+  # "Cancel".
+  person click 355 189
+  wait "$viewer" || true
+  cat "$work/session"
+  grep -q "Somebody at the device said no" "$work/session" || fail "the technician does not know that"
+  systemctl stop outpost-test-gnome
   kill "${technicians[@]}" 2> /dev/null || true
 }
 
@@ -1295,7 +1434,7 @@ main() {
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "it is another device now"
 
   local part
-  for part in ${OUTPOST_TEST_PARTS:-monitoring tasks remote_sessions updates new_versions}; do "$part"; done
+  for part in ${OUTPOST_TEST_PARTS:-monitoring tasks remote_sessions remote_sessions_wayland updates new_versions}; do "$part"; done
   say "all good"
 }
 

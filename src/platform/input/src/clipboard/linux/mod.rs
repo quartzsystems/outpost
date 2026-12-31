@@ -2,18 +2,48 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The clipboard on Linux: an X server's, or a Wayland desktop's.
+//! The clipboard on Linux: an X server's, or a Wayland desktop's, which a program
+//! has through its windows or, without any, through the portal.
 
+mod portal;
 mod wayland;
 mod x11;
 
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
+pub use portal::{Now, open as open_portal};
 use raw_window_handle::RawDisplayHandle;
 pub use x11::open;
 
-use super::{Clipboard, Display, Fell, Hear};
+use super::{Clipboard, Copied, Display, Fell, Hear, MOST, MOST_PICTURE};
 use crate::Error;
+
+const TEXTS: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "UTF8_STRING",
+    "text/plain",
+    "TEXT",
+    "STRING",
+];
+const PNG: &str = "image/png";
+/// Password managers say so that nobody is to keep it.
+const SECRET: &str = "x-kde-passwordManagerHint";
+
+fn text(data: Vec<u8>) -> Option<Copied> {
+    if data.len() > MOST {
+        return Some(Copied::TooLarge);
+    }
+    let text = String::from_utf8(data).ok()?;
+    (!text.is_empty()).then_some(Copied::Text(text))
+}
+
+/// A PNG that was copied.
+fn picture(data: Vec<u8>) -> Option<Copied> {
+    if data.len() > MOST_PICTURE {
+        return Some(Copied::PictureTooLarge);
+    }
+    (!data.is_empty()).then_some(Copied::Picture(data))
+}
 
 /// The one of the desktop that these windows are on.
 pub fn open_for(display: Display, hear: Hear, fell: Fell) -> Result<Box<dyn Clipboard>, Error> {

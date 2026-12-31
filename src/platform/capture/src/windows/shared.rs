@@ -151,6 +151,7 @@ fn is_there(what: Shared) -> bool {
         }
         // SAFETY: only asks about a handle, whatever it is.
         Shared::Window(window) => unsafe { IsWindow(Some(HWND(window as *mut _))) }.as_bool(),
+        Shared::Asked => false,
     }
 }
 
@@ -180,6 +181,7 @@ fn item(what: Shared) -> Result<GraphicsCaptureItem, Error> {
             // says.
             unsafe { interop.CreateForWindow(window) }.map_err(failed("the window"))
         }
+        Shared::Asked => Err(Error::Failed("Windows asks nobody what to share".into())),
     }
 }
 

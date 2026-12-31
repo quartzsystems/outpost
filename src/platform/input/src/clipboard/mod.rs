@@ -18,7 +18,7 @@ use std::{
 use raw_window_handle::HasDisplayHandle;
 
 #[cfg(target_os = "linux")]
-pub use linux::{open, open_for};
+pub use linux::{Now, open, open_for, open_portal};
 #[cfg(windows)]
 pub use windows::open;
 

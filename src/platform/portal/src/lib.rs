@@ -10,6 +10,7 @@
 #![cfg(target_os = "linux")]
 
 mod awake;
+mod remote;
 
 use std::{
     collections::HashMap,
@@ -31,6 +32,7 @@ use zbus::{
 };
 
 pub use awake::Awake;
+pub use remote::{Clipboard, Desktop, Refusal, Screen, Shown, can_ask, is_approved};
 pub use zbus::{Fd, OwnedFd, OwnedVariant, Variant};
 
 const DESKTOP: &str = "org.freedesktop.portal.Desktop";
@@ -57,6 +59,7 @@ pub type Options = HashMap<&'static str, Variant<'static>>;
 pub type Answer = HashMap<String, OwnedVariant>;
 
 /// Some program's object on the bus, with one of its interfaces.
+#[derive(Clone)]
 pub struct Part(Proxy<'static>);
 
 impl Part {
@@ -82,6 +85,26 @@ impl Part {
         R: for<'d> DynamicDeserialize<'d>,
     {
         Ok(block_on(self.0.call(method, body))?)
+    }
+
+    /// What it says under this name from now on, until this program ends.
+    pub fn listen<T>(&self, signal: &str) -> Result<Receiver<T>, Error>
+    where
+        T: for<'d> DynamicDeserialize<'d> + Send + 'static,
+    {
+        let mut said = block_on(self.0.receive_signal(signal.to_owned()))?;
+        let (say, hears) = mpsc::channel();
+        thread::spawn(move || {
+            while let Some(message) = block_on(poll_fn(|cx| Pin::new(&mut said).poll_next(cx))) {
+                let Ok(body) = message.body().deserialize::<T>() else {
+                    continue;
+                };
+                if say.send(body).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(hears)
     }
 
     pub fn property<T: DeserializeOwned + Type>(&self, name: &str) -> Result<T, Error> {

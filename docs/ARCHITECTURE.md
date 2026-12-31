@@ -64,10 +64,10 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
 | `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none; an X server's screen and windows through shared memory on Linux; and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
 | `platform/video` | H.264 through the system's codecs, hardware first (Media Foundation on Windows); reading it without the system's help (OpenH264, only its decoder, where the feature `openh264` is on: in the viewer for Linux); Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
-| `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard: Windows, X servers (XTest, device grabs, selections), and the clipboard of a Wayland window; and one that only writes down what it was told | `platform/service` |
+| `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard: Windows, X servers (XTest, device grabs, selections), Wayland desktops through their portal, and the clipboard of a Wayland window; and one that only writes down what it was told | `platform/service`, `platform/portal` |
 | `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback, or the monitor of a PulseAudio or PipeWire output); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
 | `platform/window` | What the viewer's window needs of the system: the keys that the system would keep, pictures shared between two graphics interfaces (Windows), windows to be shown to somebody else, printing a PDF, and opening a folder or an address | `platform/capture`, `platform/portal` |
-| `platform/portal` | Asking a Linux desktop's portal for what only it may allow | nothing |
+| `platform/portal` | Asking a Linux desktop's portal for what only it may allow: its screens, mouse, keyboard and clipboard, what it shows to others, keeping it awake | nothing |
 | `agent/link` | An agent's connection: enrolling, the handshake, heartbeats, reconnecting, and the queue on disk | `signing`, `wire` |
 | `agent/update` | Fetching, verifying and swapping in a new version | `link`, `signing` |
 | `agent/agent` | What the two agents share: supervisor, worker, log | `link`, `update`, `platform/*` |
@@ -411,6 +411,22 @@ only: Linux has nothing that every device could keep it in.
 What a helper of Linux switched on ends with its connection to the X server: the devices it
 holds, the screens it keeps lit, the clipboard. Keys do not, so the next helper first lets go of
 what is still held by the server's devices for programs.
+
+A **Wayland** desktop shows and takes nothing unless its portal has asked somebody there
+(`portal::Desktop`), and there is no way around that. The helper asks when a viewer wants to
+see something, and says so with `NoPicture`, which takes the picture's place in the viewer; after a
+minute, or a no, the session is over. What is to be remembered is a token of the desktop's. The helper
+gives it to the service (`RestoreToken`, which goes no further), as the account's own programs
+should not find it, and the service hands it to the next helper of that account. An answer that
+allows only looking is not kept. Pictures come through PipeWire (`capture::Cast`), mouse and keys go to
+the portal, each after the one before is done, because it works on several at once. Characters
+are typed by the names that the desktop's keymap has for them: it would drop others silently.
+
+The agent is static, so that one file runs on every Linux, and a static program cannot load a
+library. PipeWire is one, and so is a graphics adapter's. So the agent contains itself a second
+time, built for the C library of desktops (`ci/agents.sh`, glibc 2.28 or later), puts that beside
+itself as `outpost-remote-desktop` and starts helpers with it. Where it does not run, helpers are the
+agent itself, which is enough for X11.
 
 **What a device can do.** Only the device knows, so it says so in one list,
 `remote::Abilities`: for everything a viewer can ask for (`remote::Can`) nothing, or a

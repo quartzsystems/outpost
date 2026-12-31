@@ -2,17 +2,28 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The screens of a Linux desktop. An X server lets every program see them.
+//! The screens of a Linux desktop. An X server lets every program see them; a
+//! Wayland desktop shows those that somebody allowed, see [`Cast`].
 
 mod board;
+mod cast;
+mod chosen;
 mod lit;
 mod memory;
+mod pipewire;
+mod pod;
 mod server;
 mod x11;
 
 use std::env;
 
-pub use self::{board::Board, lit::Lit};
+pub use self::{
+    board::Board,
+    cast::{Cast, Seen, Spot},
+    chosen::Chosen,
+    lit::Lit,
+    pipewire::is_there as has_pipewire,
+};
 use self::{server::Server, x11::Screen};
 use crate::{Display, Error, Offer, Shared, Source};
 
@@ -55,12 +66,28 @@ pub fn open_plain(display: &Display) -> Result<Box<dyn Source>, Error> {
 
 /// Why nothing of this computer can be shared, for people.
 pub fn cannot_share() -> Option<&'static str> {
-    hidden()
+    match hidden() {
+        Some(_) if asks() && has_pipewire().is_ok() => None,
+        Some(_) if asks() => Some("PipeWire is not installed on this computer."),
+        why => why,
+    }
+}
+
+/// Whether the desktop itself has people choose what they share.
+fn asks() -> bool {
+    env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
 /// All that can be shared: the displays, then the windows from front to back,
 /// without those of this very program.
 pub fn offers() -> Result<Vec<Offer>, Error> {
+    if asks() {
+        portal::can_ask().map_err(Error::Failed)?;
+        return Ok(vec![Offer {
+            what: Shared::Asked,
+            name: "Choose a monitor or a window".into(),
+        }]);
+    }
     let server = server()?;
     let displays = server.displays()?;
     let mut offers: Vec<Offer> = (1..)
@@ -79,6 +106,7 @@ pub fn offers() -> Result<Vec<Offer>, Error> {
 pub fn open_shared(what: Shared) -> Result<Box<dyn Source>, Error> {
     let server = server()?;
     let screen = match what {
+        Shared::Asked => return Err(Error::Failed("nobody was asked".into())),
         Shared::Display(id) => {
             let display = server.display(id);
             let display =

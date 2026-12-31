@@ -6,10 +6,16 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod program;
+#[cfg(target_os = "linux")]
+mod tokens;
+#[cfg(target_os = "linux")]
+mod wayland;
 #[cfg(windows)]
 mod windows;
 
 #[cfg(target_os = "linux")]
-pub use linux::{Console, Screen};
+pub use linux::{Console, Screen, kit};
 #[cfg(windows)]
-pub use windows::{Console, Screen};
+pub use windows::{Console, Screen, kit};

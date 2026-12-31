@@ -431,12 +431,15 @@ fn share(ui: &mut Ui, view: &mut View, about: &About<'_>, unfolded: &mut bool) -
         }
     });
     if let Some(now) = now {
-        let text = format!("The device shows {}", now.name);
+        let text = match now.what {
+            Shared::Asked => "The device shows what you choose here".to_owned(),
+            _ => format!("The device shows {}", now.name),
+        };
         ui.label(RichText::new(text).size(theme::SMALL));
     } else if *unfolded {
         for offer in offers {
             let what = match offer.what {
-                Shared::Display(_) => "",
+                Shared::Display(_) | Shared::Asked => "",
                 Shared::Window(_) => "Window",
             };
             if entry(ui, &offer.name, what, false, "") {

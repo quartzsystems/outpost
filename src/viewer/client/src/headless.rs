@@ -350,7 +350,7 @@ fn look(
             }
             Event::Usage(usage) => report.usage.push(usage),
             Event::RoundTrip(round) => report.round_trip_us = round,
-            Event::Notice(notice) => report.notices.push(notice),
+            Event::Notice(notice) | Event::NoPicture(notice, _) => report.notices.push(notice),
             Event::State(State::Ended(reason)) => report.ended = reason,
             Event::State(State::UpdateOffered(version)) => {
                 report.newer = Some(version);

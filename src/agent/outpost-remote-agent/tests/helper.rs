@@ -19,8 +19,9 @@ use std::{
 use wire::{
     Message,
     remote::{
-        Abilities, Can, DeviceMessage, KeyChanged, SetSwitch, StartStream, Switch, ViewerMessage,
-        device_message::Body,
+        Abilities, Can, ClipboardPart, Codec, DeviceMessage, KeyChanged, PointerButton,
+        PointerMoved, SetSwitch, StartStream, Switch, TypeText, ViewerMessage,
+        device_message::Body, pointer_button::Button,
     },
 };
 use x11rb::{
@@ -39,12 +40,20 @@ const HELPER: &str = env!("CARGO_BIN_EXE_outpost-remote-agent");
 struct Helper {
     child: Child,
     said: mpsc::Receiver<DeviceMessage>,
+    /// As it said last.
+    able: Option<Abilities>,
 }
 
 impl Helper {
     fn new() -> Self {
+        Self::with("")
+    }
+
+    /// At a Wayland desktop where this is remembered.
+    fn with(token: &str) -> Self {
         let mut child = Command::new(HELPER)
             .args(["helper", "0", "0"])
+            .env("OUTPOST_RESTORE_TOKEN", token)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -61,7 +70,11 @@ impl Helper {
                 let _ = say.send(DeviceMessage::decode(&bytes[..]).unwrap());
             }
         });
-        Self { child, said }
+        Self {
+            child,
+            said,
+            able: None,
+        }
     }
 
     fn is_told(&mut self, message: impl Into<ViewerMessage>) {
@@ -71,6 +84,35 @@ impl Helper {
         to.write_all(&size.to_be_bytes()).unwrap();
         to.write_all(&bytes).unwrap();
         to.flush().unwrap();
+    }
+
+    /// Waits for it to say this.
+    fn says<T>(
+        &mut self,
+        what: &str,
+        within: Duration,
+        mut is: impl FnMut(Body) -> Option<T>,
+    ) -> T {
+        let until = Instant::now() + within;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let said = self.said.recv_timeout(left);
+            let said = said.unwrap_or_else(|e| panic!("{what}: {e}"));
+            if let Some(Body::Abilities(able)) = &said.body {
+                self.able = Some(able.clone());
+            }
+            if let Some(found) = said.body.and_then(&mut is) {
+                return found;
+            }
+        }
+    }
+
+    fn key(&mut self, code: u32, down: bool) {
+        self.is_told(KeyChanged {
+            scan_code: code,
+            down,
+            ..KeyChanged::default()
+        });
     }
 
     fn turns_on(&mut self, switch: Switch) {
@@ -207,4 +249,173 @@ fn it_says_all_that_it_can_do_and_why_not() {
         .env_remove("DISPLAY")
         .status();
     assert!(!nowhere.unwrap().success());
+}
+
+/// Runs in the desktop that this test is at.
+fn runs(command: &str) -> std::process::Output {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", command]).stdin(Stdio::null());
+    shell.output().unwrap()
+}
+
+/// `OUTPOST_TEST_WAYLAND` is a command that says yes to the desktop's question,
+/// as somebody at the device would, or empty where that desktop was told
+/// beforehand not to ask. `OUTPOST_TEST_TERMINAL` is one that runs what comes after
+/// it in a terminal that fills the screen.
+#[test]
+fn a_wayland_desktop_is_asked_once() {
+    let (Ok(yes), Ok(terminal)) = (
+        std::env::var("OUTPOST_TEST_WAYLAND"),
+        std::env::var("OUTPOST_TEST_TERMINAL"),
+    ) else {
+        eprintln!("skipped: OUTPOST_TEST_WAYLAND is not set");
+        return;
+    };
+    let asked = Command::new(HELPER)
+        .args(["helper", "abilities"])
+        .output()
+        .unwrap();
+    let asks = !yes.is_empty();
+    let code = if asks { 3 } else { 0 };
+    assert_eq!(asked.status.code(), Some(code), "whether somebody is asked");
+
+    let start = StartStream {
+        all: true,
+        codecs: vec![Codec::Tiles.into()],
+        counts_bulk: true,
+        knows_no_picture: true,
+        ..StartStream::default()
+    };
+    let mut helper = Helper::new();
+    helper.is_told(start.clone());
+    let began = Instant::now();
+    if asks {
+        let asked = helper.says("the question", WITHIN, |said| match said {
+            Body::NoPicture(n) => Some(n),
+            Body::Displays(_) => panic!("nobody was asked"),
+            _ => None,
+        });
+        assert!(asked.asked && !asked.over, "{asked:?}");
+        eprintln!("asked after {:?}: {}", began.elapsed(), asked.reason);
+    }
+    let answered = std::thread::spawn(move || runs(&yes));
+    let mut token = String::new();
+    let displays = helper.says("the displays", Duration::from_secs(30), |said| match said {
+        Body::RestoreToken(t) => {
+            token = t.token;
+            None
+        }
+        Body::Displays(d) => Some(d.displays),
+        _ => None,
+    });
+    answered.join().unwrap();
+    eprintln!("{displays:?}");
+    assert!(!token.is_empty() && !displays.is_empty());
+    helper.says("a picture", WITHIN, |said| match said {
+        Body::FramePart(_) => Some(()),
+        _ => None,
+    });
+    let able = helper.able.clone().unwrap();
+    for one in &able.list {
+        eprintln!("{:?}: {}", one.can(), one.unavailable);
+    }
+    let why = |can: Can| able.list.iter().find(|a| a.can() == can).unwrap();
+    assert_eq!(why(Can::Control).unavailable, "");
+    assert_ne!(why(Can::BlankScreens).unavailable, "");
+
+    // A terminal that keeps what is typed there.
+    let dir = tempfile::tempdir().unwrap();
+    let typed = dir.path().join("typed");
+    let keeps = format!("{terminal} 'cat > {}' > /dev/null 2>&1 &", typed.display());
+    runs(&keeps);
+    waits_for("open", || typed.exists());
+    std::thread::sleep(Duration::from_secs(1));
+    let (x, y) = (displays[0].width / 2, displays[0].height / 2);
+    helper.is_told(PointerMoved {
+        x,
+        y,
+        ..PointerMoved::default()
+    });
+    helper.says("where the pointer is", WITHIN, |said| match said {
+        Body::CursorMoved(c) if c.x.abs_diff(x.cast_signed()) <= 1 => Some(()),
+        _ => None,
+    });
+    for down in [true, false] {
+        helper.is_told(PointerButton {
+            x,
+            y,
+            button: Button::Left.into(),
+            down,
+            ..PointerButton::default()
+        });
+    }
+    // The window gets the keyboard for that.
+    std::thread::sleep(Duration::from_millis(500));
+    for key in [0x23, 0x12, 0x26, 0x26, 0x18, 0x1c] {
+        helper.key(key, true);
+        helper.key(key, false);
+    }
+    let holds = |text: &str| {
+        waits_for(text, || {
+            std::fs::read_to_string(&typed).is_ok_and(|t| t.ends_with(text))
+        });
+    };
+    holds("hello\n");
+    helper.is_told(TypeText {
+        text: "Size: {5} \"m\"\n".into(),
+    });
+    holds("Size: {5} \"m\"\n");
+    // What the keyboard there lacks is not left out without a word.
+    helper.is_told(TypeText {
+        text: "a日b".into(),
+    });
+    helper.says("that it cannot be typed", WITHIN, |said| match said {
+        Body::Notice(n) => n.text.contains("no key for some").then_some(()),
+        _ => None,
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    helper.key(0x1c, true);
+    helper.key(0x1c, false);
+    holds("ab\n");
+
+    // Both ways.
+    helper.turns_on(Switch::ShareClipboard);
+    std::thread::sleep(Duration::from_millis(500));
+    let part = ClipboardPart {
+        data: b"from the viewer"[..].into(),
+        size: 15,
+        ..ClipboardPart::default()
+    };
+    helper.is_told(part);
+    waits_for("on the clipboard", || {
+        runs("timeout 2 wl-paste --no-newline").stdout == b"from the viewer"
+    });
+    runs("printf 'from the device' | wl-copy > /dev/null 2>&1");
+    let copied = helper.says("what was copied", WITHIN, |said| match said {
+        Body::ClipboardPart(part) => Some(part.data),
+        _ => None,
+    });
+    assert_eq!(copied, b"from the device"[..]);
+
+    // Whoever is remembered is not asked, and what one held that was killed is
+    // let go of.
+    helper.key(0x1e, true);
+    std::thread::sleep(Duration::from_millis(300));
+    drop(helper);
+    let mut next = Helper::with(&token);
+    let began = Instant::now();
+    next.is_told(start);
+    next.says("a picture without a question", WITHIN, |said| match said {
+        Body::NoPicture(n) => panic!("{n:?}"),
+        Body::FramePart(_) => Some(()),
+        _ => None,
+    });
+    eprintln!("a picture without a question after {:?}", began.elapsed());
+    for _ in 0..2 {
+        next.key(0x1c, true);
+        next.key(0x1c, false);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    // The second line has nothing in it.
+    holds("a\n\n");
 }

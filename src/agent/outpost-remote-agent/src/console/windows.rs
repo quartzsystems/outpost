@@ -286,6 +286,11 @@ impl Default for Screen {
     }
 }
 
+/// This session's.
+pub fn kit() -> Arc<dyn Kit> {
+    Arc::new(Screen::new())
+}
+
 impl Kit for Screen {
     fn displays(&self) -> Result<Vec<Display>, Error> {
         capture::displays()

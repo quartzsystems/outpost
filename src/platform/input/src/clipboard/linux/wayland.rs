@@ -37,24 +37,14 @@ use wayland_client::{
 };
 
 use super::{
-    super::{Clipboard, Copied, Display, Dropped, Fell, Hear, MOST, MOST_PICTURE, Put},
-    files,
+    super::{Clipboard, Copied, Display, Dropped, Fell, Hear, MOST_PICTURE, Put},
+    PNG, SECRET, TEXTS, files, picture, text,
 };
 use crate::Error;
 
-const TEXTS: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "TEXT",
-    "STRING",
-];
-const PNG: &str = "image/png";
 const FILES: &str = "text/uri-list";
 /// What we put there ourselves has this as well.
 const OURS: &str = "application/x-outpost-viewer";
-/// Password managers say so that nobody is to keep it.
-const SECRET: &str = "x-kde-passwordManagerHint";
 /// How long a program has to say what it copied, when somebody waits for it.
 const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -307,13 +297,7 @@ impl Desk {
         if let Some(form) = TEXTS.iter().find(|t| has(t)) {
             self.read(form, move |data| said(text(data)));
         } else if has(PNG) {
-            self.read(PNG, move |data| {
-                said(if data.len() > MOST_PICTURE {
-                    Some(Copied::PictureTooLarge)
-                } else {
-                    Some(Copied::Picture(data)).filter(|c| *c != Copied::Picture(Vec::new()))
-                });
-            });
+            self.read(PNG, move |data| said(picture(data)));
         }
     }
 
@@ -347,14 +331,6 @@ impl Desk {
             }
         });
     }
-}
-
-fn text(data: Vec<u8>) -> Option<Copied> {
-    if data.len() > MOST {
-        return Some(Copied::TooLarge);
-    }
-    let text = String::from_utf8(data).ok()?;
-    (!text.is_empty()).then_some(Copied::Text(text))
 }
 
 /// On a thread of its own: the other program takes as long as it does.

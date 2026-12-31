@@ -9,7 +9,8 @@
 //! where the cursor is, what it looks like. On Windows that is Desktop
 //! Duplication, or plain GDI where there is no graphics adapter that has it;
 //! [`pattern`] is a moving picture that stands in for a screen, to measure and
-//! to test with, on every system. On Linux it is an X server's shared memory.
+//! to test with, on every system. On Linux it is an X server's shared memory,
+//! or what a Wayland desktop sends through PipeWire.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -21,7 +22,10 @@ mod windows;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "linux")]
-pub use linux::{Board, Lit, cannot_share, displays, offers, open, open_plain, open_shared};
+pub use linux::{
+    Board, Cast, Chosen, Lit, Seen, Spot, cannot_share, displays, has_pipewire, offers, open,
+    open_plain, open_shared,
+};
 #[cfg(windows)]
 pub use windows::{
     Board, Cover, Device, Texture, can_cover, cannot_share, displays, offers, open, open_plain,
@@ -49,6 +53,39 @@ pub enum Shared {
     Display(u32),
     /// A window, by its handle.
     Window(isize),
+    /// What this desktop lets people choose, once they are asked.
+    Asked,
+}
+
+/// Something shared, until this is dropped.
+pub struct Share {
+    what: Shared,
+    #[cfg(target_os = "linux")]
+    chosen: Option<Chosen>,
+}
+
+impl Share {
+    /// Waits for whoever has to choose, where the desktop asks.
+    pub fn begin(what: Shared) -> Result<Self, Error> {
+        Ok(Self {
+            what,
+            #[cfg(target_os = "linux")]
+            chosen: match what {
+                Shared::Asked => Some(Chosen::ask()?),
+                Shared::Display(_) | Shared::Window(_) => None,
+            },
+        })
+    }
+
+    /// Opens it. If it changes its size, [`Error::Lost`] says that it is to be
+    /// opened again.
+    pub fn open(&self) -> Result<Box<dyn Source>, Error> {
+        #[cfg(target_os = "linux")]
+        if let Some(chosen) = &self.chosen {
+            return chosen.open();
+        }
+        open_shared(self.what)
+    }
 }
 
 /// Something to share, as people are asked.

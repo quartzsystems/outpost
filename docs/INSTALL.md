@@ -372,7 +372,8 @@ seconds the page offers it for download, for your own system first.
   somebody removed that feature; then the switch says so. Documents printed at the same
   moment arrive about 10 seconds apart.
 - **Share My Desktop**, under View, shows one of your monitors or windows to whoever is at the
-  device. They can only look, and can close it. Your viewer's own windows are left out.
+  device. They can only look, and can close it. Your viewer's own windows are left out. Where
+  your own desktop is one of Wayland's, it asks you itself what to show, and leaves out nothing.
 - **Capture** takes a screenshot of a monitor at full resolution, to a file or your clipboard.
   **Sound** plays what the device plays, and is off until you switch it on. **Information**
   says what the device and the session are.
@@ -425,19 +426,18 @@ Restart-Service OutpostRemoteAgent
 
 #### Remote desktop on Linux
 
-The device needs a desktop on **X11**, x86_64 and systemd. The device's page says under **Outpost
-Remote Agent** whether its screen can be shown now. Nobody at the device is asked, and the
-login screen is shown as well, so you can sign in from there.
+The device needs a desktop, x86_64 and systemd. The device's page says under **Outpost Remote
+Agent** whether its screen can be shown now. What happens depends on what draws the desktop:
+
+- With **X11** nobody at the device is asked, and the login screen is shown as well, so you can sign
+  in from there.
+- With **Wayland** the desktop asks whoever is signed in, once, and remembers the answer for that
+  account; see [below](#devices-with-wayland). Its login screen cannot be shown.
 
 - **"This device has no desktop"**: it is a server without one. Use **Remote > Terminal**.
 - **"The device shows a text console now, and not its desktop"**: somebody switched to one with
   Ctrl+Alt+F3 or the like, or the desktop is not running. Use the Terminal, where
   `systemctl status display-manager` says more.
-- **"Not available on Wayland yet"**: the desktop that is shown now draws with Wayland. Where the
-  login screen offers it, choose the session with **X11** or **Xorg** in its name. A login screen can
-  itself be one of Wayland's: for GDM, set `WaylandEnable=false` below `[daemon]` in
-  `/etc/gdm3/custom.conf` (Debian, Ubuntu) or `/etc/gdm/custom.conf`, and restart. Newer versions of
-  GNOME have no session for X11 any more.
 - **Files** you send belong to whoever owns the folder they go to. Files dropped onto the desktop go
   to its folder; anywhere else you are asked for one.
 - **Block Guest Input** takes the device's mice and keyboards away from its desktop. Ctrl+Alt+F1 to
@@ -452,6 +452,43 @@ login screen is shown as well, so you can sign in from there.
 - The logs: `journalctl -u outpost-remote-agent`. Its sessions run in a unit of their own,
   `outpost-remote-agent-worker`, which has the rights to reach desktops and files that the
   service itself does not.
+
+##### Devices with Wayland
+
+A Wayland desktop shows its screens to a program only if somebody at the device allows it. The first
+session with an account waits up to a minute for that, and the viewer says so. The desktop
+remembers the answer, and the next sessions begin at once, also after a restart.
+
+- **GNOME** (Ubuntu, Debian, Fedora Workstation) has a switch in its question, **Allow Remote
+  Interaction**, that is off at first. Without it you only see the screen, and the next session asks
+  again. Leave **Remember This Selection** on. GNOME has no way to allow this beforehand, so
+  somebody has to answer once, for each account. When its screen locks, GNOME ends what looks at
+  it: a locked device can be shown again once somebody has unlocked it there.
+- **KDE Plasma** asks as well, and can be told beforehand not to. Run this as the account that
+  signs in, or in a script for each of them:
+
+  ```sh
+  flatpak permission-set kde-authorized remote-desktop "" yes
+  ```
+
+  That is a setting of KDE's own. It allows every program of that account that is not in a sandbox to
+  see and control its screen, not just Outpost. `flatpak permission-remove kde-authorized
+  remote-desktop ""` takes it back. It needs the package `flatpak`, but no application from there.
+- **"Waiting for someone at the device to allow this"**, and nobody can: where the login screen
+  offers it, choose the session with **X11** or **Xorg** in its name. A login screen can itself be one of
+  Wayland's: for GDM, set `WaylandEnable=false` below `[daemon]` in `/etc/gdm3/custom.conf` (Debian,
+  Ubuntu) or `/etc/gdm/custom.conf`, and restart. Newer versions of GNOME have no session for X11 any
+  more. **Remote > Terminal** always works.
+- **"This desktop has no portal that shows its screens"**: install the desktop's own,
+  `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`, with `pipewire` and `wireplumber`, and sign in
+  again. Desktops built on wlroots, such as Sway, let their screens be seen but not controlled.
+- **To be asked again**, remove the files in `/var/lib/outpost-agent/desktops`.
+- **Block Guest Input** and **Blank Guest Monitor** are not possible. Files are never dropped into the
+  window below the pointer: you are asked for the folder.
+- Text you send is typed with the device's keyboard layout. The viewer says so if that has no key
+  for some of the characters.
+- When somebody at the device ends the sharing there, the session ends. So does a change of the
+  monitors, on some desktops. The next session begins as usual.
 
 ### Patching
 

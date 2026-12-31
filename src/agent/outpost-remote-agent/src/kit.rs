@@ -22,8 +22,23 @@ use wire::remote::{Abilities, Ability, Can, Codec};
 /// The device's screen, encoders and input. What it makes stays on the thread
 /// it is made on.
 pub trait Kit: Send + Sync {
+    /// Whom to tell what happens by itself.
+    fn begin(&self, _tell: Tell) {}
+    /// Why no display can ever be shown here, for people. Asks nobody at the
+    /// device.
+    fn cannot_show(&self) -> Option<String> {
+        self.displays().err().map(|e| e.to_string())
+    }
+    /// Whether somebody at the device is asked before anything is shown.
+    fn asks(&self) -> bool {
+        false
+    }
     /// Asked for often: a display that is gone or changed is noticed by this.
     fn displays(&self) -> Result<Vec<Display>, Error>;
+    /// What it means that there are none.
+    fn missing(&self) -> Missing {
+        Missing::Unclear
+    }
     /// Opens a display by its id.
     fn open(&self, display: u32) -> Result<Box<dyn Source>, Error>;
     /// The best encoder there is for pictures on this adapter, or in memory,
@@ -103,6 +118,31 @@ pub fn abilities(kit: &dyn Kit) -> Abilities {
     }
 }
 
+/// Why there are no displays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// The desktop may just be changing hands: what is shown goes on.
+    Unclear,
+    /// They are about to be there.
+    Soon,
+    /// Nothing can be shown for now.
+    Now,
+    /// Somebody at the device is being asked whether they allow it.
+    Asked,
+    /// There will be none any more.
+    Over,
+}
+
+/// What a kit says by itself.
+pub enum Told {
+    /// Something else can be done now than before.
+    Changed,
+    /// To be remembered for this logon session, see `RestoreToken`.
+    Token(String),
+}
+
+pub type Tell = Box<dyn Fn(Told) + Send>;
+
 /// Is told the reason, for people.
 pub type Lost = Box<dyn FnOnce(String) + Send>;
 pub type Closed = Box<dyn FnOnce() + Send>;
@@ -163,6 +203,8 @@ pub struct Holds {
     pub asks: Arc<Mutex<sign_in::Asks>>,
     /// What is at a pixel of the desktop.
     pub below: Option<Under>,
+    /// Why nothing can be shown, and what that means.
+    pub missing: Option<(Missing, String)>,
 }
 
 pub type Under = Arc<dyn Fn(i32, i32) -> Below + Send + Sync>;
@@ -223,7 +265,15 @@ pub struct Pretend {
 
 impl Kit for Pretend {
     fn displays(&self) -> Result<Vec<Display>, Error> {
-        Ok(self.desk.displays().clone())
+        match &self.held.get().missing {
+            Some((_, why)) => Err(Error::Failed(why.clone())),
+            None => Ok(self.desk.displays().clone()),
+        }
+    }
+
+    fn missing(&self) -> Missing {
+        let held = self.held.get();
+        held.missing.as_ref().map_or(Missing::Unclear, |m| m.0)
     }
 
     fn open(&self, display: u32) -> Result<Box<dyn Source>, Error> {

@@ -39,8 +39,8 @@ mod switches;
 mod transfers;
 
 #[cfg(any(windows, target_os = "linux"))]
-pub use console::Screen;
-pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Pretend, Seen};
+pub use console::{Screen, kit};
+pub use kit::{Board, Closed, Desk, Held, Kit, Lost, Missing, Pretend, Seen, Tell, Told};
 pub use orders::{sessions, sessions_on};
 pub use printing::{Printed, Printer};
 pub use stage::{Helper, InProcess, Paper, PretendSession, Stage};

@@ -138,6 +138,9 @@ pub enum Event {
     /// take it.
     InputDone(u64, Option<i64>, bool),
     Notice(String),
+    /// Nothing is shown now, until [`Event::Displays`]: the reason, for people,
+    /// and whether somebody at the device is being asked.
+    NoPicture(String, bool),
     Usage(Usage),
     /// A small picture of a display that is not shown.
     Preview(Preview),
@@ -516,6 +519,7 @@ async fn talk(
     // whatever is to be shown.
     let show = |start: StartStream| StartStream {
         counts_bulk: true,
+        knows_no_picture: true,
         ..start
     };
     let write = async {
@@ -759,6 +763,8 @@ impl Coming {
                 tell(Event::InputDone(done.number, at, done.refused));
             }
             Some(Body::Notice(n)) => tell(Event::Notice(n.text)),
+            Some(Body::NoPicture(n)) if n.over => return Err(format!("{}.", n.reason)),
+            Some(Body::NoPicture(n)) => tell(Event::NoPicture(n.reason, n.asked)),
             Some(Body::Usage(u)) => tell(Event::Usage(u)),
             Some(Body::Preview(p)) => tell(Event::Preview(p)),
             Some(Body::LogonSessions(s)) => tell(Event::LogonSessions(s)),
@@ -804,7 +810,7 @@ impl Coming {
                 | Body::StopTransfer(_)),
             ) => files.tell(transfers::Do::Heard(body, receipt)),
             // Something newer than this viewer, or not for it.
-            Some(Body::Paused(_)) | None => {}
+            Some(Body::Paused(_) | Body::RestoreToken(_)) | None => {}
         }
         Ok(None)
     }

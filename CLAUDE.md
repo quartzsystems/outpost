@@ -108,7 +108,8 @@ src/platform/sound   what a device plays, playing it, and Opus; also one that pl
                      nobody
 src/platform/window  what the viewer needs of the system: the keys it would keep, shared pictures,
                      windows to share, printing, opening folders and addresses
-src/platform/portal  asking a Linux desktop's portal for what only it may allow
+src/platform/portal  asking a Linux desktop's portal for what only it may allow: a Wayland desktop's screens,
+                     mouse, keyboard and clipboard
 src/agent/link       an agent's connection: enroll, handshake, reconnect, the durable queue
 src/agent/update     signed updates: fetch, verify, swap
 src/agent/agent      what both agents share: supervisor, worker, log

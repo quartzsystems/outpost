@@ -187,7 +187,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: linux, runner: ubuntu-24.04, facts: '.device_type == "server" and .is_virtual' }
+          - { system: linux, runner: ubuntu-24.04, facts: '.device_type == "desktop" and .is_virtual' }
           - { system: windows, runner: windows-2025, facts: '.device_type == "server" and .is_virtual' }
           - { system: macos, runner: macos-15, facts: '.device_type == "desktop" and .is_virtual' }
     defaults:
@@ -270,6 +270,8 @@ jobs:
         run: >-
           sudo apt-get install -y -qq --no-install-recommends lightdm lightdm-gtk-greeter xvfb
           openbox xterm pcmanfm xdotool imagemagick x11-utils mesa-vulkan-drivers libxkbcommon-x11-0
+          gnome-shell gnome-terminal xdg-desktop-portal-gnome xdg-desktop-portal-gtk pipewire wireplumber
+          python3-dbus libegl1 libgl1-mesa-dri
       - name: Start PostgreSQL
         run: ci/test-postgres.sh
       - name: Hold whole remote desktop sessions through the system's codecs

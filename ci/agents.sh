@@ -8,10 +8,10 @@
 #   ci/agents.sh build DIR [--version X.Y.Z]
 #       Builds both agents and outpost-setup, which contains them, for the
 #       system this runs on, into DIR under the names the manifest uses:
-#       Linux x86_64 (needs musl-tools), Windows x86_64 (from Git Bash) or
-#       macOS, for both of its architectures in one file. On Windows and Linux
-#       also the viewer, outpost-viewer, which technicians download; on Linux
-#       as packages too (needs zig, cargo-zigbuild, cargo-deb and
+#       Linux x86_64 (needs musl-tools, zig and cargo-zigbuild), Windows x86_64
+#       (from Git Bash) or macOS, for both of its architectures in one file. On
+#       Windows and Linux also the viewer, outpost-viewer, which technicians
+#       download; on Linux as packages too (needs cargo-deb and
 #       cargo-generate-rpm).
 #   ci/agents.sh sign DIR [--version X.Y.Z]
 #       Writes manifest.json and manifest.sig for the files in DIR with the
@@ -54,17 +54,34 @@ build_target() {
   done
 }
 
+# Fails if the program $1 needs a library that a computer may not have.
+needs_little() {
+  local needs
+  needs="$(readelf --dynamic "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')"
+  if grep -vE '^(lib(c|m|dl|rt|pthread|util)\.so\.[0-9]+|ld-linux-x86-64\.so\.2)$' <<<"$needs"; then
+    die "$1 needs these libraries, which a computer may not have"
+  fi
+}
+
+# Builds what the remote desktop agent runs in a desktop on Linux: itself, but
+# such that it can use the desktop's libraries. The agent has it inside.
+build_helper() {
+  local target=x86_64-unknown-linux-gnu
+  local built="${CARGO_TARGET_DIR:-target}/$target/release/outpost-remote-agent"
+  cargo zigbuild --release --locked --target "$target.2.28" -p outpost-remote-agent
+  needs_little "$built"
+  OUTPOST_DESKTOP_HELPER="$(realpath "$built")"
+  export OUTPOST_DESKTOP_HELPER
+}
+
 # Builds the viewer for Linux into directory $1, as version $2: by itself, and as
 # packages. It needs a desktop's libraries, so it is not static: it is linked for
 # the oldest glibc of the systems it is for.
 build_viewer() {
-  local dir="$1" version="$2" target=x86_64-unknown-linux-gnu needs
+  local dir="$1" version="$2" target=x86_64-unknown-linux-gnu
   cargo zigbuild --release --locked --target "$target.2.28" -p outpost-viewer
   local built="${CARGO_TARGET_DIR:-target}/$target/release/outpost-viewer"
-  needs="$(readelf --dynamic "$built" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')"
-  if grep -vE '^(lib(c|m|dl|rt|pthread|util)\.so\.[0-9]+|ld-linux-x86-64\.so\.2)$' <<<"$needs"; then
-    die "the viewer needs these libraries, which a computer may not have"
-  fi
+  needs_little "$built"
   cp "$built" "$dir/outpost-viewer-linux-x86_64"
   cargo deb -p outpost-viewer --no-build --no-strip --target "$target" \
     --deb-version "$version" --output "$dir/outpost-viewer-linux-x86_64.deb"
@@ -82,6 +99,7 @@ build() {
   mkdir -p "$dir"
   case "$(uname -s)" in
     Linux)
+      build_helper
       build_target x86_64-unknown-linux-musl "$stage"
       for program in "${PROGRAMS[@]}"; do
         cp "$stage/$program" "$dir/$program-linux-x86_64"

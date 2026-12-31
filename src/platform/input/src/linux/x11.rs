@@ -19,15 +19,13 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{codes::key_code, guard::Guard, keyboard::Spare};
+use super::{codes::key_code, guard::Guard, keyboard::Spare, whole};
 use crate::{Act, Button, Error, Input};
 
 /// X numbers keys as Linux does, from here on.
 const FIRST: u16 = 8;
 /// The left Shift, as X has it.
 const SHIFT: u8 = 50;
-/// One notch of a wheel.
-const NOTCH: i32 = 120;
 
 struct Server {
     connection: RustConnection,
@@ -70,17 +68,11 @@ fn down(bits: &[u8]) -> impl Iterator<Item = u8> {
 
 /// Which buttons a wheel presses, and how often, once so much has been turned.
 fn notches(turned: &mut [i32; 2], vertical: i32, horizontal: i32) -> [(u8, i32); 2] {
-    let mut whole = |i: usize, by: i32, more: u8, less: u8| {
-        // Back again at once, without what is left from the other way.
-        if by.signum() * turned[i].signum() < 0 {
-            turned[i] = 0;
-        }
-        turned[i] += by;
-        let count = turned[i] / NOTCH;
-        turned[i] %= NOTCH;
+    let mut presses = |i: usize, by: i32, more: u8, less: u8| {
+        let count = whole(&mut turned[i], by);
         (if count > 0 { more } else { less }, count.abs())
     };
-    [whole(0, vertical, 4, 5), whole(1, horizontal, 7, 6)]
+    [presses(0, vertical, 4, 5), presses(1, horizontal, 7, 6)]
 }
 
 impl X11 {

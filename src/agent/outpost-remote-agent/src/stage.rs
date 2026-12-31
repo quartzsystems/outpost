@@ -58,6 +58,9 @@ pub trait Stage: Send + Sync {
     /// Starts a helper in a session. Its frames are numbered on from `sent`,
     /// of which `dropped` were given up.
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper>;
+    /// Somebody in this session wants this remembered, so that they are not asked
+    /// again whether their screen may be shown; empty: nothing.
+    fn remember(&self, _session: u32, _token: &str) {}
     /// Whether the screen can be shown now, and what a helper could do. Asked
     /// often, on a thread that may wait.
     fn desktop(&self) -> RemoteDesktop;

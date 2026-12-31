@@ -29,8 +29,10 @@ use wire::{
     remote_desktop::State,
 };
 
+use super::{program, tokens::Tokens, wayland};
 use crate::{
     device_key::DeviceKey,
+    helper::ASKS,
     kit::{Board, Closed, Kit, Lost},
     printing::Printer,
     stage::{Helper, Stage},
@@ -41,19 +43,26 @@ use crate::{
 const ASK_AGAIN: Duration = Duration::from_secs(20);
 
 const TEXT_CONSOLE: &str = "The device shows a text console now, and not its desktop";
+const LOCKED: &str =
+    "The device is locked, and its desktop shows nothing until somebody unlocks it there";
 const NOT_SHOWN: &str = "The device's screen shows another session now.";
 
 /// What is known of a desktop: which session's, and what a helper said there.
 struct Asked {
     session: u32,
     at: Instant,
-    said: Result<Vec<Ability>, String>,
+    said: Said,
 }
+
+/// What a helper could do, and whether somebody there is asked first; or why it
+/// can show nothing.
+type Said = Result<(Vec<Ability>, bool), String>;
 
 #[derive(Default)]
 pub struct Console {
     asked: Mutex<Option<Asked>>,
     key: Mutex<Option<DeviceKey>>,
+    tokens: Mutex<Option<Tokens>>,
 }
 
 /// Ends the helper, if it is still there.
@@ -72,18 +81,25 @@ fn at_console(all: &[Login]) -> Option<&Login> {
         .find(|l| l.at_seat && l.active && l.kind != Kind::Text)
 }
 
+fn is_gnome(login: &Login) -> bool {
+    let desktop = login.desktop().ok();
+    let name = desktop.and_then(|d| d.get("XDG_CURRENT_DESKTOP").cloned());
+    name.is_some_and(|name| name.to_string_lossy().contains("GNOME"))
+}
+
 fn find(session: u32) -> io::Result<Login> {
     let all = logins::all()?;
     let found = all.into_iter().find(|l| l.id == session);
     found.ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
-/// Starts this program in a session's desktop.
-fn helper(login: &Login, arguments: &[String]) -> io::Result<Child> {
-    let program = std::env::current_exe()?;
+/// Starts a helper in a session's desktop, with what somebody there wanted
+/// remembered.
+fn helper(login: &Login, arguments: &[String], token: &str) -> io::Result<Child> {
     login
         .desktop()?
-        .command(&program)
+        .command(program::helper()?)
+        .env(wayland::TOKEN, token)
         .arg("helper")
         .args(arguments)
         .stdin(Stdio::piped())
@@ -92,24 +108,34 @@ fn helper(login: &Login, arguments: &[String]) -> io::Result<Child> {
 }
 
 /// What can be done in a session, by a helper that only says so.
-fn ask(login: &Login) -> Result<Vec<Ability>, String> {
-    let asked = || -> io::Result<Vec<Ability>> {
-        let mut child = Running(helper(login, &["abilities".into()])?);
+fn ask(login: &Login, token: &str) -> Said {
+    let asked = || -> io::Result<(Vec<Ability>, bool)> {
+        let mut child = Running(helper(login, &["abilities".into()], token)?);
         let mut said = Vec::new();
         if let Some(mut from) = child.0.stdout.take() {
             from.read_to_end(&mut said)?;
         }
-        if !child.0.wait()?.success() {
-            return Err(io::Error::other("its desktop does not let us in"));
+        let done = child.0.wait()?;
+        let asks = done.code() == Some(ASKS.into());
+        if !done.success() && !asks {
+            let why = String::from_utf8(said).ok().filter(|why| !why.is_empty());
+            let why = why.unwrap_or_else(|| "its desktop does not let us in".into());
+            return Err(io::Error::other(why));
         }
         let abilities = Abilities::decode(&said[..]).map_err(io::Error::other)?;
-        Ok(abilities.list)
+        Ok((abilities.list, asks))
     };
     asked().map_err(|e| e.to_string())
 }
 
 impl Console {
-    fn abilities(&self, login: &Login) -> Result<Vec<Ability>, String> {
+    fn token(&self, login: &Login) -> String {
+        let tokens = self.tokens.lock().unwrap_or_else(PoisonError::into_inner);
+        let token = tokens.as_ref().and_then(|t| t.of(login.uid));
+        token.unwrap_or_default()
+    }
+
+    fn abilities(&self, login: &Login) -> Said {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(asked) = &*asked
             && asked.session == login.id
@@ -117,7 +143,7 @@ impl Console {
         {
             return asked.said.clone();
         }
-        let said = ask(login);
+        let said = ask(login, &self.token(login));
         if let Err(why) = &said {
             tracing::warn!(why, session = login.name, "the desktop cannot be shown yet");
         }
@@ -184,7 +210,8 @@ impl Stage for Console {
 
     fn start(&self, session: u32, sent: u64, dropped: u64) -> io::Result<Helper> {
         let arguments = [sent.to_string(), dropped.to_string()];
-        let mut child = helper(&find(session)?, &arguments)?;
+        let login = find(session)?;
+        let mut child = helper(&login, &arguments, &self.token(&login))?;
         let missing = || io::Error::other("no pipe to the helper");
         let (to, from) = (child.stdin.take(), child.stdout.take());
         let guard = Running(child);
@@ -211,11 +238,21 @@ impl Stage for Console {
             };
         };
         if login.kind == Kind::Wayland {
-            return not_possible("Not available on Wayland yet");
+            if login.is_greeter {
+                return not_possible("The login screen of this device cannot be shown");
+            }
+            // The only one that shows nothing then, see the kit.
+            if login.locked && is_gnome(login) {
+                return not_possible(LOCKED);
+            }
         }
         match self.abilities(login) {
-            Ok(abilities) => RemoteDesktop {
-                state: State::Ready.into(),
+            Ok((abilities, asks)) => RemoteDesktop {
+                state: if asks {
+                    State::NeedsConsent.into()
+                } else {
+                    State::Ready.into()
+                },
                 abilities,
                 ..RemoteDesktop::default()
             },
@@ -269,7 +306,21 @@ impl Stage for Console {
         Err("this system has none".into())
     }
 
+    fn remember(&self, session: u32, token: &str) {
+        let Ok(login) = find(session) else { return };
+        {
+            let tokens = self.tokens.lock().unwrap_or_else(PoisonError::into_inner);
+            let kept = tokens.as_ref().map(|t| t.keep(login.uid, token));
+            if let Some(Err(error)) = kept {
+                tracing::error!(%error, "what was allowed is not remembered");
+            }
+        }
+        // Whether somebody is asked is another matter now.
+        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     fn begin(&self, state: &Path) {
+        *self.tokens.lock().unwrap_or_else(PoisonError::into_inner) = Some(Tokens::of_state(state));
         match DeviceKey::of(state) {
             Ok(key) => {
                 *self.key.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
@@ -299,6 +350,16 @@ pub struct Screen;
 impl Screen {
     pub fn new() -> Self {
         Self
+    }
+}
+
+/// That of the desktop this program was started in.
+pub fn kit() -> Arc<dyn Kit> {
+    let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
+    if is_wayland {
+        Arc::new(wayland::Screen::new())
+    } else {
+        Arc::new(Screen::new())
     }
 }
 

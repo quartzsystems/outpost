@@ -20,13 +20,13 @@ use session::{
 };
 use video::{Encoder, Settings, tiles::TileEncoder};
 use wire::remote::{
-    Can, Codec, CursorMoved, CursorShape, Displays, FrameTimes, Notice, Paused, Quality,
+    Can, Codec, CursorMoved, CursorShape, Displays, FrameTimes, NoPicture, Notice, Paused, Quality,
     ScreenshotWanted, Side, StartStream, StreamStarted, Usage,
 };
 
 use crate::{
     glance,
-    kit::Kit,
+    kit::{Kit, Missing},
     outgoing::Outgoing,
     shots::{self, Shots, Tell},
 };
@@ -88,16 +88,35 @@ impl Origins {
 
 /// What people are told of once, not each time it happens again.
 #[derive(Default)]
-struct Trouble(Option<String>);
+struct Trouble(Option<NoPicture>);
 
 impl Trouble {
     fn say(&mut self, out: &Outgoing, reason: String) {
         tracing::warn!(reason, "the screen cannot be shown");
-        if self.0.as_ref() != Some(&reason) {
+        if self.0.as_ref().is_none_or(|said| said.reason != reason) {
             out.now(Notice {
                 text: format!("The screen cannot be shown: {reason}."),
             });
-            self.0 = Some(reason);
+            self.0 = Some(NoPicture {
+                reason,
+                ..NoPicture::default()
+            });
+        }
+    }
+
+    /// The viewer says this in the picture's place, if it knows how to.
+    fn tell(&mut self, out: &Outgoing, now: NoPicture, start: &StartStream) {
+        if self.0.as_ref() == Some(&now) {
+            return;
+        }
+        tracing::warn!(reason = now.reason, "the screen cannot be shown");
+        self.0 = Some(now.clone());
+        if start.knows_no_picture {
+            out.now(now);
+        } else {
+            out.now(Notice {
+                text: format!("The screen cannot be shown: {}.", now.reason),
+            });
         }
     }
 }
@@ -259,8 +278,25 @@ impl Director {
             }
             // While the desktop changes hands nobody can say. What is shown
             // goes on.
-            Err(e) if self.running.is_empty() => self.trouble.say(&self.out, e.to_string()),
-            Err(_) => {}
+            Err(e) => match self.kit.missing() {
+                Missing::Unclear if self.running.is_empty() => {
+                    self.trouble.say(&self.out, e.to_string());
+                }
+                Missing::Unclear => {}
+                missing => {
+                    self.stop(|_| true);
+                    // Whatever there is next is said anew.
+                    self.displays.clear();
+                    let now = NoPicture {
+                        reason: e.to_string(),
+                        asked: missing == Missing::Asked,
+                        over: missing == Missing::Over,
+                    };
+                    if missing != Missing::Soon && !now.reason.is_empty() {
+                        self.trouble.tell(&self.out, now, start);
+                    }
+                }
+            },
         }
         let shown: Vec<u32> = self
             .displays

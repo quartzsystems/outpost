@@ -271,7 +271,7 @@ bodies!(DeviceMessage, device_message: Paused, Displays, StreamStarted, FramePar
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
     AllSent, FileOutcome, GoOnFrom, StopTransfer, FileExists, CredentialsState, SoundPart,
-    ShareEnded, DropTarget);
+    ShareEnded, DropTarget, NoPicture, RestoreToken);
 
 #[cfg(test)]
 mod tests {

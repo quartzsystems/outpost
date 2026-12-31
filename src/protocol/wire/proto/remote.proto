@@ -317,6 +317,8 @@ message StartStream {
   // The viewer says how much has arrived of what travels behind the pictures.
   // One that does not is an older one, and is sent nothing but copied text.
   bool counts_bulk = 12;
+  // The viewer understands NoPicture. Others are told with a Notice.
+  bool knows_no_picture = 13;
 }
 
 message KeyFrameWanted {
@@ -474,6 +476,9 @@ message DeviceMessage {
     FrameSeen share_seen = 50;
     KeyFrameWanted share_key_frame_wanted = 51;
     ShareEnded share_ended = 52;
+    NoPicture no_picture = 53;
+    // Only from the device's helper to its service.
+    RestoreToken restore_token = 54;
   }
 }
 
@@ -633,6 +638,22 @@ message InputDone {
 
 message Notice {
   string text = 1;
+}
+
+// Nothing can be shown now. It holds until Displays says what there is.
+message NoPicture {
+  // For people, without a full stop.
+  string reason = 1;
+  // Somebody at the device is being asked whether they allow it.
+  bool asked = 2;
+  // It stays so: the viewer ends the session.
+  bool over = 3;
+}
+
+// What somebody at a Wayland desktop wants remembered, so that they are not
+// asked again. Empty: what was remembered is of no use any more.
+message RestoreToken {
+  string token = 1;
 }
 
 message Usage {

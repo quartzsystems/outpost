@@ -12,6 +12,9 @@ pub mod sign_in;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "linux")]
+pub use linux::Through;
+
 use std::{
     collections::BTreeSet,
     sync::{

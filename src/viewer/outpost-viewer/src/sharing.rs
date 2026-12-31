@@ -6,12 +6,13 @@
 //! device.
 
 use std::{
+    sync::OnceLock,
     thread,
     time::{Duration, Instant},
 };
 
 use capture::Offer;
-use capture::{Device, Shared, Source};
+use capture::{Device, Share, Shared, Source};
 
 /// How often a viewer looks whether any of them shares.
 pub const LOOK_EVERY: Duration = Duration::from_millis(200);
@@ -37,6 +38,8 @@ pub enum ShareWish {
 /// Something of this computer's own screen.
 pub struct Own {
     what: Shared,
+    /// Once it was opened.
+    share: OnceLock<Share>,
     since: Instant,
     _sharing: window::Sharing,
 }
@@ -45,6 +48,7 @@ impl Own {
     pub fn new(what: Shared) -> Result<Self, String> {
         Ok(Self {
             what,
+            share: OnceLock::new(),
             _sharing: window::Sharing::begin().map_err(|e| e.0)?,
             since: Instant::now(),
         })
@@ -54,7 +58,12 @@ impl Own {
 impl client::share::Screen for Own {
     fn open(&self) -> Result<Box<dyn Source>, capture::Error> {
         thread::sleep(ALL_LEFT_OUT.saturating_sub(self.since.elapsed()));
-        capture::open_shared(self.what)
+        // The desktop may have to ask first, which is why this is not in `new`.
+        if self.share.get().is_none() {
+            let _ = self.share.set(Share::begin(self.what)?);
+        }
+        let none = || capture::Error::Failed("nothing is shared".into());
+        self.share.get().ok_or_else(none)?.open()
     }
 
     fn encoder(

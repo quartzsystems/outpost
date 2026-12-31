@@ -197,6 +197,8 @@ pub struct App {
     /// This computer's, while there is a session.
     clipboard: Option<Box<dyn input::clipboard::Clipboard>>,
     pictures: u64,
+    /// Why there are none now, and whether somebody at the device is asked.
+    no_picture: Option<(String, bool)>,
     cursors: HashMap<u32, CursorMoved>,
     shape: Option<CursorShape>,
     /// What is asked in the first window.
@@ -277,6 +279,7 @@ impl App {
             restored: false,
             screens: HashMap::new(),
             latest: HashMap::new(),
+            no_picture: None,
             previews: HashMap::new(),
             sessions: LogonSessions::default(),
             switches: Vec::new(),
@@ -669,6 +672,7 @@ impl App {
                         }
                     }
                     State::Restarting => {
+                        self.no_picture = None;
                         self.restarting.get_or_insert_with(Instant::now);
                         self.asking = None;
                         // Whatever was open there is gone.
@@ -712,7 +716,10 @@ impl App {
                 self.titles();
             }
             Event::MayRestart(may) => self.may_restart = may,
-            Event::Displays(displays) => self.desktop(displays, event_loop),
+            Event::Displays(displays) => {
+                self.no_picture = None;
+                self.desktop(displays, event_loop);
+            }
             Event::Stream(stream) => self.stream(stream),
             Event::Picture(arrived) => return self.arrived(arrived),
             // Whichever display it is on, there is one cursor.
@@ -799,6 +806,11 @@ impl App {
                 if let Some(next) = self.files.folder(folder) {
                     self.next(next);
                 }
+            }
+            Event::NoPicture(reason, asked) => {
+                self.report.notices.push(reason.clone());
+                self.no_picture = Some((reason, asked));
+                self.latest.clear();
             }
             Event::Notice(text) => {
                 self.report.notices.push(text.clone());
@@ -1764,6 +1776,23 @@ impl App {
                     }
                     _ => {}
                 }
+                match &self.no_picture {
+                    Some((reason, true)) => {
+                        return Some(Message {
+                            choices: if pane.main { &["Cancel"] } else { &[] },
+                            ..going_on(reason.clone())
+                        });
+                    }
+                    Some((reason, false)) => {
+                        return Some(Message {
+                            title: format!("Nothing is shown of {device}"),
+                            more: sentence(reason),
+                            busy: false,
+                            choices: &[],
+                        });
+                    }
+                    None => {}
+                }
                 let shown = &pane.desk.displays;
                 if shown.is_empty() && !self.displays.is_empty() {
                     return Some(Message {
@@ -1854,6 +1883,9 @@ impl App {
             }
             (State::Ended(_), _) => event_loop.exit(),
             (State::Joined, _) => match self.asking.take() {
+                None if self.no_picture.as_ref().is_some_and(|(_, asked)| *asked) => {
+                    event_loop.exit();
+                }
                 Some(Asking::End) if choice == 0 => event_loop.exit(),
                 Some(Asking::Type(text)) if choice == 0 => self.tell(TypeText { text }),
                 Some(Asking::Restart(safe_mode)) if choice == 0 => {
