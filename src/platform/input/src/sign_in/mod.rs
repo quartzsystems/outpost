@@ -73,8 +73,12 @@ const SHOWS_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// So many characters at a time, this often: see the helper's own typing.
 const AT_ONCE: usize = 16;
-/// What was typed is there within this time, or went somewhere else.
-const ARRIVES_WITHIN: Duration = Duration::from_secs(2);
+/// What was typed is there within this time, or went somewhere else. A busy
+/// computer can take seconds to get to it.
+const ARRIVES_WITHIN: Duration = Duration::from_secs(6);
+/// Written in another way than it was typed, it is all there once it has stayed
+/// the same for so long.
+const SETTLES: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(10);
 
 const SPACE: u16 = 0x39;
@@ -121,17 +125,21 @@ fn type_all(hands: &mut Hands, text: &str) -> Result<(), Error> {
 /// the password could still go to where it can be read.
 fn arrived(prompts: &mut dyn Prompts, name: &str, before: Option<&str>) -> Result<(), Error> {
     let since = Instant::now();
+    let (mut last, mut changed) = (before.map(str::to_owned), since);
     loop {
         let Some(now) = prompts.name() else {
             return Ok(());
         };
-        let is_there = now.to_lowercase().contains(&name.to_lowercase());
-        // Some write it in another way.
-        let is_late = since.elapsed() > ARRIVES_WITHIN;
-        if is_there || is_late && before != Some(now.as_str()) {
+        if now.to_lowercase().contains(&name.to_lowercase()) {
             return Ok(());
         }
-        if is_late {
+        if last.as_ref() != Some(&now) {
+            (last, changed) = (Some(now), Instant::now());
+        } else if before != last.as_deref() && changed.elapsed() > SETTLES {
+            // Some write it in another way.
+            return Ok(());
+        }
+        if since.elapsed() > ARRIVES_WITHIN {
             return Err(Error("the name did not go where it belongs".into()));
         }
         sleep(PAUSE);
@@ -309,6 +317,48 @@ mod tests {
         assert_eq!(typed, [(Some(Field::Name), "HOME\\anna".to_owned())]);
         let (done, typed) = with_name(&asks, Some("home\\Anna"));
         assert_eq!((done, typed.len()), (Ok(()), 2));
+    }
+
+    /// Shows these in the place for the name, each from so many milliseconds on.
+    struct Slow(Instant, &'static [(u64, &'static str)]);
+
+    impl Prompts for Slow {
+        fn look(&mut self) -> Result<Prompt, Error> {
+            Ok(Prompt::Unknown)
+        }
+
+        fn focus(&mut self, _: Field) -> Result<(), Error> {
+            Ok(())
+        }
+
+        fn name(&mut self) -> Option<String> {
+            let gone = self.0.elapsed();
+            let is_shown = |(from, _): &&(u64, &str)| gone >= Duration::from_millis(*from);
+            let shown = self.1.iter().rev().find(is_shown);
+            shown.map(|(_, name)| (*name).to_owned())
+        }
+    }
+
+    #[test]
+    fn a_slow_program_gets_the_whole_name_before_the_password() {
+        let waits = |shown| {
+            let since = Instant::now();
+            let done = arrived(&mut Slow(since, shown), "HOME\\anna", Some("old"));
+            (done, since.elapsed().as_millis())
+        };
+        // Later than a name written in another way is waited for.
+        let (done, after) = waits(&[(0, "old"), (2500, "HOME\\anna")]);
+        assert!(done.is_ok() && after >= 2500, "{done:?} after {after}");
+        // Half of it is not all of it.
+        let (done, after) = waits(&[
+            (0, "old"),
+            (100, "HOM"),
+            (1800, "HOME\\an"),
+            (3000, "HOME\\anna"),
+        ]);
+        assert!(done.is_ok() && after >= 3000, "{done:?} after {after}");
+        let (done, after) = waits(&[(0, "old"), (100, "anna@home")]);
+        assert!(done.is_ok() && after >= 2000, "{done:?} after {after}");
     }
 
     #[test]
