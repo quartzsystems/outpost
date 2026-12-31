@@ -70,6 +70,7 @@ message AgentMessage {
     UninstallState uninstall_state = 21;
     RemoteDesktop remote_desktop = 22;
     GuestsPart guests_part = 23;
+    CommunicatorState communicator_state = 24;
   }
 }
 
@@ -242,6 +243,45 @@ message TrayLink {
   // Starts with "https://".
   string url = 2;
 }
+
+// How the device stands with what it is to show: after a Communicator, and
+// again when that changes.
+message CommunicatorState {
+  // Why the icon is not there although it should be, such as a desktop without
+  // a tray; empty: it is, or it is not known because nobody is signed in.
+  string tray_problem = 1;
+}
+
+// The rest of this part never leaves the device.
+
+// From outpost-agent to outpost-tray, on its standard input: when it starts,
+// and whenever something changed. It ends with its input.
+message TrayState {
+  Communicator shows = 1;
+  string agent_version = 2;
+  bool connected = 3;
+}
+
+// From outpost-tray, on its standard output.
+message TrayNews {
+  // Whether the icon is there, and if not, why.
+  bool is_shown = 1;
+  string problem = 2;
+}
+
+// From the remote desktop agent's helper to outpost-tray in the same logon
+// session, for as long as somebody is connected there.
+message SessionStatus {
+  // As the person may see it: a name, or "A technician".
+  string who = 1;
+  // Seconds since 1970.
+  int64 since = 2;
+  // Whether the person may end it.
+  bool may_end = 3;
+}
+
+// The other way: the person ends the session.
+message EndSession {}
 
 message PolicyApplied {
   uint64 version = 1;

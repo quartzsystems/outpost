@@ -90,6 +90,8 @@ pub struct Commands {
     pub policy: watch::Receiver<Option<Policy>>,
     /// The device was archived in Outpost.
     pub revoked: watch::Receiver<bool>,
+    /// Whether the server is reached now.
+    pub connected: watch::Receiver<bool>,
     /// What the server says, its commands among it.
     pub messages: mpsc::UnboundedReceiver<server_message::Body>,
     /// For who works on updates to say how they stand.

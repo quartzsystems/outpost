@@ -22,7 +22,9 @@ use db::{
     policies::Affected,
 };
 use http::{
-    ApiError, ApiResult, ClientIp, CurrentSession, Problem, agents::DeviceChange, extract::Path,
+    ApiError, ApiResult, ClientIp, CurrentSession, Problem,
+    agents::{DeviceChange, Peer},
+    extract::Path,
 };
 use model::{AgentKind, DeviceId, PolicyId};
 use signing::sha256;
@@ -244,6 +246,19 @@ impl Rmm {
         tx.commit().await.map_err(ApiError::internal)?;
         self.policies_changed(&affected, &[]).await?;
         Ok(view)
+    }
+
+    pub(crate) async fn communicator_state(
+        &self,
+        peer: Peer,
+        state: &wire::CommunicatorState,
+    ) -> Result<(), db::Error> {
+        let problem = state.tray_problem.chars().filter(|c| !c.is_control());
+        let problem: String = problem.take(200).collect();
+        if db::communicators::set_tray_problem(&self.pool, peer.device, &problem).await? {
+            self.updated(db::devices::get(&self.pool, peer.device).await?);
+        }
+        Ok(())
     }
 
     /// Keeps every connected device told of what it shows: once when it

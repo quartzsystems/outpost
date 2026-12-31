@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update rmm_devices set tray_problem = $2 where id = $1 and tray_problem <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9c437929cf7658de42a29872533aa30af22e5abf421626573560313269c97e0"
+}

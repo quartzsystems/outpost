@@ -28,6 +28,7 @@ mod generated {
 
 pub use generated::agent::v1::*;
 
+pub mod pipe;
 pub mod remote;
 
 /// Either side sends a heartbeat after saying nothing else for this long.
@@ -176,7 +177,7 @@ bodies!(ServerMessage, server_message: Challenge, Welcome, Heartbeat, ServerUrlC
 bodies!(AgentMessage, agent_message: Hello, Heartbeat, Facts, UpdateProblem, PolicyApplied,
     Records, LiveSamples, InventoryHash, InventoryPart, CommandKeyTrusted, CommandRefused, LiveOutput,
     TerminalTicket, TerminalData, TerminalEnd, PatchingState, UpdateReportHash, UpdateReportPart, RemoteTicket,
-    CredentialsKept, UninstallState, RemoteDesktop, GuestsPart);
+    CredentialsKept, UninstallState, RemoteDesktop, GuestsPart, CommunicatorState);
 
 #[cfg(test)]
 mod tests {

@@ -32,7 +32,7 @@ macro_rules! devices {
                       g.id as package_id, g.short_id as package_short_id, g.name as package_name,
                       e.package_is_default as "package_is_default!", w.id as "update_policy_id?",
                       w.short_id as "update_policy_short_id?", w.name as "update_policy_name?",
-                      m.id as "communicator_id?", m.short_id as "communicator_short_id?",
+                      d.tray_problem, m.id as "communicator_id?", m.short_id as "communicator_short_id?",
                       m.name as "communicator_name?",
                       h.available as "patching_available?",
                       coalesce(h.installed, 0) as "updates_installed!",
@@ -133,6 +133,7 @@ macro_rules! devices {
                             short_id,
                             name,
                         }),
+                    tray_problem: r.tray_problem,
                     communicator: r
                         .communicator_id
                         .zip(r.communicator_short_id)

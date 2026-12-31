@@ -258,6 +258,7 @@ mod tests {
                 version: "1.0.0".into(),
                 policy: watch::Sender::new(None).subscribe(),
                 revoked: self.revoked.subscribe(),
+                connected: watch::Sender::new(true).subscribe(),
                 messages: heard,
                 patched: watch::Sender::new(None),
                 busy: self.busy.clone(),

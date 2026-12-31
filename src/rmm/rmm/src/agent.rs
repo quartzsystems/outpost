@@ -114,6 +114,7 @@ impl Rmm {
             Body::GuestsPart(p) => self.guests_part(peer, p).await,
             Body::CommandKeyTrusted(t) => self.command_key_trusted(peer, &t.public_key).await,
             Body::CommandRefused(r) => self.command_refused(peer, &r).await,
+            Body::CommunicatorState(s) => self.communicator_state(peer, &s).await,
             Body::UninstallState(s) => self.uninstall_state(peer, &s).await,
             Body::LiveOutput(o) => {
                 self.live_output(peer, o);

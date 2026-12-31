@@ -36,6 +36,8 @@ members = [
     "src/agent/patcher",
     "src/agent/tasks",
     "src/agent/terminals",
+    "src/agent/trays",
+    "src/agent/outpost-tray",
     "src/agent/outpost-agent",
     "src/agent/outpost-remote-agent",
     "src/agent/outpost-setup",

@@ -5,7 +5,8 @@
 
 # End-to-end test of the agents on the system this runs on: installs them as
 # real services, compares what they report with what the system says, fills a
-# volume with and without a connection, runs tasks and opens a terminal, holds
+# volume with and without a connection, runs tasks and opens a terminal, has the
+# icon in the tray shown, holds
 # remote desktop sessions with the viewer from the server, has Windows' updates
 # assessed and its settings changed and put back, updates the agents and the
 # viewer, breaks an update and removes them again.
@@ -221,9 +222,9 @@ expect_nothing_left() {
   done
   local running
   if [ "$system" = windows ]; then
-    running="$(powershell.exe -NoProfile -Command '(Get-Process outpost-*agent*).Name' | tr -d '\r')"
+    running="$(powershell.exe -NoProfile -Command '(Get-Process outpost-*agent*, outpost-tray*).Name' | tr -d '\r')"
   else
-    running="$(pgrep -f 'outpost-(remote-)?agent( worker| helper .*)?$' || true)"
+    running="$(pgrep -f 'outpost-((remote-)?agent( worker| helper .*)?|tray( all)?)$' || true)"
   fi
   [ -z "$running" ] || fail "$1: an agent still runs: $running"
   echo "ok: $1: nothing is left"
@@ -798,7 +799,7 @@ patch_servers() {
 # Outpost's own settings, each in turn, and every way back.
 windows_settings() {
   local was elsewhere usual="1 - 1 -"
-  jq -e '.device_type == "server"' "$work/facts.json" > /dev/null || fail "this test is for a server"
+  jq -e '(.device_type | IN("server", "hypervisor"))' "$work/facts.json" > /dev/null || fail "this test is for a server"
   # The runners' images switch it off.
   powershell.exe -NoProfile -Command 'Set-Service wuauserv -StartupType Manual'
   update_policy '.automation = false'
@@ -1264,6 +1265,7 @@ remote_sessions_wayland() {
   fi
   say "a desktop with Wayland, which is asked"
   gnome_begins --virtual-monitor 1280x800
+  tray_linux
   desktop_is 45 '.remote_desktop.state == "needs_consent"' "it says that somebody is asked"
 
   technician_comes
@@ -1433,6 +1435,157 @@ remote_sessions() {
   without_a_session
 }
 
+# The menu of the icon in Windows' taskbar, a line for each entry, as it is
+# after a click on the icon. With $1 the entry of that name is chosen.
+taskbar_menu() {
+  # shellcheck disable=SC2016
+  OUTPOST_CHOICE="${1:-}" powershell.exe -NoProfile -Command '
+    $ErrorActionPreference = "Stop"
+    Add-Type -Name Menus -Namespace Outpost -MemberDefinition "[DllImport(`"user32.dll`", CharSet = CharSet.Unicode)]
+      public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+      [DllImport(`"user32.dll`")] public static extern bool PostMessage(IntPtr window, uint what, IntPtr a, IntPtr b);
+      [DllImport(`"user32.dll`")] public static extern IntPtr SendMessage(IntPtr window, uint what, IntPtr a, IntPtr b);
+      [DllImport(`"user32.dll`")] public static extern int GetMenuItemCount(IntPtr menu);
+      [DllImport(`"user32.dll`")] public static extern uint GetMenuItemID(IntPtr menu, int at);
+      [DllImport(`"user32.dll`", CharSet = CharSet.Unicode)]
+      public static extern int GetMenuString(IntPtr menu, uint at, System.Text.StringBuilder text, int most, uint how);"
+    $none = [IntPtr]::Zero
+    $icon = [Outpost.Menus]::FindWindowEx($none, $none, "tray_icon_app", $null)
+    if ($icon -eq $none) { throw "no window has an icon" }
+    # What Windows tells it of a click with the right button.
+    [void][Outpost.Menus]::PostMessage($icon, 6002, $none, [IntPtr]0x205)
+    foreach ($i in 1..50) {
+      Start-Sleep -Milliseconds 100
+      $window = [Outpost.Menus]::FindWindowEx($none, $none, "#32768", $null)
+      if ($window -ne $none) { break }
+    }
+    if ($window -eq $none) { throw "no menu opened" }
+    $menu = [Outpost.Menus]::SendMessage($window, 0x1E1, $none, $none)
+    $chosen = $null
+    for ($at = 0; $at -lt [Outpost.Menus]::GetMenuItemCount($menu); $at++) {
+      $text = New-Object System.Text.StringBuilder 512
+      [void][Outpost.Menus]::GetMenuString($menu, $at, $text, 512, 0x400)
+      "$text"
+      if ($env:OUTPOST_CHOICE -and "$text" -eq $env:OUTPOST_CHOICE) { $chosen = [Outpost.Menus]::GetMenuItemID($menu, $at) }
+    }
+    [void][Outpost.Menus]::PostMessage($icon, 0x1F, $none, $none)
+    if ($env:OUTPOST_CHOICE) {
+      if ($null -eq $chosen) { throw "there is no such entry" }
+      [void][Outpost.Menus]::PostMessage($icon, 0x111, [IntPtr][long]$chosen, $none)
+    }' | tr -d '\r'
+}
+
+# What a tray of Linux is given: the icon's name, and its menu.
+desktop_tray() {
+  at_desktop timeout 40 python3 - << 'PYTHON'
+import dbus, dbus.service, dbus.mainloop.glib
+from gi.repository import GLib
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+bus, loop, given = dbus.SessionBus(), GLib.MainLoop(), []
+watcher = "org.kde.StatusNotifierWatcher"
+
+class Watcher(dbus.service.Object):
+    @dbus.service.method(watcher, in_signature="s", sender_keyword="sender")
+    def RegisterStatusNotifierItem(self, service, sender):
+        given.append(sender)
+        GLib.timeout_add(500, loop.quit)
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        return True
+
+name = dbus.service.BusName(watcher, bus)
+shown = Watcher(bus, "/StatusNotifierWatcher")
+loop.run()
+item = bus.get_object(given[0], "/StatusNotifierItem")
+print(item.Get("org.kde.StatusNotifierItem", "Title", dbus_interface=dbus.PROPERTIES_IFACE))
+menu = bus.get_object(given[0], "/Menu")
+_, (_, _, entries) = menu.GetLayout(0, -1, dbus.Array([], signature="s"), dbus_interface="com.canonical.dbusmenu")
+for _, properties, _ in entries:
+    print(properties.get("label", ""))
+PYTHON
+}
+
+# Has the device show an icon in the tray, with the link to $1.
+show_tray() {
+  local policy
+  policy="$(call POST /rmm/policies "$(jq -nc --arg url "$1" '{ kind: "communicator", name: "Front desk", description: "",
+    tray: { show: true, name: "{company} Help", about: true, contact: true, contact_text: "Call 100",
+      links: [{ label: "Portal", url: $url }], session_status: true },
+    sessions: { ask: "never", wait_seconds: 30, unanswered: "deny", message: "", notify_start: false,
+      show_who: true, banner: false, may_end: false, notify_end: false } }')" | jq -r .id)"
+  use_package "$(call POST /rmm/packages "$(jq -nc --arg policy "$policy" '{ name: "With a tray", description: "",
+    endpoint_policy_id: null, desktop_policy_id: null, server_policy_id: null, communicator_policy_id: $policy }')" | jq .id)"
+}
+
+trays_run() {
+  if [ "$system" = windows ]; then
+    # shellcheck disable=SC2016
+    powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process -Filter "Name = `"outpost-tray.exe`"" |
+      ForEach-Object { (Invoke-CimMethod $_ GetOwner).User }' | tr -d '\r'
+  else
+    # On Linux one of root has those of everybody.
+    ps -axo user=,args= | awk '$2 ~ /\/outpost-tray$/ && $3 == "" { print $1 }'
+  fi
+}
+a_tray_runs() { [ -n "$(trays_run)" ]; }
+no_tray_runs() { [ -z "$(trays_run)" ]; }
+
+has_entries() {
+  local entry
+  for entry in "Acme Help" "Call 100" "Portal" "Company: Acme" "Site: Head office" "Agent version: $current" \
+    "Nobody is connected"; do
+    grep -q "$entry" <<< "$1" || fail "the menu lacks: $entry"
+  done
+}
+
+# The icon in the tray of whoever is signed in. On Linux that needs somebody.
+tray() {
+  [ "$system" != linux ] || return 0
+  say "the icon in the tray, which the site's Communicator policy asks for"
+  no_tray_runs || fail "there is one without a policy"
+  show_tray "$URL/?from-the-tray"
+  until_it 60 "it runs" a_tray_runs
+  [ "$(trays_run | grep -icE '^(system|root)$' || true)" -eq 0 ] || fail "it has more rights than the person"
+  sleep 5
+  wait_for 70 "/rmm/devices/$id" '(.policy.tray_problem // "") == ""' "nothing keeps it from being shown"
+  if [ "$system" = windows ]; then
+    local menu
+    menu="$(taskbar_menu Portal)" || fail "its menu did not open"
+    echo "$menu"
+    has_entries "$menu"
+    until_it 40 "the link opens in the browser" opened_from_the_tray
+    # shellcheck disable=SC2016
+    powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object {
+      $_.CommandLine -like "*from-the-tray*" -and $_.ProcessId -ne $PID } |
+      ForEach-Object { Stop-Process -Force -Id $_.ProcessId -ErrorAction SilentlyContinue }' || true
+  fi
+  use_package null
+  until_it 20 "it goes with its policy" no_tray_runs
+}
+
+opened_from_the_tray() {
+  # shellcheck disable=SC2016
+  [ "$(powershell.exe -NoProfile -Command '@(Get-CimInstance Win32_Process | Where-Object {
+    $_.CommandLine -like "*from-the-tray*" -and $_.ProcessId -ne $PID -and $_.Name -ne "rundll32.exe" }).Count' |
+    tr -d '\r')" -gt 0 ]
+}
+
+# The same for somebody signed in to a Linux desktop, which has no tray itself.
+tray_linux() {
+  say "the icon in the tray of whoever is signed in"
+  show_tray "$URL/?from-the-tray"
+  until_it 30 "it runs with their rights" pat_has_a_tray
+  wait_for 30 "/rmm/devices/$id" '(.policy.tray_problem // "") | contains("no tray")' "the device says that there is no tray"
+  local menu
+  menu="$(desktop_tray)" || fail "the desktop's tray was given nothing"
+  echo "$menu"
+  has_entries "$menu"
+  use_package null
+  until_it 20 "it goes with its policy" no_tray_runs
+}
+pat_has_a_tray() { [ "$(trays_run)" = pat ]; }
+
 new_token() {
   call POST /rmm/enrollment-tokens \
     "{\"company_id\":\"$company\",\"site_id\":\"$site\"${1:-}}" > "$work/token.json"
@@ -1526,7 +1679,7 @@ main() {
   [ "$(call GET /rmm/devices | jq -r '.items[0].id')" = "$id" ] || fail "it is another device now"
 
   local part
-  for part in ${OUTPOST_TEST_PARTS:-monitoring tasks remote_sessions remote_sessions_wayland updates new_versions}; do "$part"; done
+  for part in ${OUTPOST_TEST_PARTS:-monitoring tasks tray remote_sessions remote_sessions_wayland updates new_versions}; do "$part"; done
   say "all good"
 }
 

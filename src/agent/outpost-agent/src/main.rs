@@ -3,7 +3,9 @@
 // root directory of this project.
 
 //! `outpost-agent`: the agent behind monitoring and management. It tells the
-//! server what the device is, who uses it and how it is doing, runs tasks and opens terminals.
+//! server what the device is, who uses it and how it is doing, runs tasks and opens terminals, and has the icon in the tray shown.
+
+mod communicator;
 
 use std::process::ExitCode;
 
@@ -13,7 +15,12 @@ fn main() -> ExitCode {
         role: signing::Role::Rmm,
         facts: Some(facts::look),
         monitor: Some(monitor::monitor),
-        commands: &[tasks::tasks, terminals::terminals, agent::uninstall],
+        commands: &[
+            tasks::tasks,
+            terminals::terminals,
+            agent::uninstall,
+            communicator::communicator,
+        ],
         sessions: None,
         is_outside: false,
         helper: None,

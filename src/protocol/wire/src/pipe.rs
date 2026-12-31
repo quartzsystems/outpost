@@ -2,12 +2,14 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! Between the service and its helper: messages, each after its length.
+//! Between two programs on a device: messages, each after its length.
 
 use std::io::{self, Read, Write};
 
-use wire::{Message, remote::MAX_FRAME_BYTES};
+use prost::Message;
 use zeroize::Zeroizing;
+
+use crate::remote::MAX_FRAME_BYTES;
 
 pub fn write(to: &mut impl Write, message: &impl Message) -> io::Result<()> {
     let size = message.encoded_len();

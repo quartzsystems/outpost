@@ -94,6 +94,7 @@ impl Bed {
             version: "1.0.0".into(),
             policy: policy.subscribe(),
             revoked: watch::Sender::new(false).subscribe(),
+            connected: watch::Sender::new(true).subscribe(),
             messages: heard,
             patched: watch::Sender::new(None),
             busy: watch::Sender::new(false),

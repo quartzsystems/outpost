@@ -432,6 +432,8 @@ pub struct DevicePolicy {
     pub updates: Option<Named<PolicyId>>,
     /// The Communicator policy, if the package has one.
     pub communicator: Option<Named<PolicyId>>,
+    /// Why the device shows no icon in the tray although it should.
+    pub tray_problem: String,
     pub package: Named<PackageId>,
     /// Its site has none of its own: this is the instance's default.
     pub package_is_default: bool,

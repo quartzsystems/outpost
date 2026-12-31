@@ -41,16 +41,22 @@ fn definition_file() -> PathBuf {
     Path::new("/Library/LaunchAgents").join(format!("{LABEL}.plist"))
 }
 
-/// The domains of launchd's that belong to desktops somebody is signed in at.
-fn signed_in() -> Vec<String> {
+/// Who is signed in to a desktop, by the numbers of their accounts.
+pub fn people() -> Vec<u32> {
     // Each has a Dock, of whoever it is.
     let all = tool("ps", &["-axo", "uid=,comm="]).unwrap_or_default();
     let of = |line: &str| {
         let (uid, program) = line.trim().split_once(' ')?;
         let is_dock = program.trim().ends_with("/Dock.app/Contents/MacOS/Dock");
-        is_dock.then(|| format!("gui/{uid}"))
+        is_dock.then(|| uid.parse().ok())?
     };
     all.lines().filter_map(of).collect()
+}
+
+/// The domains of launchd's that belong to desktops somebody is signed in at.
+fn signed_in() -> Vec<String> {
+    let all = people().into_iter();
+    all.map(|uid| format!("gui/{uid}")).collect()
 }
 
 /// Has launchd start the agent's helper in every desktop, in those there are now

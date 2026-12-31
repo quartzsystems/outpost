@@ -27,9 +27,11 @@ use std::{
 use tokio::sync::mpsc;
 
 #[cfg(windows)]
-pub use platform::{Started, start_in_console, start_in_session};
+pub use platform::{Started, start_as_person, start_in_console, start_in_session};
 #[cfg(target_os = "linux")]
 pub use platform::{end_unit, has_units};
+#[cfg(windows)]
+pub(crate) use platform::{own_session, person_of};
 
 /// A program to run, as the account this one runs as.
 #[derive(Debug, Clone, Default)]

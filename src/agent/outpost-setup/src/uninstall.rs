@@ -37,7 +37,7 @@ pub fn run(voice: Voice, from: &Places) -> Result<(), Failure> {
         crate::places::unlist().doing("removing the installed app's entry")?;
     }
     for dir in from.directories() {
-        match fs::remove_dir_all(dir) {
+        match remove(dir) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 return Err(e).doing(format!("removing {}", dir.display()));
             }
@@ -46,6 +46,19 @@ pub fn run(voice: Voice, from: &Places) -> Result<(), Failure> {
     }
     voice.say("The Outpost agents are removed.");
     Ok(())
+}
+
+/// What the agent had running in people's sessions ends with it, but Windows
+/// removes no program before that is through.
+fn remove(dir: &Path) -> io::Result<()> {
+    for _ in 0..20 {
+        match fs::remove_dir_all(dir) {
+            Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => {}
+            done => return done,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    fs::remove_dir_all(dir)
 }
 
 /// Has the system manage its own updates again, exactly as it did before

@@ -107,6 +107,23 @@ pub async fn of_devices(
     Ok((of, said))
 }
 
+/// Notes why a device shows no icon in the tray; empty: it does. Whether that
+/// is news.
+pub async fn set_tray_problem<'e>(
+    ex: impl PgExecutor<'e>,
+    device: DeviceId,
+    problem: &str,
+) -> Result<bool, Error> {
+    let done = sqlx::query!(
+        "update rmm_devices set tray_problem = $2 where id = $1 and tray_problem <> $2",
+        device.as_uuid(),
+        problem
+    )
+    .execute(ex)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// When each policy that has an icon of its own got it.
 pub async fn icon_times<'e>(
     ex: impl PgExecutor<'e>,
@@ -228,6 +245,13 @@ mod tests {
                 .unwrap()
                 .contains_key(&policy.id)
         );
+
+        for (problem, is_news) in [("No tray.", true), ("No tray.", false), ("", true)] {
+            let done = set_tray_problem(&mut *conn, device, problem).await;
+            assert_eq!(done.unwrap(), is_news);
+            let shown = crate::devices::get(&mut *conn, device).await.unwrap();
+            assert_eq!(shown.policy.tray_problem, problem);
+        }
 
         assert!(set_icon(conn, policy.id, None).await.unwrap());
         assert!(!set_icon(conn, policy.id, None).await.unwrap());

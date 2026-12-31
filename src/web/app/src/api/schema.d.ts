@@ -3300,6 +3300,11 @@ export interface components {
             short_id: number;
             /** @description Whether the policy lets terminals open. */
             terminal: boolean;
+            /**
+             * @description Why the device shows no icon in the tray although that policy says so;
+             *     empty: it does, or it is not known.
+             */
+            tray_problem: string;
             updates: components["schemas"]["NamedView"] | null;
             /** Format: int64 */
             version: number;

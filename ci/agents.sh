@@ -6,8 +6,9 @@
 # Builds and signs what the server offers to devices.
 #
 #   ci/agents.sh build DIR [--version X.Y.Z]
-#       Builds both agents and outpost-setup, which contains them, for the
-#       system this runs on, into DIR under the names the manifest uses:
+#       Builds both agents, outpost-agent with outpost-tray inside, and
+#       outpost-setup, which contains the agents, for the system this runs on,
+#       into DIR under the names the manifest uses:
 #       Linux x86_64 (needs musl-tools, zig and cargo-zigbuild), Windows x86_64
 #       (from Git Bash) or macOS, for both of its architectures in one file. On
 #       Windows and Linux also the viewer, outpost-viewer, which technicians
@@ -44,7 +45,13 @@ build_target() {
   local target="$1" out="$2" suffix="" program
   case "$target" in *windows*) suffix=.exe ;; esac
   local built="${CARGO_TARGET_DIR:-target}/$target/release"
-  cargo build --release --locked --target "$target" -p outpost-agent -p outpost-remote-agent
+  # outpost-agent has it inside.
+  cargo build --release --locked --target "$target" -p outpost-tray
+  case "$target" in *apple*) apple_sign "$built/outpost-tray" ;; esac
+  local tray
+  tray="$(cd "$built" && pwd)/outpost-tray$suffix"
+  if command -v cygpath >/dev/null; then tray="$(cygpath -m "$tray")"; fi
+  OUTPOST_TRAY="$tray" cargo build --release --locked --target "$target" -p outpost-agent -p outpost-remote-agent
   # Before the installer takes them in.
   case "$target" in *apple*) for program in "${PROGRAMS[@]:0:2}"; do apple_sign "$built/$program"; done ;; esac
   local agents

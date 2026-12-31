@@ -105,7 +105,14 @@ function TrayMenu({
         <Text size="sm" fw={600}>
           About This Device
         </Text>
-        {[`Name: ${DEVICE}`, `Company: ${COMPANY}`, "Site: Main Office", "Connected"].map((l) => (
+        {[
+          "Device name: PC-0042",
+          `Friendly name: ${DEVICE}`,
+          `Company: ${COMPANY}`,
+          "Site: Main Office",
+          "Agent version: 0.1.0",
+          "Connected",
+        ].map((l) => (
           <Text size="xs" c="dimmed" key={l}>
             {l}
           </Text>

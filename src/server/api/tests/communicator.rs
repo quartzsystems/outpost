@@ -118,6 +118,19 @@ async fn a_device_is_told_what_to_show_and_when_that_changes(pool: PgPool) {
     assert_eq!(res.status, StatusCode::OK, "{}", res.json());
     c.shows(SOON, |s| s.name == "Apex Help").await.unwrap();
 
+    // It says why it cannot show it.
+    for problem in ["This desktop has no tray.", ""] {
+        c.send(wire::CommunicatorState {
+            tray_problem: problem.into(),
+        })
+        .await
+        .unwrap();
+        bed.until(&device.id, "why it has none", |v| {
+            v["policy"]["tray_problem"] == problem
+        })
+        .await;
+    }
+
     // One that connects is told at once; one that loses its package shows
     // nothing any more.
     let mut again = device.connect(Role::Rmm).await.unwrap();

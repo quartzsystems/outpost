@@ -119,6 +119,9 @@ src/agent/tasks      running tasks, once each
 src/agent/patcher    a device's updates: assessing, installing and restarting by the policy
                      or when asked
 src/agent/terminals  terminals on a device
+src/agent/trays       a tray program on every desktop somebody is signed in to
+src/agent/outpost-tray  what shows the icon in the tray, with the person's rights; outpost-agent
+                     has it inside
 src/agent/outpost-agent, outpost-remote-agent   the two agents
 src/agent/outpost-setup  the installer, with both agents inside
 src/agent/sim        simulated devices; bins tls-proxy, load-test and terminal

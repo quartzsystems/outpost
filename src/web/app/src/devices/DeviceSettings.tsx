@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-import { Box } from "@mantine/core";
+import { Box, Stack, Text } from "@mantine/core";
 import { PackageLink } from "../packages/PackagePicker";
 import { PolicyLink } from "../policies/PolicyLink";
 import { Facts, type FactRow } from "./Facts";
@@ -38,7 +38,14 @@ function policyRows(device: DeviceView): FactRow[] {
       policy.communicator === null ? (
         "None"
       ) : (
-        <PolicyLink key="communicator" policy={policy.communicator} />
+        <Stack key="communicator" gap={0}>
+          <PolicyLink policy={policy.communicator} />
+          {policy.tray_problem !== "" && (
+            <Text size="xs" c="dimmed">
+              No tray icon: {policy.tray_problem}
+            </Text>
+          )}
+        </Stack>
       ),
     ],
     ["Version", String(policy.version)],

@@ -37,6 +37,7 @@ pub mod desktops;
 pub mod detached;
 #[cfg(target_os = "linux")]
 pub mod logins;
+pub mod meeting;
 #[cfg(windows)]
 pub mod pnp;
 #[cfg(windows)]

@@ -74,6 +74,9 @@ All notable changes to Outpost are recorded here. Add entries under
 - The viewer for Linux finds a typeface on every distribution, not only Debian's.
 - **Communicator** is a fourth type of policy, with a slot in every package: what the person at a
   device sees of Outpost. Its page shows a preview of what it says.
+- **An icon in the tray** of whoever is signed in to a device, on Windows and on Linux desktops that
+  have a tray, where the Communicator policy asks for it: about this device, how to reach
+  you, and your links. A device that cannot show it says why on its Settings tab.
 - **Hypervisors** are a device type of their own, beside desktop and server: Proxmox VE, and Windows
   Server with the Hyper-V role. Their page has a tab **Virtual Machines** with what runs on
   them: state, processors, memory, storage, uptime and operating system. One that has an

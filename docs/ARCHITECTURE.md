@@ -260,6 +260,21 @@ at all of them. An uploaded icon is drawn by the server into a PNG of 64 by 64 p
 (`rmm/icons.rs`, `rmm_policy_icons`), which fits into one message and leaves nothing of
 the file that somebody uploaded.
 
+**The icon in the tray** is shown by `outpost-tray`, a program of its own with the rights of the
+person who is signed in. `outpost-agent` has it inside, so that one signature and one update are
+for both, puts it beside itself and has one run on every desktop somebody is signed in to
+(`agent/trays`). It writes what to show to the program's input and reads from its output
+whether the icon is there; the program ends when its input does. It holds no key, has no
+connection and can do nothing but show, open the policy's `https://` addresses and ask for
+the end of a remote session. The agent keeps what the server said last on disk, so the
+icon is there without a connection, too. On Linux the agent's sandbox keeps it from
+starting anything as somebody else: systemd runs one `outpost-tray all` in a unit of its
+own, which starts one for each person and passes on what it is told. The desktop draws the
+icon and the menu itself there, from what it is told on its bus (StatusNotifierItem); one
+without a tray is reported as `CommunicatorState`, which a device's page shows. Who is
+connected comes from the remote desktop helper through a channel in the logon session
+(`service::meeting`), not through either agent's connection.
+
 **Measuring.** `outpost-agent` samples every 5 seconds and keeps two minutes in memory.
 Each minute becomes one record in a queue on disk (`agent/link/queue.rs`), which leaves
 it only when the server has acknowledged it. The queue is an append-only file with a

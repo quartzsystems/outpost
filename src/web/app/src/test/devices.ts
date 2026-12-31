@@ -76,6 +76,7 @@ export function device(n: number, name: string, over: Partial<Device> = {}): Dev
       version: 1,
       updates: null,
       communicator: null,
+      tray_problem: "",
       package: {
         id: "019b6500-0000-7000-8000-000000000010",
         short_id: 100000010,

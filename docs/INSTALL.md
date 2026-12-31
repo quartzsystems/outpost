@@ -227,6 +227,12 @@ before it: they still need the old key, so keep it with them, or retire them too
 Agents run on Windows and Linux on x86_64, and on macOS 12 or newer on Apple silicon and
 Intel. Each device gets two services: `outpost-agent` and `outpost-remote-agent`.
 
+Where a **Communicator** policy says so, `outpost-agent` also shows an icon in the tray of
+everybody who is signed in. That program runs with the person's own rights, and is gone when
+the agent is. On Linux the desktop needs a place for such icons: GNOME has none without its
+AppIndicator extension, which Ubuntu brings along. Where there is no icon although there
+should be one, the device's **Settings** say why.
+
 ### Before the first one
 
 - Set the **site URL** under Settings, General, Branding. It must start with

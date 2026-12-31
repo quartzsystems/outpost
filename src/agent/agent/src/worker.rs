@@ -144,6 +144,7 @@ impl Worker<'_> {
         let mut command = Vec::new();
         let mut busy = Vec::new();
         let patched = watch::Sender::new(None);
+        let connected = watch::Sender::new(false);
         for (commands, queues) in self.agent.commands.iter().zip(queues.iter().cycle()) {
             let (said, messages) = mpsc::unbounded_channel();
             command.push(said);
@@ -156,6 +157,7 @@ impl Worker<'_> {
                 version: self.updater.version.to_string(),
                 policy: self.policy.subscribe(),
                 revoked: self.revoked.subscribe(),
+                connected: connected.subscribe(),
                 messages,
                 patched: patched.clone(),
                 busy: busy[busy.len() - 1].clone(),
@@ -202,12 +204,14 @@ impl Worker<'_> {
                         self.revoked.send_if_modified(|r| std::mem::replace(r, false));
                         self.connected(&welcome, &update).await;
                         let _ = tell.send(News::Connected);
+                        connected.send_replace(true);
                     }
                     Some(Event::Revoked) => {
                         self.revoked.send_if_modified(|r| !std::mem::replace(r, true));
                     }
                     Some(Event::Disconnected) => {
                         let _ = tell.send(News::Disconnected);
+                        connected.send_replace(false);
                     }
                     Some(Event::Message(Body::Policy(policy))) => self.apply(policy),
                     Some(Event::Message(Body::CommandKey(key))) => self.trust(&key),

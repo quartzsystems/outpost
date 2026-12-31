@@ -23,17 +23,19 @@ use windows_sys::Win32::{
     Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation},
     Security::{
         DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TOKEN_ALL_ACCESS,
-        TOKEN_DUPLICATE, TokenPrimary, TokenSessionId, TokenUIAccess,
+        TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary, TokenSessionId, TokenUIAccess,
     },
     System::{
         Console::HPCON,
+        Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
         JobObjects::{
             CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-            QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+            JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+            JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+            TerminateJobObject,
         },
-        RemoteDesktop::ProcessIdToSessionId,
+        RemoteDesktop::{ProcessIdToSessionId, WTSQueryUserToken},
         Threading::{
             CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
             DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
@@ -104,17 +106,7 @@ pub fn start_in_session(
         .or_else(|_| OpenOptions::new().write(true).open("NUL").map(Into::into))?;
     let (input, output) = (OwnedHandle::from(input), OwnedHandle::from(output));
     for handle in [&input, &output, &error] {
-        // SAFETY: the handle is open: its owner is alive in this function.
-        let set = unsafe {
-            SetHandleInformation(
-                handle.as_raw_handle(),
-                HANDLE_FLAG_INHERIT,
-                HANDLE_FLAG_INHERIT,
-            )
-        };
-        if set == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        inheritable(handle)?;
     }
     let token = if own_session()? == session {
         None
@@ -130,7 +122,110 @@ pub fn start_in_session(
     unsafe { create(program, streams, token.as_ref()) }
 }
 
-fn own_session() -> io::Result<u32> {
+/// Starts a program that speaks through these, on the desktop of whoever is
+/// signed in to a session, with their rights and environment and no others.
+/// What it starts itself, such as a browser, is left alone when it ends.
+/// Only the system account may do that, except in this process's own session.
+pub fn start_as_person(
+    program: &Program,
+    session: u32,
+    input: PipeReader,
+    output: PipeWriter,
+) -> io::Result<Started> {
+    // Nothing of ours is open to it, such as the log.
+    let error = OwnedHandle::from(OpenOptions::new().write(true).open("NUL")?);
+    let (input, output) = (OwnedHandle::from(input), OwnedHandle::from(output));
+    for handle in [&input, &output, &error] {
+        inheritable(handle)?;
+    }
+    let person = person_of(session)?;
+    let environment = environment_of(&person)?;
+    let streams = Streams::Handles {
+        input: input.as_raw_handle(),
+        output: output.as_raw_handle(),
+        error: error.as_raw_handle(),
+    };
+    // Its own account needs no right to start as another.
+    let token = (own_session()? != session).then_some(&person);
+    // SAFETY: the handles stay open until this returns.
+    let started = unsafe { create_with(program, streams, token, environment) }?;
+    limit(
+        &started.job,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    )?;
+    Ok(started)
+}
+
+fn inheritable(handle: &OwnedHandle) -> io::Result<()> {
+    // SAFETY: the handle is open: its owner is alive in this function.
+    let set = unsafe {
+        SetHandleInformation(
+            handle.as_raw_handle(),
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        )
+    };
+    if set == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The token of whoever is signed in to a session. In this process's own
+/// session it is this process's, if Windows does not tell.
+pub fn person_of(session: u32) -> io::Result<OwnedHandle> {
+    let mut token = ptr::null_mut();
+    // SAFETY: the out-pointer is to a live variable of the type it writes.
+    if unsafe { WTSQueryUserToken(session, &raw mut token) } == 0 {
+        let error = io::Error::last_os_error();
+        if own_session()? != session {
+            return Err(error);
+        }
+        // SAFETY: the pseudo handle needs no closing, and the out-pointer is
+        // to a live variable of the type the call writes.
+        let ok = unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY | TOKEN_DUPLICATE,
+                &raw mut token,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    // SAFETY: on success the token is ours to close, which this does once.
+    Ok(unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// The environment a person's programs have, as Windows wants it.
+fn environment_of(person: &OwnedHandle) -> io::Result<Vec<u16>> {
+    let mut block = ptr::null_mut();
+    // SAFETY: the token is open, and the out-pointer is to a live variable.
+    if unsafe { CreateEnvironmentBlock(&raw mut block, person.as_raw_handle(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let first = block.cast::<u16>();
+    let mut all: Vec<u16> = Vec::new();
+    loop {
+        // SAFETY: on success these are texts, each with a 0 at its end, and
+        // one more 0 after the last: this reads no further than that.
+        let unit = unsafe { *first.add(all.len()) };
+        if unit == 0 && all.last().is_none_or(|u| *u == 0) {
+            break;
+        }
+        all.push(unit);
+    }
+    // SAFETY: it came from the call above, and is not used again.
+    unsafe { DestroyEnvironmentBlock(block) };
+    all.push(0);
+    if all.len() == 1 {
+        all.push(0);
+    }
+    Ok(all)
+}
+
+pub fn own_session() -> io::Result<u32> {
     let mut session = 0;
     // SAFETY: the first call only returns a number, and the out-pointer is to
     // a live variable of the type the second writes.
@@ -333,6 +428,22 @@ unsafe fn create(
     streams: Streams,
     token: Option<&OwnedHandle>,
 ) -> io::Result<Started> {
+    let environment = environment(&program.environment);
+    // SAFETY: the caller keeps them open.
+    unsafe { create_with(program, streams, token, environment) }
+}
+
+/// The environment is in Windows' form, with two zeros at its end.
+///
+/// # Safety
+///
+/// As [`create`].
+unsafe fn create_with(
+    program: &Program,
+    streams: Streams,
+    token: Option<&OwnedHandle>,
+    environment: Vec<u16>,
+) -> io::Result<Started> {
     let job = new_job()?;
     let jobs = [job.as_raw_handle()];
     let mut attributes = Attributes::new(2)?;
@@ -400,7 +511,6 @@ unsafe fn create(
     }
     let path = wide(program.program.as_os_str());
     let mut line = wide(command_line(program).as_ref());
-    let environment = environment(&program.environment);
     let directory = wide(program.directory.as_os_str());
     // SAFETY: all zeros is a valid value of this plain structure.
     let mut process: PROCESS_INFORMATION = unsafe { zeroed() };
