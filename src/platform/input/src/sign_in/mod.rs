@@ -54,8 +54,9 @@ pub trait Prompts {
     fn look(&mut self) -> Result<Prompt, Error>;
     /// Has what is typed go there from now on. Fails unless it does.
     fn focus(&mut self, field: Field) -> Result<(), Error>;
-    /// What is in the place for the name, if the program says.
-    fn name(&mut self) -> Option<String>;
+    /// What is in the place for the name, if the program says such things. Fails
+    /// if it would, but does not answer.
+    fn name(&mut self) -> Result<Option<String>, Error>;
 }
 
 /// The screen of this process's session.
@@ -75,7 +76,10 @@ const LOOK_EVERY: Duration = Duration::from_millis(200);
 const AT_ONCE: usize = 16;
 /// What was typed is there within this time, or went somewhere else. A busy
 /// computer can take seconds to get to it.
-const ARRIVES_WITHIN: Duration = Duration::from_secs(6);
+const ARRIVES_WITHIN: Duration = Duration::from_secs(5);
+/// So often the name is typed: a click that the program takes only after the
+/// place for the name was chosen has it go nowhere.
+const NAME_TIMES: usize = 2;
 /// Written in another way than it was typed, it is all there once it has stayed
 /// the same for so long.
 const SETTLES: Duration = Duration::from_secs(2);
@@ -120,30 +124,50 @@ fn type_all(hands: &mut Hands, text: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Waits until the name is where it belongs. A program takes what is typed only
-/// when it gets to it, and the focus moves at once: until the name is there,
-/// the password could still go to where it can be read.
-fn arrived(prompts: &mut dyn Prompts, name: &str, before: Option<&str>) -> Result<(), Error> {
+/// Waits until the name is where it belongs, and says whether it is. A program
+/// takes what is typed only when it gets to it, and the focus moves at once: until
+/// the name is there, the password could still go to where it can be read. What
+/// was there `before` may not be known; what a program does not answer is no
+/// sign that the name has arrived.
+fn arrived(prompts: &mut dyn Prompts, name: &str, before: Option<&str>) -> bool {
     let since = Instant::now();
     let (mut last, mut changed) = (before.map(str::to_owned), since);
-    loop {
-        let Some(now) = prompts.name() else {
-            return Ok(());
-        };
-        if now.to_lowercase().contains(&name.to_lowercase()) {
-            return Ok(());
-        }
-        if last.as_ref() != Some(&now) {
-            (last, changed) = (Some(now), Instant::now());
-        } else if before != last.as_deref() && changed.elapsed() > SETTLES {
+    while since.elapsed() < ARRIVES_WITHIN {
+        match prompts.name() {
+            // Nobody can know about this one.
+            Ok(None) => return true,
+            Ok(Some(now)) if now.to_lowercase().contains(&name.to_lowercase()) => return true,
+            Ok(Some(now)) if last.as_ref() != Some(&now) => {
+                (last, changed) = (Some(now), Instant::now());
+            }
             // Some write it in another way.
-            return Ok(());
-        }
-        if since.elapsed() > ARRIVES_WITHIN {
-            return Err(Error("the name did not go where it belongs".into()));
+            Ok(Some(_)) => {
+                let is_other = before.is_some() && before != last.as_deref();
+                if is_other && changed.elapsed() > SETTLES {
+                    return true;
+                }
+            }
+            Err(_) => {}
         }
         sleep(PAUSE);
     }
+    false
+}
+
+/// Types the name where it belongs; fails unless it gets there.
+fn type_name(hands: &mut Hands, prompts: &mut dyn Prompts, name: &str) -> Result<(), Error> {
+    let before = prompts.name().ok().flatten();
+    for time in 0..NAME_TIMES {
+        if time > 0 {
+            prompts.focus(Field::Name)?;
+        }
+        mark_all(hands)?;
+        type_all(hands, name)?;
+        if arrived(prompts, name, before.as_deref()) {
+            return Ok(());
+        }
+    }
+    Err(Error("the name did not go where it belongs".into()))
 }
 
 /// Types the name, if there is a place for it, then the password, then Enter.
@@ -170,10 +194,7 @@ pub fn sign_in(
                 };
                 match prompts.focus(first) {
                     Ok(()) if has_name => {
-                        let before = prompts.name();
-                        mark_all(hands)?;
-                        type_all(hands, name)?;
-                        arrived(prompts, name, before.as_deref())?;
+                        type_name(hands, prompts, name)?;
                         prompts.focus(Field::Password)?;
                     }
                     Ok(()) => {}
@@ -256,8 +277,8 @@ impl Prompts for Pretend {
         Ok(())
     }
 
-    fn name(&mut self) -> Option<String> {
-        self.asks().name.clone()
+    fn name(&mut self) -> Result<Option<String>, Error> {
+        Ok(self.asks().name.clone())
     }
 }
 
@@ -314,12 +335,15 @@ mod tests {
         }];
         let (done, typed) = with_name(&asks, Some("somebody else"));
         assert!(done.is_err());
-        assert_eq!(typed, [(Some(Field::Name), "HOME\\anna".to_owned())]);
+        // It is tried again, and that is all.
+        let name = (Some(Field::Name), "HOME\\anna".to_owned());
+        assert_eq!(typed, [name.clone(), name]);
         let (done, typed) = with_name(&asks, Some("home\\Anna"));
         assert_eq!((done, typed.len()), (Ok(()), 2));
     }
 
-    /// Shows these in the place for the name, each from so many milliseconds on.
+    /// Shows these in the place for the name, each from so many milliseconds on; an
+    /// empty one is no answer.
     struct Slow(Instant, &'static [(u64, &'static str)]);
 
     impl Prompts for Slow {
@@ -331,34 +355,54 @@ mod tests {
             Ok(())
         }
 
-        fn name(&mut self) -> Option<String> {
+        fn name(&mut self) -> Result<Option<String>, Error> {
             let gone = self.0.elapsed();
             let is_shown = |(from, _): &&(u64, &str)| gone >= Duration::from_millis(*from);
             let shown = self.1.iter().rev().find(is_shown);
-            shown.map(|(_, name)| (*name).to_owned())
+            match shown {
+                Some((_, "")) | None => Err(Error("no answer".into())),
+                Some((_, name)) => Ok(Some((*name).to_owned())),
+            }
         }
     }
 
     #[test]
     fn a_slow_program_gets_the_whole_name_before_the_password() {
-        let waits = |shown| {
-            let since = Instant::now();
-            let done = arrived(&mut Slow(since, shown), "HOME\\anna", Some("old"));
-            (done, since.elapsed().as_millis())
-        };
-        // Later than a name written in another way is waited for.
-        let (done, after) = waits(&[(0, "old"), (2500, "HOME\\anna")]);
-        assert!(done.is_ok() && after >= 2500, "{done:?} after {after}");
-        // Half of it is not all of it.
-        let (done, after) = waits(&[
-            (0, "old"),
-            (100, "HOM"),
-            (1800, "HOME\\an"),
-            (3000, "HOME\\anna"),
-        ]);
-        assert!(done.is_ok() && after >= 3000, "{done:?} after {after}");
-        let (done, after) = waits(&[(0, "old"), (100, "anna@home")]);
-        assert!(done.is_ok() && after >= 2000, "{done:?} after {after}");
+        type Shown = &'static [(u64, &'static str)];
+        const OLD: Option<&str> = Some("old");
+        // What was there, what is shown when, and whether the name is there after
+        // at least so many milliseconds.
+        let cases: [(Option<&str>, Shown, Option<u128>); 6] = [
+            // Later than a name written in another way is waited for.
+            (OLD, &[(0, "old"), (2500, "HOME\\anna")], Some(2500)),
+            // Half of it is not all of it.
+            (
+                OLD,
+                &[
+                    (0, "old"),
+                    (100, "HOM"),
+                    (1800, "HOME\\an"),
+                    (3000, "HOME\\anna"),
+                ],
+                Some(3000),
+            ),
+            (OLD, &[(0, "old"), (100, "anna@home")], Some(2000)),
+            (OLD, &[(0, ""), (500, "HOME\\anna")], Some(500)),
+            // No answer is not a yes, nor is what may have been there all along.
+            (OLD, &[(0, "")], None),
+            (None, &[(0, "old")], None),
+        ];
+        std::thread::scope(|all| {
+            for (before, shown, expected) in cases {
+                all.spawn(move || {
+                    let since = Instant::now();
+                    let done = arrived(&mut Slow(since, shown), "HOME\\anna", before);
+                    let after = since.elapsed().as_millis();
+                    assert_eq!(done, expected.is_some(), "{shown:?}");
+                    assert!(after >= expected.unwrap_or(0), "{shown:?} after {after}");
+                });
+            }
+        });
     }
 
     #[test]

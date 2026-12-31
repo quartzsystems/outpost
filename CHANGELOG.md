@@ -28,6 +28,9 @@ All notable changes to Outpost are recorded here. Add entries under
   **Remove from Group** left the **Manage** menu: a group's own page does both.
 - Credentials that are removed under **Remote Sessions** are deleted from the device as well: its
   agent had never been given that order.
+- **Send To Screen** no longer gives up on a slow device that takes more than two seconds to show the user
+  name, tries once more if the name went nowhere, and types no password if the name
+  did not arrive, as far as the program there says what its fields hold.
 - What you type in the viewer reaches the device: Windows had not given the viewer any
   key at all.
 - The viewer says why while typing does nothing on the device, as when a question is open

@@ -15,6 +15,8 @@ use objc2_core_foundation::{
     CFArray, CFBoolean, CFRetained, CFString, CFType, CFURL, kCFBooleanTrue,
 };
 
+use crate::Error;
+
 /// Nobody waits longer for a program that does not answer, in seconds.
 const PATIENCE: f32 = 1.0;
 
@@ -51,6 +53,17 @@ impl Element {
     }
 
     fn value(&self, name: &str) -> Option<CFRetained<CFType>> {
+        self.answer(name).ok()?
+    }
+
+    /// Its text, if it has any; fails if the program does not answer.
+    pub fn answered_text(&self, name: &str) -> Result<Option<String>, Error> {
+        let value = self.answer(name)?;
+        let text = value.and_then(|v| v.downcast::<CFString>().ok());
+        Ok(text.map(|t| t.to_string()))
+    }
+
+    fn answer(&self, name: &str) -> Result<Option<CFRetained<CFType>>, Error> {
         let mut value = null();
         // SAFETY: a live element, and a place for the value, which is ours to give
         // back.
@@ -58,8 +71,11 @@ impl Element {
             let done = self
                 .0
                 .copy_attribute_value(&CFString::from_str(name), NonNull::from(&mut value));
-            let value = NonNull::new(value.cast_mut()).filter(|_| done == AXError::Success)?;
-            Some(CFRetained::from_raw(value))
+            if done == AXError::CannotComplete {
+                return Err(Error("the program does not answer".into()));
+            }
+            let value = NonNull::new(value.cast_mut()).filter(|_| done == AXError::Success);
+            Ok(value.map(|v| CFRetained::from_raw(v)))
         }
     }
 

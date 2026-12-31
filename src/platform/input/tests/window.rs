@@ -358,7 +358,8 @@ fn asks_for(name: bool, user: &'static str, password: &'static str) -> Vec<Strin
         let looked = screen.look();
         input::sign_in::sign_in(&mut hands, &mut *screen, user, password).map(|()| looked)
     });
-    let limit = Instant::now() + Duration::from_secs(15);
+    // The name may be typed twice, and each question be answered late.
+    let limit = Instant::now() + Duration::from_secs(40);
     let entered = |h: &[(u32, WPARAM, LPARAM)]| {
         h.iter()
             .any(|(m, w, _)| *m == WM_COMMAND && *w == IDOK as usize)

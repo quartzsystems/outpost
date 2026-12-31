@@ -37,7 +37,7 @@ impl Prompts for Screen {
         Ok(())
     }
 
-    fn name(&mut self) -> Option<String> {
-        None
+    fn name(&mut self) -> Result<Option<String>, Error> {
+        Ok(None)
     }
 }

@@ -83,7 +83,7 @@ impl Screen {
                     Ok(l) => match ask {
                         Ask::Look => l.look().map(Answer::Is),
                         Ask::Focus(field) => l.focus(field).map(|()| Answer::Done),
-                        Ask::Name => Ok(Answer::Name(l.text())),
+                        Ask::Name => l.text().map(Answer::Name).map_err(|e| e.to_string()),
                     },
                     Err(e) => Err(e.clone()),
                 };
@@ -121,10 +121,10 @@ impl Prompts for Screen {
         self.ask(Ask::Focus(field)).map(|_| ())
     }
 
-    fn name(&mut self) -> Option<String> {
-        match self.ask(Ask::Name) {
-            Ok(Answer::Name(name)) => name,
-            _ => None,
+    fn name(&mut self) -> std::result::Result<Option<String>, Error> {
+        match self.ask(Ask::Name)? {
+            Answer::Name(name) => Ok(name),
+            _ => Ok(None),
         }
     }
 }
@@ -295,17 +295,21 @@ impl Looker {
         }
     }
 
-    /// What is in the place for the name.
-    fn text(&self) -> Option<String> {
+    /// What is in the place for the name, if it is one that says so.
+    fn text(&self) -> Result<Option<String>> {
+        let Some(name) = &self.name else {
+            return Ok(None);
+        };
         // SAFETY: calls of living objects.
         unsafe {
-            let value = self
-                .name
-                .as_ref()?
-                .GetCurrentPattern(UIA_ValuePatternId)
-                .ok()?;
-            let value = value.cast::<IUIAutomationValuePattern>().ok()?;
-            Some(value.CurrentValue().ok()?.to_string())
+            let value = match name.GetCurrentPattern(UIA_ValuePatternId) {
+                Ok(value) => value,
+                // It has none, which is not a failure to answer.
+                Err(e) if e == windows::core::Error::empty() => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            let value = value.cast::<IUIAutomationValuePattern>()?;
+            Ok(Some(value.CurrentValue()?.to_string()))
         }
     }
 

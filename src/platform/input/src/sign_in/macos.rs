@@ -85,7 +85,8 @@ impl Prompts for Screen {
         }
     }
 
-    fn name(&mut self) -> Option<String> {
-        self.name.as_ref()?.text("AXValue")
+    fn name(&mut self) -> Result<Option<String>, Error> {
+        let name = self.name.as_ref();
+        name.map_or(Ok(None), |n| n.answered_text("AXValue"))
     }
 }
