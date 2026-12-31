@@ -67,10 +67,17 @@ fn session(text: &str) -> Option<Session> {
 }
 
 fn sessions() -> Vec<Session> {
-    let Ok(dir) = fs::read_dir("/run/systemd/sessions") else {
+    sessions_in(Path::new("/run/systemd/sessions"))
+}
+
+fn sessions_in(dir: &Path) -> Vec<Session> {
+    let Ok(dir) = fs::read_dir(dir) else {
         return Vec::new();
     };
     dir.flatten()
+        // Beside each file may be a pipe, `ID.ref`: reading that would last
+        // until the person signs out.
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|entry| session(&fs::read_to_string(entry.path()).ok()?))
         .collect()
 }
@@ -226,6 +233,24 @@ mod tests {
         let ssh = "USER=root\nACTIVE=1\nTYPE=tty\nCLASS=user\nREALTIME=1\n";
         assert!(!session(ssh).unwrap().console);
         assert_eq!(session("USER=gdm\nCLASS=greeter\nSEAT=seat0\n"), None);
+    }
+
+    #[test]
+    fn a_session_that_lasts_holds_nobody_up() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("9"), "USER=pat\nCLASS=user\nTYPE=x11\n").unwrap();
+        let pipe = dir.path().join("9.ref");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        // Held open for as long as they are signed in.
+        let held = fs::File::options().read(true).write(true).open(&pipe);
+        let _held = held.unwrap();
+        let (say, said) = std::sync::mpsc::channel();
+        let path = dir.path().to_owned();
+        std::thread::spawn(move || say.send(sessions_in(&path)));
+        let found = said.recv_timeout(std::time::Duration::from_secs(10));
+        let users: Vec<String> = found.unwrap().into_iter().map(|s| s.user).collect();
+        assert_eq!(users, ["pat"]);
     }
 
     #[test]

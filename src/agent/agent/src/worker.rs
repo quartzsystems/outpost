@@ -19,6 +19,7 @@ use signing::{
 };
 use tokio::{
     sync::{mpsc, oneshot, watch},
+    task::{JoinError, JoinHandle, spawn_blocking},
     time::{MissedTickBehavior, interval, sleep},
 };
 use update::{Kind, Memory, Updater, staged};
@@ -57,6 +58,8 @@ pub fn run(agent: Agent, places: &Places) -> io::Result<()> {
         memory: memory(places, agent.service.program),
         outbox: Outbox::default(),
         reported: None,
+        looking: None,
+        anyway: false,
         policy: watch::Sender::new(load_policy(&policy_file(places, agent.service.program))),
         revoked: watch::Sender::new(false),
         updating: false,
@@ -80,6 +83,11 @@ struct Worker<'a> {
     outbox: Outbox,
     /// The facts the server has, or will have once it is reached.
     reported: Option<Facts>,
+    /// The facts, while they are looked up. Nothing waits for that: it may
+    /// take however long the system does.
+    looking: Option<JoinHandle<Facts>>,
+    /// The next ones are sent even if they are the same.
+    anyway: bool,
     policy: watch::Sender<Option<Policy>>,
     revoked: watch::Sender<bool>,
     updating: bool,
@@ -122,6 +130,16 @@ async fn idle(busy: &[watch::Sender<bool>]) {
     while let Some(b) = busy.iter().find(|b| *b.borrow()) {
         let _ = b.subscribe().wait_for(|b| !*b).await;
     }
+}
+
+/// What was looked up; never, while nothing is.
+async fn looked_up<T>(looking: &mut Option<JoinHandle<T>>) -> Result<T, JoinError> {
+    let Some(task) = looking else {
+        return std::future::pending().await;
+    };
+    let found = task.await;
+    *looking = None;
+    found
 }
 
 impl Worker<'_> {
@@ -202,7 +220,7 @@ impl Worker<'_> {
                 event = news.recv() => match event {
                     Some(Event::Connected(welcome)) => {
                         self.revoked.send_if_modified(|r| std::mem::replace(r, false));
-                        self.connected(&welcome, &update).await;
+                        self.connected(&welcome, &update);
                         let _ = tell.send(News::Connected);
                         connected.send_replace(true);
                     }
@@ -237,7 +255,12 @@ impl Worker<'_> {
                         say(&format!("{UPDATE}{version}"));
                     }
                 }
-                _ = look.tick() => self.report(false).await,
+                _ = look.tick() => self.look_up(),
+                facts = looked_up(&mut self.looking) => {
+                    if let Ok(facts) = facts {
+                        self.report(facts);
+                    }
+                }
                 version = updated.recv() => {
                     ready = version.flatten();
                     self.updating = ready.is_some();
@@ -297,14 +320,15 @@ impl Worker<'_> {
         self.policy.send_replace(Some(policy));
     }
 
-    /// Sends the facts if they changed, or in any case.
-    async fn report(&mut self, anyway: bool) {
-        let Some(look_up) = self.agent.facts else {
-            return;
-        };
-        let Ok(mut facts) = tokio::task::spawn_blocking(look_up).await else {
-            return;
-        };
+    /// Has the facts looked up, unless they are already.
+    fn look_up(&mut self) {
+        if self.looking.is_none() {
+            self.looking = self.agent.facts.map(spawn_blocking);
+        }
+    }
+
+    /// Sends the facts if they changed, or in any case after connecting.
+    fn report(&mut self, mut facts: Facts) {
         if let Some(before) = &self.reported {
             // Computed from the time since, so it wavers with the clock.
             if facts.last_restart.abs_diff(before.last_restart) < 120 {
@@ -315,17 +339,13 @@ impl Worker<'_> {
                 facts.last_user.clone_from(&before.last_user);
             }
         }
-        if anyway || self.reported.as_ref() != Some(&facts) {
+        if std::mem::take(&mut self.anyway) || self.reported.as_ref() != Some(&facts) {
             self.outbox.push(facts.clone());
             self.reported = Some(facts);
         }
     }
 
-    async fn connected(
-        &mut self,
-        welcome: &Welcome,
-        update: &mpsc::UnboundedSender<Option<Version>>,
-    ) {
+    fn connected(&mut self, welcome: &Welcome, update: &mpsc::UnboundedSender<Option<Version>>) {
         if let Err(e) = self.memory.connected(self.updater.version) {
             tracing::warn!(error = %e, "cannot note the connection");
         }
@@ -334,7 +354,8 @@ impl Worker<'_> {
             Ok(identity) => self.say_trusted(identity.command_key),
             Err(e) => tracing::warn!(error = %e, "cannot read which command key to trust"),
         }
-        self.report(true).await;
+        self.anyway = true;
+        self.look_up();
         report_problem(&self.memory, &self.outbox);
         self.consider(welcome, update);
     }
