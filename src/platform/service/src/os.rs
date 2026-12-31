@@ -9,6 +9,7 @@
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
+    io,
     mem::offset_of,
     os::windows::{
         ffi::OsStringExt,
@@ -26,7 +27,9 @@ use windows_sys::Win32::{
         FileSystem::{BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives},
         Vhd::{
             GET_VIRTUAL_DISK_INFO, GET_VIRTUAL_DISK_INFO_SIZE, GetVirtualDiskInformation,
-            OPEN_VIRTUAL_DISK_FLAG_NONE, OpenVirtualDisk, VIRTUAL_DISK_ACCESS_GET_INFO,
+            OPEN_VIRTUAL_DISK_FLAG_NONE, OPEN_VIRTUAL_DISK_PARAMETERS,
+            OPEN_VIRTUAL_DISK_PARAMETERS_0, OPEN_VIRTUAL_DISK_PARAMETERS_0_1,
+            OPEN_VIRTUAL_DISK_VERSION_2, OpenVirtualDisk, VIRTUAL_DISK_ACCESS_NONE,
             VIRTUAL_STORAGE_TYPE,
         },
     },
@@ -450,26 +453,38 @@ pub fn disks() -> Vec<Disk> {
 }
 
 /// How large the disk in a file of a virtual machine's is for it, also while
-/// it runs. `None` for what is no such file.
-pub fn virtual_disk_size(file: &str) -> Option<u64> {
+/// it runs. An error for what is no such file.
+pub fn virtual_disk_size(file: &str) -> io::Result<u64> {
     let path: Vec<u16> = file.encode_utf16().chain([0]).collect();
     // Windows finds out itself what kind of file it is.
     let kind = VIRTUAL_STORAGE_TYPE::default();
+    // Only this way is a disk opened that a running machine has: nothing of
+    // it is read or written. No rights may be asked for with it.
+    let only_info = OPEN_VIRTUAL_DISK_PARAMETERS {
+        Version: OPEN_VIRTUAL_DISK_VERSION_2,
+        Anonymous: OPEN_VIRTUAL_DISK_PARAMETERS_0 {
+            Version2: OPEN_VIRTUAL_DISK_PARAMETERS_0_1 {
+                GetInfoOnly: 1,
+                ReadOnly: 1,
+                ..Default::default()
+            },
+        },
+    };
     let mut handle = ptr::null_mut();
-    // SAFETY: `kind` and the null-terminated `path` outlive the call, no
-    // parameters are given, and `handle` is there to be written.
+    // SAFETY: `kind`, `only_info` and the null-terminated `path` outlive the
+    // call, and `handle` is there to be written.
     let error = unsafe {
         OpenVirtualDisk(
             &raw const kind,
             path.as_ptr(),
-            VIRTUAL_DISK_ACCESS_GET_INFO,
+            VIRTUAL_DISK_ACCESS_NONE,
             OPEN_VIRTUAL_DISK_FLAG_NONE,
-            ptr::null(),
+            &raw const only_info,
             &raw mut handle,
         )
     };
     if error != 0 {
-        return None;
+        return Err(io::Error::from_raw_os_error(error.cast_signed()));
     }
     // SAFETY: just opened, and nobody else has it.
     let disk = unsafe { OwnedHandle::from_raw_handle(handle) };
@@ -477,7 +492,7 @@ pub fn virtual_disk_size(file: &str) -> Option<u64> {
         Version: GET_VIRTUAL_DISK_INFO_SIZE,
         ..Default::default()
     };
-    let mut size = u32::try_from(size_of_val(&about)).ok()?;
+    let mut size = u32::try_from(size_of_val(&about)).map_err(io::Error::other)?;
     // SAFETY: an open disk, and a buffer of the size that is given with it.
     let error = unsafe {
         GetVirtualDiskInformation(
@@ -487,10 +502,11 @@ pub fn virtual_disk_size(file: &str) -> Option<u64> {
             ptr::null_mut(),
         )
     };
-    // SAFETY: that is what `Version` asked for, and plain numbers, which are 0
-    // where Windows wrote nothing.
-    let size = unsafe { about.Anonymous.Size.VirtualSize };
-    (error == 0).then_some(size)
+    if error != 0 {
+        return Err(io::Error::from_raw_os_error(error.cast_signed()));
+    }
+    // SAFETY: that is what `Version` asked for, and plain numbers.
+    Ok(unsafe { about.Anonymous.Size.VirtualSize })
 }
 
 #[cfg(test)]
@@ -521,10 +537,10 @@ mod tests {
         let mut disk = vec![0; usize::try_from(SIZE).unwrap()];
         disk.extend_from_slice(&footer);
         std::fs::write(&file, disk).unwrap();
-        assert_eq!(virtual_disk_size(file.to_str().unwrap()), Some(SIZE));
+        assert_eq!(virtual_disk_size(file.to_str().unwrap()).unwrap(), SIZE);
         let other = dir.path().join("disk.txt");
         std::fs::write(&other, "no disk").unwrap();
-        assert_eq!(virtual_disk_size(other.to_str().unwrap()), None);
+        assert!(virtual_disk_size(other.to_str().unwrap()).is_err());
     }
 
     #[test]

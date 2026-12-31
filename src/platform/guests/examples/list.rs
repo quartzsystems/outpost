@@ -14,6 +14,9 @@ use std::{
 };
 
 fn main() -> Result<(), String> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .init();
     let mut guests = guests::Guests::default();
     let begun = Instant::now();
     let list = guests.look(true)?;

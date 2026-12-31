@@ -476,8 +476,9 @@ monitoring() {
   fill
   sleep 20
   free
-  # Not as a minute turns: what is left of it is still measured.
-  while [ "$(($(date +%s) % 60))" -gt 35 ]; do sleep 1; done
+  # Not as a minute turns: the last one is written by then, and what is left of
+  # this one is still measured.
+  while [ "$(($(date +%s) % 60))" -lt 10 ] || [ "$(($(date +%s) % 60))" -gt 35 ]; do sleep 1; done
   kill_agent
   alerts 90 open Away 'length == 1' "the server notices that it is away"
   call GET "/rmm/alerts?device_id=$id&status=closed" | jq -e '.items | length == 1' > /dev/null ||

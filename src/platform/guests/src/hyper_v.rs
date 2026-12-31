@@ -230,7 +230,11 @@ impl crate::Source for HyperV {
             )?,
         };
         Ok(guests(&answers, |file| {
-            service::os::virtual_disk_size(file).unwrap_or(0)
+            service::os::virtual_disk_size(file).unwrap_or_else(|e| {
+                // Not which: where a disk is stays on the host.
+                tracing::warn!(error = %e, "a virtual disk does not tell its size");
+                0
+            })
         }))
     }
 }

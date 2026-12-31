@@ -266,7 +266,11 @@ jobs:
             Where-Object ElementName -eq outpost-ci | Select-Object -First 1).BIOSGUID.Trim("{}").ToLower()
           foreach ($expected in 'Some(HyperV)', 'name: "outpost-ci"', 'processors: 2', "memory_bytes: $(64MB)",
               "storage_bytes: $(3GB)", '"00155d010203"', $uuid) {
-            if (-not $list.Contains($expected)) { throw "$expected is not in the list" }
+            if (-not $list.Contains($expected)) {
+              Get-CimInstance -Namespace root/virtualization/v2 Msvm_StorageAllocationSettingData |
+                Format-List InstanceID, ResourceSubType, HostResource | Out-String | Write-Output
+              throw "$expected is not in the list"
+            }
           }
           if ($list.Contains($disk)) { throw "the list says where the disk is" }
           Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
