@@ -35,7 +35,8 @@ pub struct RemoteAbility {
     /// `restart`, `safe_mode`, `store_credentials`, `send_credentials`,
     /// `block_input`, `blank_screens`, `stay_awake`, `share_clipboard`,
     /// `clipboard_pictures`, `print`, `sound`, `logon_sessions`, `files`,
-    /// `drop_targets`, `show_screen`, `screenshots` or `h264`.
+    /// `drop_targets`, `show_screen`, `screenshots`, `h264` or
+    /// `ask_permission`.
     pub can: String,
     /// Why the device cannot do it; null if it can.
     #[schema(required = true)]

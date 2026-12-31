@@ -20,18 +20,22 @@ todo = "deny"
 undocumented_unsafe_blocks = "deny"
 
 [dependencies]
+parley = "0.14.0"
 png = "0.18.1"
+swash = "0.2.11"
 thiserror = "2.0.27"
+tracing = "0.1.45"
 
 [target."cfg(windows)".dependencies]
 service = { version = "0.1.0", path = "../service" }
-windows = { version = "0.62", features = ["Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Performance", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Performance", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.14.0", features = ["fontconfig-dlopen"] }
 libloading = "0.9.1"
 portal = { version = "0.1.0", path = "../portal" }
 rustix = { version = "1.1.7", features = ["event", "mm"] }
-x11rb = { version = "0.14.0", features = ["composite", "damage", "randr", "screensaver", "shm", "xfixes", "xinput"] }
+x11rb = { version = "0.14.0", features = ["composite", "damage", "randr", "resource_manager", "screensaver", "shm", "xfixes", "xinput"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.14.0", features = ["randr"] }
@@ -50,7 +54,6 @@ objc2-foundation = "0.3.2"
 objc2-io-surface = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-screen-capture-kit = "0.3.2"
-tracing = "0.1.45"
 
 [[test]]
 name = "mac"

@@ -451,6 +451,23 @@ Remove-ItemProperty $service Environment
 Restart-Service OutpostRemoteAgent
 ```
 
+#### Asking whoever is at the device
+
+A **Communicator** policy, under Policies & Packages, says what the person at a device sees of a remote
+session. Without one they see nothing and are not asked.
+
+- **Ask For Permission**: *When someone is signed in* leaves out the login screen and a locked screen;
+  *Always* asks there as well, and since nobody can answer, **Without An Answer** decides.
+- Until they press **Allow** the viewer shows that it waits, and nothing leaves the device. Another
+  person's logon session on the same device is asked for by itself.
+- The question is answered with the mouse, not with the keyboard.
+- With **Person May End The Session** there is a button on the banner and an entry in the tray's menu.
+- An agent from before this cannot ask. Outpost starts no session with it while the policy asks, and
+  says "Needs a newer agent to ask for permission."
+- A Wayland desktop asks its own question as well the first time; see below.
+
+The answer is part of the session's record under **Remote Sessions**.
+
 #### Remote desktop on Linux
 
 The device needs a desktop, x86_64 and systemd. The device's page says under **Outpost Remote

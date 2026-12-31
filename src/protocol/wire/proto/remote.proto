@@ -28,6 +28,39 @@ message SessionOrder {
   string user_id = 3;
   // As people know them.
   string user_name = 4;
+  // What whoever is at the device is asked and told, by its Communicator policy.
+  // Not there from an older server: nobody is asked.
+  AtDevice at_device = 5;
+}
+
+// Only the device decides by this whether the session may begin: until it has,
+// it shows nothing and does nothing.
+message AtDevice {
+  enum Ask {
+    // Also what an agent makes of a value it does not know: as ALWAYS.
+    ASK_UNSPECIFIED = 0;
+    ASK_NEVER = 1;
+    // Only if somebody is signed in and the screen is not locked.
+    ASK_SIGNED_IN = 2;
+    ASK_ALWAYS = 3;
+  }
+  Ask ask = 1;
+  // How long somebody has to answer.
+  uint32 wait_seconds = 2;
+  // What it means that nobody does. Else the session is denied.
+  bool allow_unanswered = 3;
+  // Whose support it is, as the tray has it.
+  string support = 4;
+  // The policy's own words to whoever is asked.
+  string message = 5;
+  bool notify_start = 6;
+  // Whether people learn who it is.
+  bool show_who = 7;
+  // Says that somebody is connected, for as long as they are.
+  bool banner = 8;
+  // Whether people at the device may end the session.
+  bool may_end = 9;
+  bool notify_end = 10;
 }
 
 // From the viewer to the server, first on every connection.
@@ -77,7 +110,26 @@ message Relay {
     // It does. Passed on to the viewer; what comes next is another DeviceKey.
     Restarting restarting = 14;
     RestartRefused restart_refused = 15;
+    // From the device: whether the session was allowed there, for the record.
+    Permission permission = 16;
   }
+}
+
+// Said when somebody is asked, and again when that is settled. It changes
+// nothing at the server: the device has decided.
+message Permission {
+  enum Answer {
+    // Somebody is being asked.
+    ANSWER_UNSPECIFIED = 0;
+    ANSWER_ALLOWED = 1;
+    ANSWER_DENIED = 2;
+    ANSWER_UNANSWERED = 3;
+  }
+  Answer answer = 1;
+  // Who was signed in there; empty: nobody.
+  string person = 2;
+  // Whether it goes on.
+  bool allowed = 3;
 }
 
 message ViewerWelcome {
@@ -123,6 +175,8 @@ message Apart {}
 
 message Ended {
   string reason = 1;
+  // From the device: somebody there ended it.
+  bool by_person = 2;
 }
 
 message RestartWanted {
@@ -275,6 +329,8 @@ message ViewerMessage {
     // it is ignored.
     StoreCredentials sign_in = 43;
     DropAsked drop_asked = 44;
+    // As `sign_in`: only from the device's service.
+    ToldAtDevice told_at_device = 45;
     // The technician's own screen.
     ShareStarted share_started = 50;
     FramePart share_part = 51;
@@ -479,6 +535,45 @@ message DeviceMessage {
     NoPicture no_picture = 53;
     // Only from the device's helper to its service.
     RestoreToken restore_token = 54;
+    AtDeviceTold at_device_told = 55;
+  }
+}
+
+// What the helper shows to whoever is at the device.
+message ToldAtDevice {
+  oneof what {
+    Question question = 1;
+    // The session goes on from now: the question is gone.
+    Present present = 2;
+    // For a moment.
+    string notice = 3;
+  }
+}
+
+message Question {
+  string title = 1;
+  string who = 2;
+  string message = 3;
+  // How much time is left.
+  uint32 milliseconds = 4;
+  bool allow_unanswered = 5;
+}
+
+message Present {
+  string who = 1;
+  // In seconds since 1970.
+  int64 since = 2;
+  bool banner = 3;
+  bool may_end = 4;
+}
+
+// What they did about it.
+message AtDeviceTold {
+  oneof what {
+    // They answered the question.
+    bool allowed = 1;
+    // They ended the session.
+    bool ended = 2;
   }
 }
 
@@ -726,6 +821,9 @@ enum Can {
   CAN_SCREENSHOTS = 20;
   // Encodes H.264; else its pictures are CODEC_TILES.
   CAN_H264 = 21;
+  // Asks whoever is at the device, and tells them, as SessionOrder.at_device
+  // has it. The server gives an agent that does not say so no order to ask.
+  CAN_ASK_PERMISSION = 22;
 }
 
 message Ability {

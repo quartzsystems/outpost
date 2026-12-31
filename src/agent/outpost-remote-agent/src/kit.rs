@@ -5,12 +5,15 @@
 //! What a helper works with.
 
 use std::{
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     thread,
     time::Duration,
 };
 
-use capture::{Bitmap, Change, Device, Display, Error, Source, pattern::Pattern};
+use capture::{Bitmap, Change, Device, Display, Error, Source, panel::Card, pattern::Pattern};
 use input::{
     Input, Recorder,
     below::Below,
@@ -79,6 +82,15 @@ pub trait Kit: Send + Sync {
     /// what this gives is there. `closed` is told if somebody there closes it.
     fn board(&self, _title: &str, _closed: Closed) -> Result<Box<dyn Board>, String> {
         Err("this device cannot show it".into())
+    }
+    /// Shows whoever is at the device a small window above all others, for as
+    /// long as what this gives is there.
+    fn panel(&self, _card: Card, _pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        Err("this device cannot show it".into())
+    }
+    /// Whether the program with the icon in the tray is told who is connected.
+    fn meets(&self) -> bool {
+        false
     }
     /// Knows where on the screen somebody signs in.
     fn prompts(&self) -> Box<dyn Prompts>;
@@ -156,6 +168,15 @@ pub type Tell = Box<dyn Fn(Told) + Send>;
 pub type Lost = Box<dyn FnOnce(String) + Send>;
 pub type Closed = Box<dyn FnOnce() + Send>;
 
+/// Is told which of its buttons somebody pressed.
+pub type Pressed = Box<dyn FnMut(usize) + Send>;
+
+/// A small window, see [`Kit::panel`].
+pub trait Showing: Send {
+    /// Whether something else is to be on top of it.
+    fn rest(&self, rests: bool);
+}
+
 /// A window that shows pictures.
 pub trait Board {
     fn show(&self, picture: Arc<Bitmap>);
@@ -210,6 +231,8 @@ pub struct Holds {
     pub finds_out_in: Duration,
     /// The window that shows the technician's screen.
     pub board: Option<Seen>,
+    /// What whoever is at the device is shown.
+    pub panels: Vec<OnPanel>,
     /// What the screen asks somebody who signs in.
     pub asks: Arc<Mutex<sign_in::Asks>>,
     /// What is at a pixel of the desktop.
@@ -228,6 +251,40 @@ pub struct Seen {
     pub last: Option<Arc<Bitmap>>,
     /// Closes it, as somebody at the device would.
     pub close: Option<Closed>,
+}
+
+/// A small window that nobody sees.
+#[derive(Clone)]
+pub struct OnPanel {
+    pub card: Card,
+    pub rests: bool,
+    number: u64,
+    pressed: Arc<Mutex<Pressed>>,
+}
+
+impl OnPanel {
+    /// Presses one of its buttons, as somebody at the device would.
+    pub fn press(&self, button: usize) {
+        (self.pressed.lock().unwrap_or_else(|p| p.into_inner()))(button);
+    }
+}
+
+struct UnseenPanel(Held, u64);
+
+impl Showing for UnseenPanel {
+    fn rest(&self, rests: bool) {
+        for panel in &mut self.0.get().panels {
+            if panel.number == self.1 {
+                panel.rests = rests;
+            }
+        }
+    }
+}
+
+impl Drop for UnseenPanel {
+    fn drop(&mut self) {
+        self.0.get().panels.retain(|p| p.number != self.1);
+    }
 }
 
 struct Unseen {
@@ -357,6 +414,18 @@ impl Kit for Pretend {
             held: self.held.clone(),
             _until: self.held.until_dropped(|h| h.board = None),
         }))
+    }
+
+    fn panel(&self, card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        self.held.get().panels.push(OnPanel {
+            card,
+            rests: false,
+            number,
+            pressed: Arc::new(Mutex::new(pressed)),
+        });
+        Ok(Box::new(UnseenPanel(self.held.clone(), number)))
     }
 
     fn below(&self, x: i32, y: i32) -> Below {

@@ -464,6 +464,7 @@ async fn once(
     if let End::Over(reason) = &end {
         let ended = Ended {
             reason: reason.clone(),
+            by_person: false,
         };
         let _ = timeout(GOODBYE, send(&mut to, ended)).await;
     }
@@ -810,7 +811,7 @@ impl Coming {
                 | Body::StopTransfer(_)),
             ) => files.tell(transfers::Do::Heard(body, receipt)),
             // Something newer than this viewer, or not for it.
-            Some(Body::Paused(_) | Body::RestoreToken(_)) | None => {}
+            Some(Body::Paused(_) | Body::RestoreToken(_) | Body::AtDeviceTold(_)) | None => {}
         }
         Ok(None)
     }

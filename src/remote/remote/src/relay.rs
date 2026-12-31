@@ -12,7 +12,7 @@
 
 use std::{
     net::IpAddr,
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -36,14 +36,18 @@ use wire::{
     COMMAND_GOOD_FOR, HANDSHAKE_LIMIT, HEARTBEAT_EVERY, Message as _, OpenRemoteSession,
     RemoteTicket, SILENCE_LIMIT,
     remote::{
-        About, Apart, Codec, DeviceKey, Ended, Frame, Joined, Ping, Relay, Restart, RestartOrder,
-        RestartRefused, Restarting, SessionOrder, Side as LacksH264, ViewerWelcome, What, relay,
+        About, Apart, AtDevice, Codec, DeviceKey, Ended, Frame, Joined, Permission, Ping, Relay,
+        Restart, RestartOrder, RestartRefused, Restarting, SessionOrder, Side as LacksH264,
+        ViewerWelcome, What, permission::Answer, relay,
     },
 };
 
 use crate::{
     Remote,
-    sessions::{Arrived, Event, audit, frame, next_relay, secret, turned_off},
+    sessions::{
+        Arrived, Event, TOO_OLD_TO_ASK, at_device, audit, cannot_ask, frame, next_relay, secret,
+        turned_off,
+    },
 };
 
 /// How long a device has to answer.
@@ -79,6 +83,7 @@ impl Side {
     fn finish(mut self, reason: &str) {
         let ended = frame(Ended {
             reason: reason.to_owned(),
+            by_person: false,
         });
         tokio::spawn(timeout(GOODBYE, async move {
             if self.to.send(ended).await.is_ok() && self.to.close().await.is_ok() {
@@ -136,6 +141,8 @@ enum Note {
     Happened(Box<Happened>),
     /// Whether the device is awaited.
     Waits(bool),
+    /// What became of asking whoever is at the device.
+    Permission(Permission),
 }
 
 /// Neither side may fill the database: so much is written down of a session,
@@ -152,6 +159,8 @@ struct Notes {
     to: mpsc::UnboundedSender<Note>,
     left: AtomicUsize,
     files_left: AtomicUsize,
+    /// The device says that somebody there ended the session.
+    by_person: AtomicBool,
 }
 
 impl Notes {
@@ -160,6 +169,7 @@ impl Notes {
             to,
             left: NOTES.into(),
             files_left: FILES.into(),
+            by_person: AtomicBool::new(false),
         }
     }
 
@@ -297,6 +307,26 @@ async fn write(remote: &Remote, whose: Whose, notes: &[Note]) -> Result<(), db::
                 db::remote_sessions::waiting(&mut *tx, whose.id, *waits).await?;
             }
             Note::Happened(h) => whose.happened(&mut tx, h).await?,
+            Note::Permission(p) => {
+                let person = short(&p.person, 200);
+                let answer = match p.answer() {
+                    Answer::Unspecified => {
+                        db::remote_sessions::asked(&mut *tx, whose.id, &person).await?;
+                        continue;
+                    }
+                    Answer::Allowed => "allowed",
+                    Answer::Denied => "denied",
+                    Answer::Unanswered => "unanswered",
+                };
+                if !db::remote_sessions::answered(&mut *tx, whose.id, &person, answer).await? {
+                    let again = Happened {
+                        what: "permission",
+                        on: Some(p.allowed),
+                        ..Happened::default()
+                    };
+                    whose.happened(&mut tx, &again).await?;
+                }
+            }
         }
     }
     tx.commit().await?;
@@ -490,6 +520,7 @@ impl Session {
             reason = watch.until_over() => reason,
         };
         tracing::info!(id = %self.id, device = %self.device, reason, "a remote session ended");
+        let by_person = self.notes.by_person.load(Ordering::Relaxed);
         // What was said last is written before it is over.
         self.notes = Notes::new(mpsc::unbounded_channel().0);
         if let Some(writer) = self.writer.take()
@@ -501,6 +532,7 @@ impl Session {
             bytes_to_viewer: self.counts.to_viewer.load(Ordering::Relaxed).cast_signed(),
             bytes_to_device: self.counts.to_device.load(Ordering::Relaxed).cast_signed(),
             reason,
+            by_person,
         };
         if let Err(e) = self.whose.over(&self.remote.pool, &outcome).await {
             tracing::error!(error = %e, "noting that a remote session ended failed");
@@ -550,7 +582,7 @@ impl Session {
                 }
                 Parted::Returned => {
                     self.restarts += 1;
-                    if let Err(reason) = self.call_device() {
+                    if let Err(reason) = self.call_device().await {
                         // It was there for a moment only, and will be again.
                         tracing::debug!(id = %self.id, reason, "the device is not back yet");
                     }
@@ -677,13 +709,33 @@ impl Session {
         self.note_viewer();
         if first {
             *until = Instant::now() + ANSWER_LIMIT;
-            self.call_device()?;
+            self.call_device().await?;
         }
         Ok(())
     }
 
+    /// What the order says of asking and telling whoever is at the device. As
+    /// the policy is now, and never to an agent that would not ask.
+    async fn at_device(&self) -> Result<Option<AtDevice>, String> {
+        let read = async {
+            let mut conn = self.remote.pool.acquire().await?;
+            let says = at_device(&mut conn, self.device).await?;
+            let cannot = cannot_ask(&mut conn, self.device, says.as_ref()).await?;
+            Ok::<_, db::Error>((says, cannot))
+        };
+        match read.await {
+            Ok((_, true)) => Err(TOO_OLD_TO_ASK.to_owned()),
+            Ok((says, false)) => Ok(says),
+            Err(e) => {
+                tracing::error!(error = %e, "a remote session cannot start");
+                Err("the server failed".to_owned())
+            }
+        }
+    }
+
     /// Sends the device its order.
-    fn call_device(&self) -> Result<(), String> {
+    async fn call_device(&self) -> Result<(), String> {
+        let at_device = self.at_device().await?;
         let expires_at = self
             .remote
             .agents
@@ -694,6 +746,7 @@ impl Session {
             restarts: self.restarts,
             user_id: self.user.to_string(),
             user_name: self.user_name.clone(),
+            at_device,
         }
         .encode_to_vec();
         let signature = self.remote.command_keys.sign(&Command {
@@ -1060,7 +1113,16 @@ fn heard(who: Who, message: Option<Result<Message, axum::Error>>, notes: &Notes)
         _ => return Some(Parted::Lost(who)),
     };
     match Frame::read(frame) {
-        Ok(Some(Frame::Relay(relay::Body::Ended(e)))) => Some(Parted::Over(said(&e.reason))),
+        Ok(Some(Frame::Relay(relay::Body::Ended(e)))) => {
+            if who == Who::Device && e.by_person {
+                notes.by_person.store(true, Ordering::Relaxed);
+            }
+            Some(Parted::Over(said(&e.reason)))
+        }
+        Ok(Some(Frame::Relay(relay::Body::Permission(p)))) if who == Who::Device => {
+            notes.add(Note::Permission(p));
+            None
+        }
         Ok(Some(Frame::Relay(relay::Body::About(a)))) if who == Who::Device => {
             notes.add(Note::About(a));
             None

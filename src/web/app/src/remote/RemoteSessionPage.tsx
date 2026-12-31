@@ -9,7 +9,7 @@ import { DataTable, type Column } from "../components/DataTable";
 import { Pending } from "../components/States";
 import { useNow } from "../components/useNow";
 import { usePageTitle } from "../components/usePageTitle";
-import { Facts } from "../devices/Facts";
+import { Facts, type FactRow } from "../devices/Facts";
 import { bytes } from "../devices/units";
 import { dateTime } from "../devices/words";
 import { tookText } from "../jobs/words";
@@ -19,7 +19,7 @@ import {
   type RemoteSessionEvent,
 } from "./queries";
 import { RemoteTransfers } from "./RemoteTransfers";
-import { codecText, detailText, stateText, whatText } from "./words";
+import { answerText, codecText, detailText, stateText, whatText } from "./words";
 
 /** One remote desktop session: how it went, and what was used in it. */
 export function RemoteSessionPage() {
@@ -40,10 +40,25 @@ const COLUMNS: Column<RemoteSessionEvent>[] = [
   {
     key: "on",
     header: "",
-    width: "6rem",
+    width: "8rem",
     render: detailText,
   },
 ];
+
+/** Whether somebody at the device was asked, and what became of it. */
+function askedRows(session: RemoteSessionDetail): FactRow[] {
+  const rows: FactRow[] =
+    session.asked_at === null
+      ? [["Permission", "Not asked for"]]
+      : [
+          ["Permission asked", dateTime(session.asked_at)],
+          ["Signed in then", session.asked_person === "" ? "Nobody" : session.asked_person],
+          ["Answer", answerText(session)],
+          ["Answered", session.answered_at === null ? null : dateTime(session.answered_at)],
+        ];
+  if (session.ended_by_person) rows.push(["Ended by", "The person at the device"]);
+  return rows;
+}
 
 function Session({ session }: { session: RemoteSessionDetail }) {
   const now = useNow(session.ended_at === null);
@@ -60,6 +75,7 @@ function Session({ session }: { session: RemoteSessionDetail }) {
           ["Started", dateTime(session.started_at ?? session.created_at)],
           ["Duration", tookText(session.started_at, session.ended_at, now)],
           ["State", stateText(session)],
+          ...askedRows(session),
           ["Path", session.path === "relay" ? "Through the server" : session.path],
           ["Codec", codecText(session.codec)],
           ["Encoder", known(session.encoder)],

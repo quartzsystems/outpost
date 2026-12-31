@@ -195,7 +195,14 @@ async fn a_session_from_the_click_to_its_record(pool: PgPool) {
     assert_eq!(bed.code(&bed.admin, &device.id).await, "in_use");
 
     let reason = "the viewer was closed".to_owned();
-    viewer.link.say(Ended { reason }).await.unwrap();
+    viewer
+        .link
+        .say(Ended {
+            reason,
+            by_person: false,
+        })
+        .await
+        .unwrap();
     assert_eq!(
         side.link.ended(SOON).await.unwrap(),
         "the viewer was closed"
@@ -430,7 +437,14 @@ async fn what_is_not_as_it_should_be_is_refused(pool: PgPool) {
     side.link.send_raw(frame).await.unwrap();
     let error = viewer.link.opened().await.unwrap_err().to_string();
     assert!(error.contains("did not arrive as it was sent"), "{error}");
-    viewer.link.say(Ended { reason: error }).await.unwrap();
+    viewer
+        .link
+        .say(Ended {
+            reason: error,
+            by_person: false,
+        })
+        .await
+        .unwrap();
     assert!(bed.reason(&device.id).await.contains("as it was sent"));
     assert_eq!(
         bed.refusals().await,

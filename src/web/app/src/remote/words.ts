@@ -11,7 +11,21 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function stateText(s: RemoteSessionView): string {
   if (s.ended_at !== null) return sentence(s.end_reason ?? "it ended");
   if (s.waiting_since !== null) return "Waiting for the device";
+  if (s.asked_at !== null && s.answer === null) return "Waiting for the person at the device";
   return s.started_at === null ? "Waiting for the viewer" : "Running";
+}
+
+const ANSWER: Record<string, string> = {
+  allowed: "Allowed",
+  denied: "Denied",
+  unanswered: "No answer",
+};
+
+/** What whoever was at the device said to it; null if nobody was asked. */
+export function answerText(s: RemoteSessionView): string | null {
+  if (s.asked_at === null) return null;
+  if (s.answer === null) return s.ended_at === null ? "Not yet" : "Ended before there was one";
+  return ANSWER[s.answer] ?? s.answer;
 }
 
 const CODEC: Record<string, string> = {
@@ -43,6 +57,7 @@ const WHAT: Record<string, string> = {
   credentials_stored: "Credentials stored",
   credentials_sent: "Credentials sent to the screen",
   credentials_forgotten: "Credentials forgotten",
+  permission: "Permission for another logon session",
 };
 
 const ABILITY: Record<string, string> = {
@@ -59,6 +74,7 @@ const ABILITY: Record<string, string> = {
   show_screen: "Share My Desktop",
   screenshots: "Screenshots",
   h264: "H.264",
+  ask_permission: "Ask For Permission",
 };
 
 /** What a device can do or not, as the viewer names it. */
@@ -68,9 +84,10 @@ export const abilityName = (can: string) => ABILITY[can] ?? WHAT[can] ?? can;
 export const whatText = (what: string) => WHAT[what] ?? what;
 
 /** What there is to say of it beyond that: on, off, or how much. */
-export function detailText({ on, pages }: RemoteSessionEvent): string {
+export function detailText({ what, on, pages }: RemoteSessionEvent): string {
   if (pages !== null && pages > 0) return pages === 1 ? "1 page" : `${String(pages)} pages`;
   if (on === null) return "";
+  if (what === "permission") return on ? "Allowed" : "Not allowed";
   return on ? "On" : "Off";
 }
 

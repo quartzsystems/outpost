@@ -260,6 +260,11 @@ impl Switches {
         }
     }
 
+    /// Whether the device's screens are covered.
+    pub fn covers(&self) -> bool {
+        self.cover.is_some()
+    }
+
     /// Looks whether all is as it should be. Called some times a second.
     pub fn look(&mut self, hands: &mut Hands) {
         if hands.was_unblocked() {

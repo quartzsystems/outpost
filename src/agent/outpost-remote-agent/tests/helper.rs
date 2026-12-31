@@ -16,19 +16,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+use input::{Act, Button};
 use wire::{
     Message,
     remote::{
         Abilities, Can, ClipboardPart, Codec, DeviceMessage, KeyChanged, PointerButton,
-        PointerMoved, SetSwitch, StartStream, Switch, TypeText, ViewerMessage,
-        device_message::Body, pointer_button::Button,
+        PointerMoved, Present, Question, SetSwitch, StartStream, Switch, ToldAtDevice, TypeText,
+        ViewerMessage, at_device_told::What, device_message::Body, pointer_button, told_at_device,
     },
 };
 use x11rb::{
     connection::Connection as _,
     protocol::{
         screensaver::ConnectionExt as _,
-        xproto::{Blanking, ConnectionExt as _, Exposures, ScreenSaver},
+        xproto::{
+            Blanking, ConnectionExt as _, CreateWindowAux, Exposures, MapState, ScreenSaver,
+            WindowClass,
+        },
     },
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
@@ -227,6 +231,105 @@ fn what_it_did_is_undone_when_it_is_gone() {
     server.sync().unwrap();
 }
 
+/// The windows that no window manager has, from the lowest to the highest.
+fn on_top(server: &RustConnection) -> Vec<u32> {
+    let root = server.setup().roots[0].root;
+    let all = server.query_tree(root).unwrap().reply().unwrap().children;
+    let is_ours = |w: &u32| {
+        let about = server.get_window_attributes(*w).unwrap().reply();
+        about.is_ok_and(|a| a.override_redirect && a.map_state == MapState::VIEWABLE)
+    };
+    all.into_iter().filter(is_ours).collect()
+}
+
+/// The one window that was not there before, once it is.
+fn appears(server: &RustConnection, before: &[u32]) -> u32 {
+    let until = Instant::now() + WITHIN;
+    loop {
+        let new = on_top(server).into_iter().find(|w| !before.contains(w));
+        if let Some(window) = new {
+            return window;
+        }
+        assert!(Instant::now() < until, "nothing is shown");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Clicks along the lower edge of a window, from the right, until the helper
+/// has said all of `wanted`.
+fn clicks_until(helper: &mut Helper, server: &RustConnection, window: u32, wanted: &[What]) {
+    let at = server.get_geometry(window).unwrap().reply().unwrap();
+    let mut hand = input::by_hand();
+    let mut said = Vec::new();
+    let y = i32::from(at.y) + i32::from(at.height) - 30;
+    for back in (10..i32::from(at.width)).step_by(20) {
+        let x = i32::from(at.x) + i32::from(at.width) - back;
+        hand.act(Act::Move { x, y }).unwrap();
+        for down in [true, false] {
+            let button = Button::Left;
+            hand.act(Act::Button { button, down }).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(120));
+        while let Ok(message) = helper.said.try_recv() {
+            if let Some(Body::AtDeviceTold(told)) = message.body {
+                said.extend(told.what);
+            }
+        }
+        if wanted.iter().all(|w| said.contains(w)) {
+            return;
+        }
+    }
+    panic!("only {said:?} was said");
+}
+
+#[test]
+fn whoever_is_there_is_asked_and_told() {
+    if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
+        eprintln!("skipped: OUTPOST_TEST_INPUT is not set");
+        return;
+    }
+    let (server, _) = x11rb::connect(None).unwrap();
+    let before = on_top(&server);
+    let mut helper = Helper::new();
+    let tells = |what| ToldAtDevice { what: Some(what) };
+    helper.is_told(tells(told_at_device::What::Question(Question {
+        title: "Acme Help".into(),
+        who: "Test User".into(),
+        message: "Please save.".into(),
+        milliseconds: 60_000,
+        allow_unanswered: false,
+    })));
+    let question = appears(&server, &before);
+    // Another window does not stay on top of it.
+    let root = server.setup().roots[0].root;
+    let cover = server.generate_id().unwrap();
+    let above = CreateWindowAux::new().override_redirect(1);
+    let (depth, visual) = (x11rb::COPY_DEPTH_FROM_PARENT, x11rb::COPY_FROM_PARENT);
+    let kind = WindowClass::INPUT_OUTPUT;
+    server
+        .create_window(depth, cover, root, 0, 0, 1280, 800, 0, kind, visual, &above)
+        .unwrap();
+    server.map_window(cover).unwrap();
+    server.sync().unwrap();
+    waits_for("on top again", || on_top(&server).last() == Some(&question));
+    let both = [What::Allowed(false), What::Allowed(true)];
+    clicks_until(&mut helper, &server, question, &both);
+    server.destroy_window(cover).unwrap();
+    server.sync().unwrap();
+
+    helper.is_told(tells(told_at_device::What::Present(Present {
+        who: "Test User".into(),
+        since: 0,
+        banner: true,
+        may_end: true,
+    })));
+    waits_for("closed", || !on_top(&server).contains(&question));
+    let banner = appears(&server, &before);
+    clicks_until(&mut helper, &server, banner, &[What::Ended(true)]);
+    helper.child.kill().unwrap();
+    waits_for("gone with the helper", || on_top(&server) == before);
+}
+
 #[test]
 fn it_says_all_that_it_can_do_and_why_not() {
     if std::env::var_os("OUTPOST_TEST_INPUT").is_none() {
@@ -344,7 +447,7 @@ fn a_wayland_desktop_is_asked_once() {
         helper.is_told(PointerButton {
             x,
             y,
-            button: Button::Left.into(),
+            button: pointer_button::Button::Left.into(),
             down,
             ..PointerButton::default()
         });

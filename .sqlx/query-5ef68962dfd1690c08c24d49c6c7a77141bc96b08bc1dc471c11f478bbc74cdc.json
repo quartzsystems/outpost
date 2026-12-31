@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions\n         set asked_at = coalesce(asked_at, now()), answer = $3, answered_at = now(),\n             asked_person = $2\n         where id = $1 and answer is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5ef68962dfd1690c08c24d49c6c7a77141bc96b08bc1dc471c11f478bbc74cdc"
+}

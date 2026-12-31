@@ -42,10 +42,10 @@ use windows_sys::Win32::{
             StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
         },
         RemoteDesktop::{
-            WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSConnectSessionW,
-            WTSDisconnectSession, WTSEnumerateSessionsW, WTSFreeMemory,
-            WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSQueryUserToken,
-            WTSUserName,
+            WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTS_SESSIONSTATE_LOCK, WTSActive,
+            WTSConnectSessionW, WTSDisconnectSession, WTSEnumerateSessionsW, WTSFreeMemory,
+            WTSGetActiveConsoleSessionId, WTSINFOEXW, WTSQuerySessionInformationW,
+            WTSQueryUserToken, WTSSessionInfoEx, WTSUserName,
         },
         SystemInformation::{GetPhysicallyInstalledSystemMemory, GetTickCount64},
     },
@@ -222,6 +222,40 @@ fn user_of(session: u32) -> Option<String> {
     // not used again.
     unsafe { WTSFreeMemory(text.cast()) };
     Some(name).filter(|n| !n.is_empty())
+}
+
+/// Whether the screen of somebody who is signed in to this session is locked.
+pub fn is_locked(session: u32) -> bool {
+    let mut about: *mut u16 = ptr::null_mut();
+    let mut bytes = 0u32;
+    // SAFETY: both out-pointers are to live variables of the types the call
+    // writes; it touches nothing else of ours.
+    let ok = unsafe {
+        WTSQuerySessionInformationW(
+            WTS_CURRENT_SERVER_HANDLE,
+            session,
+            WTSSessionInfoEx,
+            &raw mut about,
+            &raw mut bytes,
+        )
+    };
+    if ok == 0 || about.is_null() {
+        return false;
+    }
+    let mut flags = None;
+    if bytes as usize >= size_of::<WTSINFOEXW>() {
+        // SAFETY: on success this many bytes are there, which this structure
+        // needs no more of; level 1 is the only one there is, and looked for.
+        let said = unsafe { ptr::read_unaligned(about.cast::<WTSINFOEXW>()) };
+        if said.Level == 1 {
+            // SAFETY: that is what level 1 has, all of it numbers.
+            flags = Some(unsafe { said.Data.WTSInfoExLevel1.SessionFlags });
+        }
+    }
+    // SAFETY: it came from WTSQuerySessionInformationW, is freed once and not
+    // used again.
+    unsafe { WTSFreeMemory(about.cast()) };
+    flags == Some(WTS_SESSIONSTATE_LOCK.cast_signed())
 }
 
 /// How long ago the system started.

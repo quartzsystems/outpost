@@ -63,7 +63,7 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `platform/service` | Services on Windows, macOS and Linux: install, start, stop, remove, look at; programs that end with everything they started; Windows' logon sessions, restarting it, safe mode, keeping it awake, and the printer of a remote session. Calls the systems' own interfaces; like the other `platform/` crates that call them it may use `unsafe` | nothing |
 | `platform/pty` | A shell in a pseudo terminal: ConPTY on Windows, a pty on macOS and Linux | `platform/service` |
 | `platform/updates` | The operating system's updater behind one interface: what a device needs, downloading, installing, whether a restart is pending; and Windows Update's settings, taken over and given back exactly as they were. Windows for now; a fake one for tests and simulated devices | `core/patching`, `platform/service` |
-| `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none; an X server's screen and windows through shared memory on Linux; and a moving test pattern that carries its number; and the cover that blanks a device's screens | `platform/service` |
+| `platform/capture` | The displays and the cursor: Desktop Duplication on Windows, GDI where there is none; an X server's screen and windows through shared memory on Linux; and a moving test pattern that carries its number; the cover that blanks a device's screens; and the small windows that ask or tell whoever is there something, drawn by Outpost and the same on every system (`panel`) | `platform/service` |
 | `platform/video` | H.264 through the system's codecs, hardware first (Media Foundation on Windows, VA-API on Linux, whose libraries are looked for when it runs); reading it without the system's help (OpenH264, only its decoder, where the feature `openh264` is on: in the viewer for Linux); Outpost's own codec of tiles, which needs nothing of the system; and one that passes pixels on for tests | `platform/capture` |
 | `platform/input` | Mouse, keyboard, blocking the device's own, and the clipboard: Windows, X servers (XTest, device grabs, selections), Wayland desktops through their portal, and the clipboard of a Wayland window; and one that only writes down what it was told | `platform/service`, `platform/portal` |
 | `platform/sound` | What a device plays, recorded without a driver (WASAPI loopback, or the monitor of a PulseAudio or PipeWire output); playing it; and Opus. A fake one plays a tone nobody hears | nothing |
@@ -76,6 +76,8 @@ Code is grouped by kind under `src/`; each group holds small crates.
 | `agent/tasks` | Running tasks on a device: the record of what was started, scripts, output | `agent`, `core/task`, `platform/service`, `signing`, `wire` |
 | `agent/patcher` | A device's updates: assessing, downloading, installing and restarting by the policy or when asked, and what is told of it | `agent`, `core/patching`, `platform/facts`, `platform/updates`, `signing`, `wire` |
 | `agent/terminals` | Terminals on a device, each on a connection of its own | `agent`, `platform/pty`, `signing`, `wire` |
+| `agent/trays` | A tray program on every desktop somebody is signed in to, what it is told and what it says | `agent`, `platform/service`, `wire` |
+| `agent/outpost-tray` | The program that shows the icon and its menu, with the person's rights | `platform/service`, `wire` |
 | `agent/outpost-agent`, `agent/outpost-remote-agent` | The two agents | `agent`, `monitor`, `tasks`, `patcher`, `terminals`; `capture`, `video`, `input`, `sound`, `session`, `files` |
 | `agent/outpost-setup` | The installer, which contains both agents | `agent/*`, `platform/*` |
 | `agent/sim` | Simulated devices for the tests and the load test | `core/patching`, `session`, `signing`, `wire` |
@@ -499,6 +501,23 @@ whether its screen can be shown, or why not, together with the list, whenever th
 That is all the server learns of it; `remote_desktops` keeps it for the **Remote** menu and the
 device's page, and `POST /remote/devices/{id}/sessions` refuses with the same reason. Agents
 from before this say nothing: one on Windows is ready, any other is not.
+
+**Whoever is at the device** is asked and told as the device's Communicator policy says. `remote`
+reads that policy through `db` and puts its part on sessions into the signed order
+(`SessionOrder.at_device`), so neither a viewer nor the relay can leave the question out. The service
+decides (`consent.rs`), and the helper only shows and passes on what was pressed (`at_device.rs`,
+`capture::panel`). Until somebody has allowed it, the service passes nothing on in either direction but
+the time and `NoPicture`, which the viewer shows as it does for a Wayland desktop. What a viewer asks for
+meanwhile is dropped, except for what it wants to see, which begins afterwards. The windows take no
+keys, so nobody answers with what they were just typing, and no press in the first 400 ms counts.
+Whether somebody is signed in and the screen is locked is looked at when the session begins. The logon
+session of somebody else is theirs to allow: choosing it asks there, and a no leads back to the one
+before. A restart that the session asked for is not a new question; the service notes on disk that this
+session was allowed. The banner belongs to the helper: another one shows it again after a crash, and
+while the screens are covered it stays below the cover. The helper also tells the tray who is connected
+(`service::meeting`). An agent that can do this lists `Can::AskPermission`; the server starts no session
+with one that does not while the policy asks, and answers `needs_newer_agent`. The answer, its time, who
+was signed in and whether they ended the session are in `remote_sessions`.
 
 **Displays.** Each display is a stream of its own, with its own capture, encoder and
 decoder, and only those that a window shows exist. They share the line: equal parts of its

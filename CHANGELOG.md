@@ -77,6 +77,12 @@ All notable changes to Outpost are recorded here. Add entries under
 - **An icon in the tray** of whoever is signed in to a device, on Windows and on Linux desktops that
   have a tray, where the Communicator policy asks for it: about this device, how to reach
   you, and your links. A device that cannot show it says why on its Settings tab.
+- **Whoever is at a device can be asked before a remote session**, and told about it: the Communicator
+  policy says whether they are asked, how long they have and what follows from no answer, and whether
+  they see a notice, a bar with who is connected, and a button that ends the session. Nothing of the
+  device is shown, sent or used before they allow it, and the device sees to that itself. The session's
+  record says who was asked, what they answered, and whether they ended it. A device whose agent is too
+  old to ask gets no session while its policy asks for one.
 - **Hypervisors** are a device type of their own, beside desktop and server: Proxmox VE, and Windows
   Server with the Hyper-V role. Their page has a tab **Virtual Machines** with what runs on
   them: state, processors, memory, storage, uptime and operating system. One that has an

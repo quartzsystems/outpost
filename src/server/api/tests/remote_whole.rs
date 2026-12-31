@@ -534,6 +534,7 @@ async fn another_logon_session_is_shown_and_left_as_it_was(pool: PgPool) {
                 active,
                 unavailable: unavailable.into(),
             },
+            is_locked: false,
             kit: Arc::new(Pretend {
                 desk: Desk::of(&[(width, 200)]),
                 input: Recorder::default(),
@@ -919,6 +920,7 @@ async fn switches_go_along_and_come_back(pool: PgPool) {
             active: true,
             unavailable: String::new(),
         },
+        is_locked: false,
         kit: Arc::new(Pretend {
             desk: Desk::of(&[(400, 200)]),
             input: input.clone(),
@@ -1299,6 +1301,7 @@ async fn measure_choosing(pool: PgPool) {
             active: true,
             unavailable: String::new(),
         },
+        is_locked: false,
         kit: Arc::new(ThisScreen(input)),
     });
     let options = real.start(&real.bed.server).await;

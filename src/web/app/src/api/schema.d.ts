@@ -4722,7 +4722,8 @@ export interface components {
              *     `restart`, `safe_mode`, `store_credentials`, `send_credentials`,
              *     `block_input`, `blank_screens`, `stay_awake`, `share_clipboard`,
              *     `clipboard_pictures`, `print`, `sound`, `logon_sessions`, `files`,
-             *     `drop_targets`, `show_screen`, `screenshots` or `h264`.
+             *     `drop_targets`, `show_screen`, `screenshots`, `h264` or
+             *     `ask_permission`.
              */
             can: string;
             /** @description Why the device cannot do it; null if it can. */
@@ -4798,7 +4799,8 @@ export interface components {
              *     `share_clipboard`, `secure_attention`, `lock_screen`, `type_clipboard`, `restart`,
              *     `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
              *     `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
-             *     `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
+             *     `credentials_stored`, `credentials_sent`, `credentials_forgotten` or
+             *     `permission` (asked again, for another logon session on the device).
              */
             what: string;
         };
@@ -4833,6 +4835,18 @@ export interface components {
         };
         /** @description Who had a remote desktop session, and how it ended. */
         RemoteSessionView: {
+            /** @description `allowed`, `denied` or `unanswered`; null until that is settled. */
+            answer: string | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            /**
+             * Format: date-time
+             * @description When whoever was at the device was asked whether they allow it; null if
+             *     nobody was.
+             */
+            asked_at: string | null;
+            /** @description Who was signed in at the device then; empty: nobody. */
+            asked_person: string;
             /** Format: int64 */
             bytes_to_device: number;
             /** Format: int64 */
@@ -4852,6 +4866,8 @@ export interface components {
             end_reason: string | null;
             /** Format: date-time */
             ended_at: string | null;
+            /** @description Whether somebody at the device ended the session. */
+            ended_by_person: boolean;
             /** Format: uuid */
             id: string;
             /** @description The address it was asked for from. */
@@ -8222,7 +8238,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Its screen cannot be shown (`not_possible`), its policy has Remote Access off (`remote_access_off`), its remote agent is offline (`offline`), somebody has a session with it (`in_use`), or this server has no https:// site URL (`site_url_required`) */
+            /** @description Its screen cannot be shown (`not_possible`), its policy has Remote Access off (`remote_access_off`), its remote agent is offline (`offline`) or too old to ask for permission as its policy wants (`needs_newer_agent`), somebody has a session with it (`in_use`), or this server has no https:// site URL (`site_url_required`) */
             409: {
                 headers: {
                     [name: string]: unknown;

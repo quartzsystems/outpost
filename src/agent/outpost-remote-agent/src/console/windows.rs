@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use capture::{Bitmap, Device, Display, Error, Source};
+use capture::{Bitmap, Device, Display, Error, Source, panel::Card};
 use input::{
     Input,
     below::Below,
@@ -34,7 +34,8 @@ use wire::{
 
 use crate::{
     abilities::sentence,
-    kit::{Board, Closed, Kit, Lost, listed},
+    consent::Person,
+    kit::{Board, Closed, Kit, Lost, Pressed, Showing, listed},
     printing::{Printed, Printer},
     stage::{Helper, Stage},
 };
@@ -132,6 +133,15 @@ impl Stage for Console {
             },
         };
         all.iter().map(described).collect()
+    }
+
+    fn person(&self, session: u32) -> Person {
+        let all = service::os::sessions().unwrap_or_default();
+        let user = all.into_iter().find(|s| s.id == session);
+        Person {
+            name: user.and_then(|s| s.user).unwrap_or_default(),
+            is_locked: service::os::is_locked(session),
+        }
     }
 
     /// Windows draws nothing for a session that nobody sees: it is given the
@@ -348,6 +358,14 @@ impl Kit for Screen {
     fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
         let board = capture::Board::open(title, closed).map_err(|e| e.to_string())?;
         Ok(Box::new(board))
+    }
+
+    fn panel(&self, card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        super::panel(card, pressed)
+    }
+
+    fn meets(&self) -> bool {
+        true
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

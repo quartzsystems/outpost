@@ -16,12 +16,20 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod panel;
 pub mod pattern;
 mod still;
 #[cfg(windows)]
 mod windows;
 
 use std::{sync::Arc, time::Duration};
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(windows)]
+use windows as platform;
 
 #[cfg(target_os = "linux")]
 pub use linux::{

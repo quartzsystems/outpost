@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use capture::{Bitmap, Device, Display, Error, Source};
+use capture::{Bitmap, Device, Display, Error, Source, panel::Card};
 use input::{
     Input,
     below::Below,
@@ -31,9 +31,10 @@ use wire::{
 
 use super::{program, tokens::Tokens, wayland};
 use crate::{
+    consent::Person,
     device_key::DeviceKey,
     helper::ASKS,
-    kit::{Board, Closed, Kit, Lost},
+    kit::{Board, Closed, Kit, Lost, Pressed, Showing},
     printing::Printer,
     stage::{Helper, Stage},
 };
@@ -203,6 +204,15 @@ impl Stage for Console {
             .iter()
             .filter(|l| l.kind == Kind::X11 || Some(l.id) == shown);
         desktops.map(described).collect()
+    }
+
+    fn person(&self, session: u32) -> Person {
+        // Nobody is at the login screen, whose account that is.
+        let login = find(session).ok().filter(|l| !l.is_greeter);
+        login.map_or_else(Person::default, |l| Person {
+            is_locked: l.locked,
+            name: l.user,
+        })
     }
 
     fn enter(&self, _session: u32) -> Result<(), String> {
@@ -429,6 +439,14 @@ impl Kit for Screen {
     fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
         let board = capture::Board::open(title, closed).map_err(|e| e.to_string())?;
         Ok(Box::new(board))
+    }
+
+    fn panel(&self, card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        super::panel(card, pressed)
+    }
+
+    fn meets(&self) -> bool {
+        true
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

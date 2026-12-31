@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions set asked_at = now(), asked_person = $2\n         where id = $1 and asked_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6573a22b215093b3e495bcd6bf72c67c10009b9b9ffe16701ba1ec4cf5028d6f"
+}

@@ -127,7 +127,7 @@ counts! {
 
 impl Can {
     /// Every one there is.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Control,
         Self::SecureAttention,
         Self::LockScreen,
@@ -149,6 +149,7 @@ impl Can {
         Self::ShowScreen,
         Self::Screenshots,
         Self::H264,
+        Self::AskPermission,
     ];
 }
 
@@ -266,18 +267,18 @@ macro_rules! bodies {
 }
 
 bodies!(Relay, relay: ViewerHello, ViewerWelcome, UpdateFirst, DeviceKey, Joined, Apart, Ended,
-    Ping, Pong, About, Happened, RestartWanted, Restart, Restarting, RestartRefused);
+    Ping, Pong, About, Happened, RestartWanted, Restart, Restarting, RestartRefused, Permission);
 bodies!(ViewerMessage, viewer_message: StartStream, KeyFrameWanted, FrameSeen, TimeAsked,
     PointerMoved, PointerButton, PointerWheel, KeyChanged, ReleaseAll, SecureAttention, SetSwitch,
     ClipboardPart, TypeText, BulkSeen, ScreenshotWanted, BlobPart, ListFolder, StartTransfer,
     FileBegin, FilePiece, FileEnd, AllSent, FileOutcome, GoOnFrom, StopTransfer, Decide,
     StoreCredentials, SendCredentials, ForgetCredentials, ShareStarted, ShareStopped,
-    PrintedArrived, DropAsked, LockScreen);
+    PrintedArrived, DropAsked, LockScreen, ToldAtDevice);
 bodies!(DeviceMessage, device_message: Paused, Displays, StreamStarted, FramePart, CursorShape,
     CursorMoved, Time, InputDone, Notice, Usage, Preview, LogonSessions,
     Switches, ClipboardPart, BulkSeen, Abilities, BlobPart, Folder, FileBegin, FilePiece, FileEnd,
     AllSent, FileOutcome, GoOnFrom, StopTransfer, FileExists, CredentialsState, SoundPart,
-    ShareEnded, DropTarget, NoPicture, RestoreToken);
+    ShareEnded, DropTarget, NoPicture, RestoreToken, AtDeviceTold);
 
 #[cfg(test)]
 mod tests {

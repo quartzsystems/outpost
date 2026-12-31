@@ -13,6 +13,7 @@ mod board;
 mod cover;
 mod cursor;
 mod older;
+pub mod panel;
 mod places;
 mod sound;
 mod stream;

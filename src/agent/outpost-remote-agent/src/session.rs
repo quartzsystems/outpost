@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc as blocking,
     },
     thread,
@@ -37,14 +37,17 @@ use wire::{
     HEARTBEAT_EVERY, Message, Policy, RemoteTicket,
     remote::{
         AWAY_LIMIT, About, CredentialsState, DeviceKey, DeviceMessage, Ended, Frame, Happened,
-        LogonSession, LogonSessions, Notice, Ping, Relay, Restart, RestartOrder, RestartRefused,
-        Restarting, SessionOrder, SetSwitch, ShareStarted, StartStream, Switch, SwitchState,
-        Switches, Time, ViewerMessage, What, blob_part, device_message, relay, viewer_message,
+        LogonSession, LogonSessions, NoPicture, Notice, Permission, Ping, Relay, Restart,
+        RestartOrder, RestartRefused, Restarting, SessionOrder, SetSwitch, ShareStarted,
+        StartStream, Switch, SwitchState, Switches, Time, ToldAtDevice, ViewerMessage, What,
+        at_device_told, blob_part, device_message, relay, viewer_message,
     },
 };
 
 use crate::{
     abilities::Known,
+    at_device::NOTICE,
+    consent::{Consent, Person, Stand},
     credentials::{Credentials, wipe},
     orders::{Seen, allowed},
     pipe,
@@ -64,6 +67,8 @@ const HELP_AGAIN: Duration = Duration::from_millis(300);
 /// Between tries to connect again.
 const TRY_EVERY: Duration = Duration::from_secs(1);
 const GOODBYE: Duration = Duration::from_secs(2);
+/// While somebody is asked, the viewer says this.
+const WAITS: &str = "Waiting for the person at the device to allow this";
 
 pub struct Session {
     pub identity: PathBuf,
@@ -148,7 +153,14 @@ impl Session {
         let this = Arc::new(self);
 
         let (output, mut shown) = mpsc::channel(8);
-        let helpers = Helpers::new(this.stage.clone(), output);
+        let consent = Arc::new(Consent::new(
+            this.order.at_device.clone(),
+            &this.order.user_name,
+            &this.ticket.session_id,
+            this.order.restarts,
+            &this.state,
+        ));
+        let helpers = Helpers::new(this.stage.clone(), output, consent.clone());
         let (line, records) = (Arc::new(Line::default()), Arc::new(Records::default()));
         let files = Files::new(
             line.clone(),
@@ -172,7 +184,7 @@ impl Session {
             records,
             files,
             printing,
-            user_name: this.order.user_name.clone(),
+            consent,
             known: Arc::default(),
         };
         parts.look();
@@ -216,7 +228,14 @@ impl Session {
             // Also when the agent that began it is no longer there.
             _ = stopped.wait_for(|s| *s) => {}
         }
+        drop(helpers.now().take());
         helpers.leave().await;
+        if !this.seen.is_restarting() {
+            parts.consent.forget();
+            if let Some(notice) = parts.consent.last_notice() {
+                tokio::spawn(goodbye(this.stage.clone(), notice));
+            }
+        }
         let (files, printing) = (parts.files, parts.printing);
         let _ = spawn_blocking(move || {
             drop(printing);
@@ -256,6 +275,21 @@ impl Session {
     }
 }
 
+/// Tells whoever is at the device that the session is over: by a helper of its
+/// own, as the session's has ended with it.
+async fn goodbye(stage: Arc<dyn Stage>, notice: ToldAtDevice) {
+    let started = spawn_blocking(move || {
+        let mut helper = stage.start(stage.console()?, 0, 0).ok()?;
+        pipe::write(&mut helper.to, &ViewerMessage::from(notice)).ok()?;
+        // What it could do is nobody's to know.
+        thread::spawn(move || while pipe::read::<DeviceMessage>(&mut helper.from).is_ok() {});
+        Some((helper.to, helper.guard))
+    });
+    let helper = started.await;
+    sleep(NOTICE).await;
+    drop(helper);
+}
+
 /// Carries both directions until the connection is lost or the session over.
 async fn talk(
     session: &Arc<Session>,
@@ -272,6 +306,7 @@ async fn talk(
         records,
         printing,
         known,
+        consent,
         ..
     } = parts;
     let (say, mut said) = mpsc::unbounded_channel();
@@ -279,12 +314,25 @@ async fn talk(
         let _ = say.send(message);
     });
     records.again();
+    // The viewer knows what this device can do.
+    let greeted = AtomicBool::new(false);
+    let mut permission = consent.permission();
+    // The server is told anew on each connection.
+    permission.mark_changed();
     let write = async {
         let mut sealer: Option<Sealer> = None;
         let mut ping = Instant::now() + HEARTBEAT_EVERY;
+        // Before the session may begin only the time goes out, and that it is
+        // waited.
+        let mut begins = consent.begins();
+        let mut begun = *begins.borrow_and_update();
         loop {
             let frame = tokio::select! {
                 biased;
+                Ok(()) = begins.changed(), if !begun => {
+                    begun = *begins.borrow_and_update();
+                    continue;
+                }
                 next = said.recv() => match next {
                     Some(Say::Joined(s)) => {
                         // What was meant for before is of no use now.
@@ -305,6 +353,8 @@ async fn talk(
                         sealer = None;
                         continue;
                     }
+                    Some(Say::Now(message)) if !begun && !is_harmless(&message) => continue,
+                    Some(Say::Abilities | Say::Switches) if !begun => continue,
                     Some(Say::Now(message)) => match sealer.as_mut().map(|s| s.seal(&message)) {
                         Some(Ok(frame)) => frame,
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
@@ -340,7 +390,7 @@ async fn talk(
                     }
                     None => return End::Lost,
                 },
-                seen = line.next_seen(), if sealer.is_some() => {
+                seen = line.next_seen(), if sealer.is_some() && begun => {
                     match sealer.as_mut().map(|s| s.seal(&DeviceMessage::from(seen))) {
                         Some(Ok(frame)) => frame,
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
@@ -353,7 +403,7 @@ async fn talk(
                     }
                     // What was copied has its turn behind the pictures.
                     let message = match message.body.take() {
-                        Some(device_message::Body::ClipboardPart(part)) => {
+                        Some(device_message::Body::ClipboardPart(part)) if begun => {
                             line.behind.send([Item::Clipboard(part)]);
                             continue;
                         }
@@ -362,10 +412,11 @@ async fn talk(
                             line.say(Say::Abilities);
                             continue;
                         }
-                        Some(device_message::Body::BlobPart(part)) => {
+                        Some(device_message::Body::BlobPart(part)) if begun => {
                             line.behind.send([Item::Blob(part)]);
                             continue;
                         }
+                        _ if !begun => continue,
                         body => {
                             message.body = body;
                             &mut message
@@ -390,8 +441,12 @@ async fn talk(
                     ping = Instant::now() + HEARTBEAT_EVERY;
                     Relay::from(Ping {}).to_frame()
                 }
+                Ok(()) = permission.changed() => {
+                    let Some(said) = permission.borrow_and_update().clone() else { continue };
+                    Relay::from(said).to_frame()
+                }
                 happened = records.next() => Relay::from(happened).to_frame(),
-                item = line.next_item(), if sealer.is_some() => {
+                item = line.next_item(), if sealer.is_some() && begun => {
                     match sealer.as_mut().map(|s| s.seal(&item.from_device())) {
                         Some(Ok(frame)) => frame,
                         Some(Err(e)) => return End::Over(Some(e.to_string())),
@@ -406,8 +461,6 @@ async fn talk(
     };
     let read = async {
         let mut opener: Option<Opener> = None;
-        // The viewer knows what this device can do.
-        let mut greeted = false;
         loop {
             let Ok(frame) = from.next().await else {
                 return End::Lost;
@@ -420,7 +473,7 @@ async fn talk(
                                 // Nobody has said that the one before is gone.
                                 helpers.pause();
                             }
-                            greeted = false;
+                            greeted.store(false, Ordering::Relaxed);
                             line.joined();
                             line.say(Say::Joined(sealer));
                         }
@@ -431,6 +484,10 @@ async fn talk(
                         line.behind.apart();
                         line.say(Say::Apart);
                         helpers.pause();
+                    }
+                    relay::Body::Restart(_) if !consent.has_begun() => {
+                        let why = "nobody has allowed the session yet";
+                        line.say(Say::Restarts(Err(why.into())));
                     }
                     relay::Body::Restart(restart) => {
                         let (session, line) = (session.clone(), line.clone());
@@ -456,7 +513,8 @@ async fn talk(
                     let message =
                         opened.and_then(|m| ViewerMessage::decode(m).map_err(|e| e.to_string()));
                     match message {
-                        Ok(message) => heard(parts, message, &mut greeted),
+                        Ok(message) if consent.has_begun() => heard(parts, message, &greeted),
+                        Ok(message) => heard_early(parts, message),
                         Err(e) => return End::Over(Some(e)),
                     }
                 }
@@ -465,15 +523,57 @@ async fn talk(
             }
         }
     };
+    // What the viewer wanted to see before it might, it still does. And it is
+    // told whenever somebody is asked.
+    let settle = async {
+        let (mut begins, mut asking) = (consent.begins(), consent.asking());
+        let mut waited = !*begins.borrow_and_update();
+        loop {
+            if *asking.borrow_and_update() {
+                line.say(Say::Now(waits()));
+            }
+            if waited && *begins.borrow_and_update() {
+                waited = false;
+                let start = helpers.start().clone();
+                if let Some(start) = start {
+                    greet(parts, &start, &greeted);
+                    helpers.look.notify_one();
+                }
+            }
+            let changed = tokio::select! {
+                changed = begins.changed() => changed,
+                changed = asking.changed() => changed,
+            };
+            if changed.is_err() {
+                return std::future::pending::<End>().await;
+            }
+        }
+    };
+    let mut over = consent.is_over();
     let end = tokio::select! {
+        biased;
+        Ok(over) = async { over.wait_for(Option::is_some).await.map(|o| o.clone()) } => {
+            End::Over(over.map(|o| o.reason))
+        }
         end = write => end,
+        end = settle => end,
         end = read => end,
         Ok(_) = policy.wait_for(|p| !allowed(p.as_ref())) => End::Over(Some(TURNED_OFF.into())),
     };
     if let End::Over(Some(reason)) = &end {
         let ended = Ended {
             reason: reason.clone(),
+            by_person: consent
+                .is_over()
+                .borrow()
+                .as_ref()
+                .is_some_and(|o| o.by_person),
         };
+        // Before that it learns what was answered.
+        let said = permission_said(consent);
+        for relay in said.into_iter().map(Relay::from) {
+            let _ = timeout(GOODBYE, to.send(relay.to_frame())).await;
+        }
         let _ = timeout(GOODBYE, to.send(Relay::from(ended).to_frame())).await;
     }
     to.close().await;
@@ -484,6 +584,11 @@ async fn talk(
     end
 }
 
+/// How it was answered, if anybody was asked.
+fn permission_said(consent: &Consent) -> Option<Permission> {
+    consent.permission().borrow().clone()
+}
+
 /// What a session works with, whatever becomes of its connection.
 struct Parts {
     credentials: Arc<Credentials>,
@@ -492,8 +597,8 @@ struct Parts {
     records: Arc<Records>,
     files: Files,
     printing: Printing,
-    /// Whose session it is.
-    user_name: String,
+    /// Whether it may begin, and what whoever is there is told.
+    consent: Arc<Consent>,
     /// What the device can do.
     known: Arc<Known>,
 }
@@ -547,7 +652,57 @@ impl Parts {
     }
 }
 
-fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
+/// What a viewer may learn before anybody has allowed the session.
+fn is_harmless(message: &DeviceMessage) -> bool {
+    use device_message::Body;
+    matches!(&message.body, Some(Body::Time(_) | Body::NoPicture(_)))
+}
+
+fn waits() -> DeviceMessage {
+    NoPicture {
+        reason: WAITS.into(),
+        asked: true,
+        over: false,
+    }
+    .into()
+}
+
+fn answer_time(line: &Line<Say>, asked_us: i64) {
+    let time = Time {
+        asked_us,
+        answered_us: now_us(),
+    };
+    line.say(Say::Now(time.into()));
+}
+
+/// Before the session may begin only what the viewer wants to see is noted;
+/// all else it says is as if it had not.
+fn heard_early(parts: &Parts, message: ViewerMessage) {
+    use viewer_message::Body;
+    match message.body {
+        Some(Body::TimeAsked(t)) => answer_time(&parts.line, t.asked_us),
+        Some(Body::StartStream(start)) => {
+            *parts.helpers.start() = Some(start);
+            if *parts.consent.asking().borrow() {
+                parts.line.say(Say::Now(waits()));
+            }
+        }
+        Some(Body::StoreCredentials(mut given) | Body::SignIn(mut given)) => wipe(&mut given),
+        _ => {}
+    }
+}
+
+/// The viewer is there, for the first time on this connection.
+fn greet(parts: &Parts, start: &StartStream, greeted: &AtomicBool) {
+    if start.counts_bulk && !greeted.swap(true, Ordering::Relaxed) {
+        parts.line.say(Say::Abilities);
+        parts.credentials(|_| Ok(None));
+        parts.line.behind.counted();
+        parts.printing.viewed();
+    }
+}
+
+fn heard(parts: &Parts, message: ViewerMessage, greeted: &AtomicBool) {
     use viewer_message::Body;
     let Parts {
         helpers,
@@ -558,13 +713,7 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
     } = parts;
     let receipt = line.taken.receipt(message.bulk_bytes());
     match message.body {
-        Some(Body::TimeAsked(t)) => {
-            let time = Time {
-                asked_us: t.asked_us,
-                answered_us: now_us(),
-            };
-            line.say(Say::Now(time.into()));
-        }
+        Some(Body::TimeAsked(t)) => answer_time(line, t.asked_us),
         Some(Body::SecureAttention(asked)) => {
             parts.used(What::SecureAttention);
             if helpers.stage.attention_is_keys() {
@@ -616,9 +765,11 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
             Ok(Some(What::CredentialsForgotten))
         }),
         Some(Body::SendCredentials(_)) => {
-            let current = helpers.current.lock().unwrap_or_else(|p| p.into_inner());
-            let helper = current.as_ref().map(|c| c.tell.clone());
-            drop(current);
+            let helper = helpers
+                .now()
+                .as_ref()
+                .filter(|c| c.is_open)
+                .map(|c| c.tell.clone());
             parts.credentials(move |c| {
                 let body = Some(Body::SignIn(c.open()?));
                 let told = helper.and_then(|h| h.send(ViewerMessage { body }).ok());
@@ -628,7 +779,7 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
         }
         Some(Body::ShareStarted(started)) => {
             let started = ShareStarted {
-                by: parts.user_name.clone(),
+                by: parts.consent.who().to_owned(),
                 ..started
             };
             helpers.shares(Some(started.clone()));
@@ -642,17 +793,13 @@ fn heard(parts: &Parts, message: ViewerMessage, greeted: &mut bool) {
         Some(Body::PrintedArrived(printed)) => printing.arrived(printed.number),
         // Not a viewer's to say.
         Some(Body::SignIn(mut given)) => wipe(&mut given),
+        Some(Body::ToldAtDevice(_)) => {}
         // An empty message has a meaning of its own between us and the helper.
         None => {}
         Some(body) => {
             if let Body::StartStream(start) = &body {
-                if start.counts_bulk && !std::mem::replace(greeted, true) {
-                    line.say(Say::Abilities);
-                    parts.credentials(|_| Ok(None));
-                    line.behind.counted();
-                    printing.viewed();
-                }
-                *helpers.start.lock().unwrap_or_else(|p| p.into_inner()) = Some(start.clone());
+                greet(parts, start, greeted);
+                *helpers.start() = Some(start.clone());
                 let session = start.windows_session;
                 helpers.wanted.store(session, Ordering::Relaxed);
                 helpers.look.notify_one();
@@ -674,6 +821,8 @@ const LAST_WORDS: Duration = Duration::from_secs(2);
 struct Current {
     session: u32,
     tell: blocking::Sender<ViewerMessage>,
+    /// What the viewer says is for it: nobody there is still to allow that.
+    is_open: bool,
     _guard: Box<dyn Send>,
 }
 
@@ -727,13 +876,14 @@ impl Switched {
 struct Helpers {
     stage: Arc<dyn Stage>,
     output: mpsc::Sender<DeviceMessage>,
+    consent: Arc<Consent>,
     current: Mutex<Option<Current>>,
     /// What the viewer wants to see, for the next helper.
     start: Mutex<Option<StartStream>>,
     /// The logon session the viewer chose; 0: the console's.
     wanted: AtomicU32,
-    /// The viewer said something: look at once.
-    look: Notify,
+    /// The viewer or whoever is at the device said something: look at once.
+    look: Arc<Notify>,
     /// The logon session that was made visible for this, to be left again.
     entered: Mutex<Option<u32>>,
     switches: Mutex<Switched>,
@@ -749,14 +899,19 @@ struct Helpers {
 }
 
 impl Helpers {
-    fn new(stage: Arc<dyn Stage>, output: mpsc::Sender<DeviceMessage>) -> Self {
+    fn new(
+        stage: Arc<dyn Stage>,
+        output: mpsc::Sender<DeviceMessage>,
+        consent: Arc<Consent>,
+    ) -> Self {
         Self {
             stage,
             output,
+            consent,
             current: Mutex::new(None),
             start: Mutex::new(None),
             wanted: AtomicU32::new(0),
-            look: Notify::new(),
+            look: Arc::default(),
             entered: Mutex::new(None),
             switches: Mutex::default(),
             last_switches: Mutex::default(),
@@ -766,9 +921,16 @@ impl Helpers {
         }
     }
 
+    fn now(&self) -> MutexGuard<'_, Option<Current>> {
+        self.current.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn start(&self) -> MutexGuard<'_, Option<StartStream>> {
+        self.start.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     fn tell(&self, message: ViewerMessage) {
-        let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(helper) = &*current {
+        if let Some(helper) = self.now().as_ref().filter(|h| h.is_open) {
             // One that has ended is replaced soon.
             let _ = helper.tell.send(message);
         }
@@ -776,9 +938,8 @@ impl Helpers {
 
     /// Nobody is watching for now.
     fn pause(&self) {
-        *self.start.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(helper) = &*current {
+        *self.start() = None;
+        if let Some(helper) = self.now().as_ref().filter(|h| h.is_open) {
             self.pausing.fetch_add(1, Ordering::Relaxed);
             let _ = helper.tell.send(ViewerMessage { body: None });
         }
@@ -951,6 +1112,8 @@ impl Helpers {
         let mut all = Vec::new();
         let mut listed: Option<Instant> = None;
         let mut told: Option<LogonSessions> = None;
+        // How it stood when which helper was told so.
+        let mut stood = (0, Stand::Closed);
         loop {
             tokio::select! {
                 _ = look.tick() => {}
@@ -963,7 +1126,7 @@ impl Helpers {
                         continue;
                     }
                     tracing::info!("the helper has ended");
-                    self.current.lock().unwrap_or_else(|p| p.into_inner()).take();
+                    self.now().take();
                     again = Instant::now() + HELP_AGAIN;
                     // One that keeps failing is not started all the time.
                     failures.push_back(Instant::now());
@@ -980,16 +1143,26 @@ impl Helpers {
             let Some(session) = self.place(&all).await else {
                 continue;
             };
-            let running = {
-                let current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-                current.as_ref().map(|c| c.session)
-            };
-            if self
-                .start
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .is_some()
-            {
+            let stand = self.stand(session).await;
+            match stand {
+                Stand::Open | Stand::Asks => {}
+                // Whoever holds the session ends it.
+                Stand::Over | Stand::Closed => {
+                    self.now().take();
+                    continue;
+                }
+                Stand::Elsewhere => {
+                    self.now().take();
+                    self.wanted.store(0, Ordering::Relaxed);
+                    self.leave().await;
+                    let text = "That logon session is not shown: nobody there allowed it.".into();
+                    let _ = self.output.send(Notice { text }.into()).await;
+                    self.look.notify_one();
+                    continue;
+                }
+            }
+            let running = self.now().as_ref().map(|c| c.session);
+            if self.consent.has_begun() && self.start().is_some() {
                 let now = LogonSessions {
                     sessions: all.clone(),
                     shown: session,
@@ -998,19 +1171,22 @@ impl Helpers {
                     told = Some(now);
                 }
             }
-            if running == Some(session) || Instant::now() < again {
+            if running == Some(session) {
+                // Or it is settled now whether it may be shown.
+                if stood != (generation, stand) {
+                    self.brief(stand);
+                    stood = (generation, stand);
+                }
+                continue;
+            }
+            if Instant::now() < again {
                 continue;
             }
             if running.is_some() {
                 tracing::info!(session, "another logon session is shown");
                 // The one before has said all it will before the next begins:
                 // pictures of both in pieces could not be put together.
-                drop(
-                    self.current
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .take(),
-                );
+                drop(self.now().take());
                 let last = async { while end.recv().await.is_some_and(|w| w != generation) {} };
                 if timeout(LAST_WORDS, last).await.is_err() {
                     tracing::warn!("the helper before does not end");
@@ -1022,12 +1198,63 @@ impl Helpers {
                 self.dropped.load(Ordering::Relaxed),
             );
             match self.stage.start(session, sent, dropped) {
-                Ok(helper) => self.take(helper, session, generation, ended.clone()),
+                Ok(helper) => {
+                    self.take(helper, session, generation, ended.clone());
+                    self.brief(stand);
+                    stood = (generation, stand);
+                }
                 Err(error) => {
                     tracing::warn!(%error, "cannot start a helper");
                     again = Instant::now() + HELP_AGAIN;
                 }
             }
+        }
+    }
+
+    /// Whether this logon session may be shown now.
+    async fn stand(&self, session: u32) -> Stand {
+        let chose = self.wanted.load(Ordering::Relaxed) == session;
+        let person = if self.consent.wonders(session) {
+            let stage = self.stage.clone();
+            spawn_blocking(move || stage.person(session)).await
+        } else {
+            Ok(Person::default())
+        };
+        let person = person.unwrap_or_default();
+        self.consent.stand(session, chose, || person)
+    }
+
+    /// Tells the helper what it is there for: to ask whoever is there, or to
+    /// show the screen.
+    fn brief(&self, stand: Stand) {
+        let mut current = self.now();
+        let Some(helper) = &mut *current else { return };
+        if stand == Stand::Asks {
+            helper.is_open = false;
+            if let Some(question) = self.consent.question() {
+                let _ = helper.tell.send(question.into());
+            }
+            return;
+        }
+        helper.is_open = true;
+        let _ = helper.tell.send(self.consent.present().into());
+        if let Some(notice) = self.consent.first_notice() {
+            let _ = helper.tell.send(notice.into());
+        }
+        // What was switched on or off before stays so, and is confirmed again.
+        for (switch, on) in &self.switches().wanted {
+            let set = SetSwitch {
+                switch: (*switch).into(),
+                on: *on,
+            };
+            let _ = helper.tell.send(set.into());
+        }
+        if let Some(start) = self.start().clone() {
+            let _ = helper.tell.send(start.into());
+        }
+        if let Some(shared) = self.switches().shared.clone() {
+            let again = true;
+            let _ = helper.tell.send(ShareStarted { again, ..shared }.into());
         }
     }
 
@@ -1047,12 +1274,30 @@ impl Helpers {
             }
         });
         let (output, stage) = (self.output.clone(), self.stage.clone());
+        let (consent, look) = (self.consent.clone(), self.look.clone());
         thread::spawn(move || {
             while let Ok(message) = pipe::read::<DeviceMessage>(&mut helper.from) {
-                // Nobody else's to know.
-                if let Some(device_message::Body::RestoreToken(said)) = &message.body {
-                    stage.remember(session, &said.token);
-                    continue;
+                match &message.body {
+                    // Nobody else's to know.
+                    Some(device_message::Body::RestoreToken(said)) => {
+                        stage.remember(session, &said.token);
+                        continue;
+                    }
+                    Some(device_message::Body::AtDeviceTold(told)) => {
+                        match told.what {
+                            Some(at_device_told::What::Allowed(allowed)) => {
+                                consent.answered(allowed);
+                            }
+                            Some(at_device_told::What::Ended(true)) => consent.ended(),
+                            _ => {}
+                        }
+                        look.notify_one();
+                        continue;
+                    }
+                    Some(device_message::Body::Abilities(_)) => {}
+                    // One that asks has nothing else to say to a viewer.
+                    _ if !consent.is_open() => continue,
+                    _ => {}
                 }
                 if output.blocking_send(message).is_err() {
                     return;
@@ -1060,30 +1305,14 @@ impl Helpers {
             }
             let _ = ended.send(generation);
         });
-        // Held until this one is there: what the viewer says meanwhile is either
-        // remembered already, or waits to be told to it.
-        let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
-        // What was switched on or off before stays so, and is confirmed again.
-        for (switch, on) in &self.switches().wanted {
-            let set = SetSwitch {
-                switch: (*switch).into(),
-                on: *on,
-            };
-            let _ = tell.send(set.into());
-        }
-        let start = self.start.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        if let Some(start) = start {
-            let _ = tell.send(start.into());
-        }
-        if let Some(shared) = self.switches().shared.clone() {
-            let again = true;
-            let _ = tell.send(ShareStarted { again, ..shared }.into());
-        }
+        let mut current = self.now();
         // This one was not told to pause.
         self.pausing.store(0, Ordering::Relaxed);
         *current = Some(Current {
             session,
             tell,
+            // It is told what matters by `brief`, and all else after that.
+            is_open: false,
             _guard: helper.guard,
         });
     }
@@ -1112,13 +1341,20 @@ mod tests {
         }))
     }
 
+    /// Nobody is asked.
+    fn open() -> Arc<Consent> {
+        let state = std::env::temp_dir();
+        Arc::new(Consent::new(None, "Alex", "one", 0, &state))
+    }
+
     #[test]
     fn pictures_from_before_a_pause_are_left_out() {
-        let helpers = Helpers::new(Arc::new(stage()), mpsc::channel(1).0);
+        let helpers = Helpers::new(Arc::new(stage()), mpsc::channel(1).0, open());
         let (tell, told) = blocking::channel();
         *helpers.current.lock().unwrap() = Some(Current {
             session: 1,
             tell,
+            is_open: true,
             _guard: Box::new(()),
         });
         let part = DeviceMessage::from(wire::remote::FramePart::default());
@@ -1143,7 +1379,7 @@ mod tests {
     #[tokio::test]
     async fn a_notice_waits_for_room() {
         let (output, mut shown) = mpsc::channel(1);
-        let helpers = Helpers::new(Arc::new(stage()), output);
+        let helpers = Helpers::new(Arc::new(stage()), output, open());
         assert!(helpers.say(Notice {
             text: "full".into()
         }));

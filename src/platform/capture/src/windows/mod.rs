@@ -12,6 +12,7 @@ mod cursor;
 mod device;
 mod duplication;
 mod gdi;
+pub mod panel;
 mod shared;
 
 use windows::{

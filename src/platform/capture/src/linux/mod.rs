@@ -10,6 +10,7 @@ mod cast;
 mod chosen;
 mod lit;
 mod memory;
+pub mod panel;
 mod pipewire;
 mod pod;
 mod server;

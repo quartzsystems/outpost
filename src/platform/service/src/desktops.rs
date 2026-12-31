@@ -107,6 +107,19 @@ pub fn at_console() -> io::Result<u32> {
     Ok(fs::metadata("/dev/console")?.uid())
 }
 
+/// Whether the screen of whoever is at the console is locked. Only the system's
+/// own list of devices tells that to a program outside of their session.
+pub fn is_locked() -> bool {
+    let asked = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-n", "Root", "-d1"])
+        .stdin(std::process::Stdio::null())
+        .output();
+    asked.is_ok_and(|said| {
+        let said = String::from_utf8_lossy(&said.stdout);
+        said.contains("\"IOConsoleLocked\" = Yes")
+    })
+}
+
 /// An account of this Mac.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {

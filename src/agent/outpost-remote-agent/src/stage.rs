@@ -19,6 +19,7 @@ use wire::{
 };
 
 use crate::{
+    consent::Person,
     helper,
     kit::{Kit, listed},
     printing::{Printed, Printer},
@@ -33,7 +34,7 @@ pub struct Helper {
 }
 
 /// What of a session the service does or knows of, see [`Stage::can`].
-pub const SERVICES: [Can; 8] = [
+pub const SERVICES: [Can; 9] = [
     Can::SecureAttention,
     Can::LockScreen,
     Can::Restart,
@@ -42,6 +43,7 @@ pub const SERVICES: [Can; 8] = [
     Can::Print,
     Can::LogonSessions,
     Can::Files,
+    Can::AskPermission,
 ];
 
 pub trait Stage: Send + Sync {
@@ -50,6 +52,9 @@ pub trait Stage: Send + Sync {
     fn console(&self) -> Option<u32>;
     /// That one, and all that people are signed in to.
     fn sessions(&self) -> Vec<LogonSession>;
+    /// Who is signed in to one, and whether their screen is locked. It may take
+    /// a while.
+    fn person(&self, session: u32) -> Person;
     /// Makes one that nobody sees such that it can be shown. An error is for
     /// the person at the viewer.
     fn enter(&self, session: u32) -> Result<(), String>;
@@ -110,6 +115,7 @@ pub trait Stage: Send + Sync {
 #[derive(Clone)]
 pub struct PretendSession {
     pub about: LogonSession,
+    pub is_locked: bool,
     pub kit: Arc<dyn Kit>,
 }
 
@@ -198,7 +204,11 @@ impl InProcess {
             unavailable: String::new(),
         };
         Self(
-            Arc::new(Mutex::new(vec![PretendSession { about, kit }])),
+            Arc::new(Mutex::new(vec![PretendSession {
+                about,
+                is_locked: false,
+                kit,
+            }])),
             Arc::default(),
             Arc::default(),
             Arc::default(),
@@ -247,6 +257,15 @@ impl Stage for InProcess {
 
     fn sessions(&self) -> Vec<LogonSession> {
         self.all().iter().map(|s| s.about.clone()).collect()
+    }
+
+    fn person(&self, session: u32) -> Person {
+        let all = self.all();
+        let there = all.iter().find(|s| s.about.id == session);
+        there.map_or_else(Person::default, |s| Person {
+            name: s.about.user.clone(),
+            is_locked: s.is_locked,
+        })
     }
 
     fn enter(&self, session: u32) -> Result<(), String> {
@@ -360,6 +379,10 @@ impl Stage for NoScreen {
 
     fn sessions(&self) -> Vec<LogonSession> {
         Vec::new()
+    }
+
+    fn person(&self, _session: u32) -> Person {
+        Person::default()
     }
 
     fn enter(&self, _session: u32) -> Result<(), String> {

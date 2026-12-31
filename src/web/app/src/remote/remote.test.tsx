@@ -45,6 +45,11 @@ function session(over: Partial<RemoteSessionView> = {}): RemoteSessionView {
     lacks_h264: "",
     encoder: "",
     capture: "",
+    asked_at: null,
+    answer: null,
+    answered_at: null,
+    asked_person: "",
+    ended_by_person: false,
     ...over,
   };
 }
@@ -343,6 +348,35 @@ describe("Remote Sessions", () => {
     expect(table.getByText("Waiting for the device")).toBeTruthy();
   });
 
+  it("says that the person at the device is asked, and what they answered", async () => {
+    const asked = { ...session(), asked_at: "2026-03-04T05:06:01Z", asked_person: "anna" };
+    all = [asked, OVER];
+    respondWith("GET", "/api/v1/remote/sessions/{id}", () =>
+      result(200, {
+        ...asked,
+        answer: "allowed",
+        answered_at: "2026-03-04T05:06:09Z",
+        ended_at: "2026-03-04T05:07:00Z",
+        end_reason: "The person at the device ended the session",
+        ended_by_person: true,
+        events: [used(1, "permission", { on: false }), used(2, "permission", { on: true })],
+      }),
+    );
+    const { user, table } = await openTab();
+    expect(table.getByText("Waiting for the person at the device")).toBeTruthy();
+    await user.click(table.getByRole("link", { name: "Grace Hopper" }));
+    const about = within(await screen.findByRole("region", { name: "About" }));
+    expect(about.getByText("Allowed")).toBeTruthy();
+    expect(about.getByText("anna")).toBeTruthy();
+    expect(about.getByText("The person at the device ended the session")).toBeTruthy();
+    expect(about.getByText("The person at the device")).toBeTruthy();
+    const rows = within(screen.getByRole("table", { name: "What was used" })).getAllByRole("row");
+    expect(rows.slice(1).map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/Permission for another logon sessionNot allowed$/),
+      expect.stringMatching(/Permission for another logon sessionAllowed$/),
+    ]);
+  });
+
   it("says once how a device without H.264 gets it", async () => {
     const own = { ...OVER, codec: "tiles", lacks_h264: "device" };
     all = [session(), own, { ...own, id: "0192f0c4-0000-7000-8000-0000000000e9" }];
@@ -379,6 +413,7 @@ describe("Remote Sessions", () => {
     const about = within(await screen.findByRole("region", { name: "About" }));
     expect(about.getByText("The viewer was closed")).toBeTruthy();
     expect(about.getByText("Through the server")).toBeTruthy();
+    expect(about.getByText("Not asked for")).toBeTruthy();
     expect(about.getAllByText("Outpost Tiles")).toHaveLength(2);
     const rows = within(screen.getByRole("table", { name: "What was used" })).getAllByRole("row");
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([

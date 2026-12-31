@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use capture::{Bitmap, Device, Display, Error, Source};
+use capture::{Bitmap, Device, Display, Error, Source, panel::Card};
 use input::{
     Input,
     below::Below,
@@ -22,7 +22,7 @@ use wire::remote::Can;
 use super::NO_ACCESSIBILITY;
 use crate::{
     abilities::sentence,
-    kit::{Board, Closed, Kit, Lost},
+    kit::{Board, Closed, Kit, Lost, Pressed, Showing},
 };
 
 #[derive(Default)]
@@ -133,6 +133,14 @@ impl Kit for Screen {
     fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
         let board = capture::Board::open(title, closed).map_err(|e| e.to_string())?;
         Ok(Box::new(board))
+    }
+
+    fn panel(&self, card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        crate::console::panel(card, pressed)
+    }
+
+    fn meets(&self) -> bool {
+        true
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

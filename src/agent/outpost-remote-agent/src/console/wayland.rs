@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use capture::{Cast, Device, Display, Error, Seen, Source};
+use capture::{Cast, Device, Display, Error, Seen, Source, panel::Card};
 use input::{
     Act, Input, Through,
     below::Below,
@@ -25,7 +25,7 @@ use video::{Encoder, Settings};
 use wire::remote::Can;
 
 use super::linux::Screen as X11;
-use crate::kit::{Board, Closed, Kit, Lost, Missing, Tell, Told};
+use crate::kit::{Board, Closed, Kit, Lost, Missing, Pressed, Showing, Tell, Told};
 
 /// The service hands over what was remembered in this.
 pub const TOKEN: &str = "OUTPOST_RESTORE_TOKEN";
@@ -333,6 +333,14 @@ impl Kit for Screen {
 
     fn board(&self, title: &str, closed: Closed) -> Result<Box<dyn Board>, String> {
         X11.board(title, closed)
+    }
+
+    fn panel(&self, card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+        X11.panel(card, pressed)
+    }
+
+    fn meets(&self) -> bool {
+        true
     }
 
     fn prompts(&self) -> Box<dyn Prompts> {

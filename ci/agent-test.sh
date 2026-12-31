@@ -1177,6 +1177,8 @@ remote_sessions_linux() {
   grep -q "Checked  *0 wrong, 0 lost" "$work/session" || fail "not every picture was right"
   wait_for 45 "/remote/devices/$id/sessions" '.items[0].ended_at != null' "it has ended"
 
+  asks_first
+
   say "without its login manager"
   systemctl stop lightdm
   desktop_is 30 '.remote_desktop.state != "ready"' "it cannot be shown any more"
@@ -1431,8 +1433,40 @@ remote_sessions() {
   say "a file dropped onto a folder's window"
   drop_on_explorer
 
+  asks_first
+
   say "without a session"
   without_a_session
+}
+
+# With a question at the device that nobody answers: into Deny there is no
+# session, into Allow there is one. A real mouse answers it in the agent's tests.
+asks_first() {
+  local viewer="$work/outpost-viewer" answer policy link
+  [ "$system" != windows ] || viewer="$viewer.exe"
+  for answer in deny allow; do
+    say "a session that somebody at the device is asked for, and nobody answers: $answer"
+    policy="$(call POST /rmm/policies "$(jq -nc --arg answer "$answer" '{ kind: "communicator", name: "Asks, then \($answer)",
+      description: "", tray: { show: false, name: "{company} Help", about: true, contact: false, contact_text: "",
+        links: [], session_status: true },
+      sessions: { ask: "always", wait_seconds: 10, unanswered: $answer, message: "Please save.", notify_start: true,
+        show_who: true, banner: true, may_end: true, notify_end: true } }')" | jq -r .id)"
+    use_package "$(call POST /rmm/packages "$(jq -nc --arg policy "$policy" --arg answer "$answer" '{ name: "Asks, then \($answer)",
+      description: "", endpoint_policy_id: null, desktop_policy_id: null, server_policy_id: null,
+      communicator_policy_id: $policy }')" | jq .id)"
+    link="$(call POST "/remote/devices/$id/sessions" '{}' | jq -r .link | tr -d '\r')"
+    HOME="$work/home" "$viewer" "$link" --headless --pattern 1280x720 --pictures 30 --seconds 40 > "$work/session" || true
+    cat "$work/session"
+    wait_for 45 "/remote/devices/$id/sessions" '.items[0] | .ended_at != null and .asked_at != null and
+      .answer == "unanswered" and .ended_by_person == false' "that nobody answered is on record"
+    if [ "$answer" = deny ]; then
+      grep -q "Nobody at the device answered" "$work/session" || fail "the viewer does not say why"
+      ! grep -qE "^Checked +[1-9]" "$work/session" || fail "it was shown something"
+    else
+      grep -q "Checked  *0 wrong, 0 lost" "$work/session" || fail "there was no session"
+    fi
+  done
+  use_package null
 }
 
 # The menu of the icon in Windows' taskbar, a line for each entry, as it is
@@ -1522,7 +1556,7 @@ trays_run() {
   if [ "$system" = windows ]; then
     # shellcheck disable=SC2016
     powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process -Filter "Name = `"outpost-tray.exe`"" |
-      ForEach-Object { (Invoke-CimMethod $_ GetOwner).User }' | tr -d '\r'
+      ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }' | tr -d '\r'
   else
     # On Linux one of root has those of everybody.
     ps -axo user=,args= | awk '$2 ~ /\/outpost-tray$/ && $3 == "" { print $1 }'

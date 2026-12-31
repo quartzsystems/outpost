@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update remote_sessions\n         set ended_at = now(), waiting_since = null, end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4,\n             ended_by_person = $5\n         where id = $1 and ended_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "433eeb6e78871522946e9a85245b8154d8ff6188d7d3600999aa5e61c5aaa67e"
+}

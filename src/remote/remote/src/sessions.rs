@@ -28,7 +28,10 @@ use http::{
     devices::{authorize_in, no_such_device, readable},
     extract::{Path, Query},
 };
-use model::{AgentKind, CompanyId, DeviceId, OffsetDateTime, RemoteSessionId, UserId};
+use model::{
+    AgentKind, AskPermission, CommunicatorSettings, CompanyId, DeviceId, OffsetDateTime,
+    RemoteSessionId, Unanswered, UserId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use signing::Role;
@@ -41,7 +44,8 @@ use uuid::Uuid;
 use wire::{
     AgentMessage, HANDSHAKE_LIMIT, agent_message,
     remote::{
-        Ended, Frame, MAX_FRAME_BYTES, Relay, UpdateFirst, ViewerHello, relay, viewer_hello::Who,
+        AtDevice, Ended, Frame, MAX_FRAME_BYTES, Relay, UpdateFirst, ViewerHello, at_device::Ask,
+        relay, viewer_hello::Who,
     },
 };
 
@@ -240,6 +244,21 @@ pub struct RemoteSessionView {
     /// What the device encoded and captured with; empty until it has said.
     pub encoder: String,
     pub capture: String,
+    /// When whoever was at the device was asked whether they allow it; null if
+    /// nobody was.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub asked_at: Option<OffsetDateTime>,
+    /// `allowed`, `denied` or `unanswered`; null until that is settled.
+    #[schema(required = true)]
+    pub answer: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub answered_at: Option<OffsetDateTime>,
+    /// Who was signed in at the device then; empty: nobody.
+    pub asked_person: String,
+    /// Whether somebody at the device ended the session.
+    pub ended_by_person: bool,
 }
 
 impl From<db::remote_sessions::Session> for RemoteSessionView {
@@ -264,6 +283,11 @@ impl From<db::remote_sessions::Session> for RemoteSessionView {
             lacks_h264: s.lacks_h264,
             encoder: s.encoder,
             capture: s.capture,
+            asked_at: s.asked_at,
+            answer: s.answer,
+            answered_at: s.answered_at,
+            asked_person: s.asked_person,
+            ended_by_person: s.ended_by_person,
         }
     }
 }
@@ -278,7 +302,8 @@ pub struct RemoteSessionEvent {
     /// `share_clipboard`, `secure_attention`, `lock_screen`, `type_clipboard`, `restart`,
     /// `restart_safe_mode`, `returned` (the device, after a restart), `printing`,
     /// `printed`, `sound`, `share_screen`, `screenshot`, `transfer`,
-    /// `credentials_stored`, `credentials_sent` or `credentials_forgotten`.
+    /// `credentials_stored`, `credentials_sent`, `credentials_forgotten` or
+    /// `permission` (asked again, for another logon session on the device).
     pub what: String,
     /// On or off, for what can be switched.
     #[schema(required = true)]
@@ -405,6 +430,54 @@ pub async fn turned_off(
         .map(|p| p.name))
 }
 
+/// What whoever is at the device is asked and told, by its Communicator policy;
+/// `None` without one.
+pub async fn at_device(
+    conn: &mut db::PgConnection,
+    device: DeviceId,
+) -> Result<Option<AtDevice>, db::Error> {
+    let (of, policies) = db::communicators::of_devices(conn, &[device]).await?;
+    let found = of
+        .first()
+        .and_then(|of| Some((of, policies.get(&of.policy?)?)));
+    Ok(found.map(|(of, policy)| {
+        let CommunicatorSettings { tray, sessions, .. } = &policy.settings;
+        AtDevice {
+            ask: match sessions.ask {
+                AskPermission::Never => Ask::Never,
+                AskPermission::SignedIn => Ask::SignedIn,
+                AskPermission::Always => Ask::Always,
+            }
+            .into(),
+            wait_seconds: sessions.wait_seconds,
+            allow_unanswered: sessions.unanswered == Unanswered::Allow,
+            support: tray.name_for(&of.company, of.device_name()),
+            message: sessions.message.clone(),
+            notify_start: sessions.notify_start,
+            show_who: sessions.show_who,
+            banner: sessions.banner,
+            may_end: sessions.may_end,
+            notify_end: sessions.notify_end,
+        }
+    }))
+}
+
+pub const TOO_OLD_TO_ASK: &str = "Needs a newer agent to ask for permission";
+
+/// Whether the device would have to ask, and its agent does not know how: it
+/// would begin the session as if nobody had to be asked.
+pub async fn cannot_ask(
+    conn: &mut db::PgConnection,
+    device: DeviceId,
+    says: Option<&AtDevice>,
+) -> Result<bool, db::Error> {
+    if says.is_none_or(|s| s.ask() == Ask::Never) {
+        return Ok(false);
+    }
+    let abilities = db::remote_desktops::abilities(conn, device).await?;
+    Ok(!abilities.iter().any(|a| a.can == "ask_permission"))
+}
+
 /// Start a remote desktop session with a device that is online. Open
 /// the link it answers with to have the viewer join.
 #[utoipa::path(
@@ -422,7 +495,8 @@ pub async fn turned_off(
             body = Problem, content_type = "application/problem+json"),
         (status = CONFLICT,
             description = "Its screen cannot be shown (`not_possible`), its policy has Remote \
-                Access off (`remote_access_off`), its remote agent is offline (`offline`), \
+                Access off (`remote_access_off`), its remote agent is offline (`offline`) or \
+                too old to ask for permission as its policy wants (`needs_newer_agent`), \
                 somebody has a session with it (`in_use`), or this server has no https:// \
                 site URL (`site_url_required`)",
             body = Problem, content_type = "application/problem+json"),
@@ -459,6 +533,13 @@ pub async fn create(
         return Err(ApiError::conflict(
             "offline",
             "The device's remote agent is offline.",
+        ));
+    }
+    let says = at_device(&mut conn, device.id).await?;
+    if cannot_ask(&mut conn, device.id, says.as_ref()).await? {
+        return Err(ApiError::conflict(
+            "needs_newer_agent",
+            format!("{TOO_OLD_TO_ASK}."),
         ));
     }
     let site_url = db::settings::branding(&mut *conn).await?.site_url;
@@ -796,6 +877,7 @@ async fn turn_away(mut socket: WebSocket, reason: &str) {
     let _ = timeout(Duration::from_secs(5), async {
         let ended = Ended {
             reason: reason.to_owned(),
+            by_person: false,
         };
         if socket.send(frame(ended)).await.is_ok()
             && socket.send(Message::Close(None)).await.is_ok()

@@ -34,6 +34,15 @@ pub struct Session {
     pub capture: String,
     /// `device` or `viewer`, whichever has no H.264; else empty.
     pub lacks_h264: String,
+    /// When whoever was at the device was asked; `None`: nobody was.
+    pub asked_at: Option<OffsetDateTime>,
+    /// `allowed`, `denied` or `unanswered`.
+    pub answer: Option<String>,
+    pub answered_at: Option<OffsetDateTime>,
+    /// Who was signed in there then; empty: nobody.
+    pub asked_person: String,
+    /// Whether somebody at the device ended it.
+    pub ended_by_person: bool,
 }
 
 /// `Conflict` if the device has one already.
@@ -98,6 +107,8 @@ pub struct Outcome {
     pub reason: String,
     pub bytes_to_viewer: i64,
     pub bytes_to_device: i64,
+    /// Whether somebody at the device ended it.
+    pub by_person: bool,
 }
 
 /// What the pictures of a session are made with, as the device says.
@@ -127,6 +138,45 @@ pub async fn about<'e>(
     .execute(ex)
     .await?;
     Ok(())
+}
+
+/// Somebody at the device is asked whether they allow the session.
+pub async fn asked<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    person: &str,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "update remote_sessions set asked_at = now(), asked_person = $2
+         where id = $1 and asked_at is null",
+        id.as_uuid(),
+        person,
+    )
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
+/// That is settled. `false` if it was before: this was about another logon
+/// session.
+pub async fn answered<'e>(
+    ex: impl PgExecutor<'e>,
+    id: RemoteSessionId,
+    person: &str,
+    answer: &str,
+) -> Result<bool, Error> {
+    let done = sqlx::query!(
+        "update remote_sessions
+         set asked_at = coalesce(asked_at, now()), answer = $3, answered_at = now(),
+             asked_person = $2
+         where id = $1 and answer is null",
+        id.as_uuid(),
+        person,
+        answer,
+    )
+    .execute(ex)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Something that was used in a session, or went from one side to the other.
@@ -318,12 +368,14 @@ pub async fn ended<'e>(
 ) -> Result<(), Error> {
     sqlx::query!(
         "update remote_sessions
-         set ended_at = now(), waiting_since = null, end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4
+         set ended_at = now(), waiting_since = null, end_reason = $2, bytes_to_viewer = $3, bytes_to_device = $4,
+             ended_by_person = $5
          where id = $1 and ended_at is null",
         id.as_uuid(),
         o.reason,
         o.bytes_to_viewer,
         o.bytes_to_device,
+        o.by_person,
     )
     .execute(ex)
     .await?;
@@ -352,7 +404,8 @@ pub async fn find<'e>(
         r#"select s.id, s.device_id, s.company_id, s.user_id, host(s.ip) as ip,
                   btrim(u.first_name || ' ' || u.last_name) as "user_name!", s.created_at,
                   s.started_at, s.waiting_since, s.ended_at, s.end_reason, s.bytes_to_viewer, s.bytes_to_device,
-                  s.path, s.codec, s.encoder, s.capture, s.lacks_h264
+                  s.path, s.codec, s.encoder, s.capture, s.lacks_h264, s.asked_at, s.answer,
+                  s.answered_at, s.asked_person, s.ended_by_person
            from remote_sessions s join users u on u.id = s.user_id
            where ($1::uuid is null or s.id = $1) and ($2::uuid is null or s.device_id = $2)
              and ($3::uuid[] is null or s.company_id = any($3))
@@ -383,6 +436,11 @@ pub async fn find<'e>(
         encoder: r.encoder,
         capture: r.capture,
         lacks_h264: r.lacks_h264,
+        asked_at: r.asked_at,
+        answer: r.answer,
+        answered_at: r.answered_at,
+        asked_person: r.asked_person,
+        ended_by_person: r.ended_by_person,
     })
     .collect())
 }

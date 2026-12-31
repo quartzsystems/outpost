@@ -32,6 +32,7 @@ use wire::remote::{
 };
 
 use crate::{
+    at_device::AtDevice,
     credentials::wipe,
     kit::{Kit, Told, abilities},
     outgoing::Outgoing,
@@ -161,10 +162,12 @@ pub fn run(
         let director = Director::new(kit, out, origins.clone(), order.clone());
         thread::spawn(move || director.run(&orders))
     };
+    let at_device = Arc::new(AtDevice::new(kit.clone(), out.clone()));
     let (act, acts) = mpsc::channel();
     let quiet = kit.clone();
     let actor = {
         let (out, order, again) = (out.clone(), order.clone(), act.clone());
+        let at_device = at_device.clone();
         thread::spawn(move || {
             Actor {
                 hands: Hands::new(kit.input()),
@@ -180,17 +183,25 @@ pub fn run(
                 typed: Instant::now(),
                 keys: VecDeque::new(),
                 looking: Arc::default(),
+                at_device,
+                covered: false,
             }
             .run(&acts);
         })
     };
     while let Ok(message) = pipe::read::<ViewerMessage>(&mut from) {
+        // Whatever else is being done: somebody may be waiting for it.
+        if let Some(Body::ToldAtDevice(told)) = message.body {
+            at_device.hear(told);
+            continue;
+        }
         if act.send(Do::Message(message, now_us())).is_err() {
             break;
         }
     }
     let _ = act.send(Do::End);
     let _ = actor.join();
+    drop(at_device);
     let _ = order.send(Order::End);
     let _ = director.join();
     // The kit has a way to ask the teller, which ends once nobody does.
@@ -221,6 +232,9 @@ struct Actor {
     keys: VecDeque<(Body, i64)>,
     /// Somebody is being asked what is at a point.
     looking: Arc<AtomicBool>,
+    at_device: Arc<AtDevice>,
+    /// The banner is under what covers the screens.
+    covered: bool,
 }
 
 impl Actor {
@@ -243,6 +257,10 @@ impl Actor {
                 }
                 Ok(Do::End) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            let covers = self.switches.covers();
+            if std::mem::replace(&mut self.covered, covers) != covers {
+                self.at_device.rest(covers);
             }
             self.type_on();
             if looked.elapsed() >= LOOK_EVERY {

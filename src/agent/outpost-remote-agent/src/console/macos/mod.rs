@@ -32,6 +32,7 @@ use wire::{
 use self::door::Door;
 pub use self::screen::{Screen, kit};
 use crate::{
+    consent::Person,
     device_key::DeviceKey,
     printing::Printer,
     stage::{Helper, Stage},
@@ -128,6 +129,15 @@ impl Stage for Console {
             })
         };
         all.iter().filter_map(described).collect()
+    }
+
+    fn person(&self, session: u32) -> Person {
+        let there = self.sessions().into_iter().find(|s| s.id == session);
+        let name = there.map(|s| s.user).unwrap_or_default();
+        Person {
+            is_locked: !name.is_empty() && desktops::is_locked(),
+            name,
+        }
     }
 
     fn enter(&self, _session: u32) -> Result<(), String> {

@@ -344,3 +344,82 @@ fn check(with: &Sessions, seen: &Seen, ticket: &RemoteTicket) -> Result<SessionO
 pub fn allowed(policy: Option<&Policy>) -> bool {
     policy.is_some_and(|p| p.remote_access)
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use signing::Key;
+    use tokio::sync::mpsc;
+    use wire::remote::{AtDevice, at_device::Ask};
+
+    use super::*;
+
+    #[test]
+    fn an_order_that_was_changed_after_signing_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = Key::generate().unwrap();
+        let identity = dir.path().join("device.toml");
+        let device = Identity {
+            server_url: "https://outpost.example.com".into(),
+            device_id: "0192f0c4".into(),
+            key: Key::generate().unwrap(),
+            command_key: Some(key.public()),
+        };
+        device.save(&identity).unwrap();
+        let policy = Policy {
+            remote_access: true,
+            ..Policy::default()
+        };
+        let with = Sessions {
+            outbox: Outbox::default(),
+            state: dir.path().into(),
+            identity,
+            version: "0.1.0".into(),
+            policy: watch::channel(Some(policy)).1,
+            revoked: watch::channel(false).1,
+            messages: mpsc::unbounded_channel().1,
+            busy: watch::channel(false).0,
+        };
+        let seen = Seen::load(dir.path().join("orders.json"));
+        let asks = |ask: Ask| SessionOrder {
+            at_device: Some(AtDevice {
+                ask: ask.into(),
+                wait_seconds: 30,
+                ..AtDevice::default()
+            }),
+            ..SessionOrder::default()
+        };
+        let good = asks(Ask::Always);
+        let content = good.encode_to_vec();
+        let expires_at = link::clock_ms() / 1000 + 60;
+        let signature = Command {
+            purpose: Purpose::RemoteSession,
+            device_id: "0192f0c4",
+            id: "a1",
+            expires_at,
+            content: &content,
+        }
+        .sign(&key);
+        let mut ticket = RemoteTicket {
+            session_id: "a1".into(),
+            expires_at,
+            signature: signature.to_vec(),
+            ..RemoteTicket::default()
+        };
+        let unasked = SessionOrder {
+            at_device: None,
+            ..good.clone()
+        };
+        let mut allows = good.clone();
+        allows.at_device.as_mut().unwrap().allow_unanswered = true;
+        for changed in [asks(Ask::Never), unasked, allows] {
+            ticket.order = changed.encode_to_vec();
+            let refused = check(&with, &seen, &ticket).unwrap_err();
+            assert_eq!(refused, "the signature is not valid");
+        }
+        // As it was signed it is good.
+        ticket.order = content;
+        assert_eq!(check(&with, &seen, &ticket).unwrap(), good);
+    }
+}

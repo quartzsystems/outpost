@@ -125,7 +125,7 @@ fn make(main: MainThreadMarker, title: &str, closed: Closed) -> Shown {
 }
 
 /// The picture as the system draws it.
-fn image(bitmap: &Bitmap) -> Option<CFRetained<CGImage>> {
+pub(super) fn image(bitmap: &Bitmap) -> Option<CFRetained<CGImage>> {
     let data = CFData::from_bytes(&bitmap.data);
     let provider = CGDataProvider::with_cf_data(Some(&data))?;
     // Blue comes first, and the fourth byte means nothing.

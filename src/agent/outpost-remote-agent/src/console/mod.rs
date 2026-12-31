@@ -23,3 +23,19 @@ pub use linux::{Console, Screen, kit};
 pub use macos::{Console, Screen, helper, kit};
 #[cfg(windows)]
 pub use windows::{Console, Screen, kit};
+
+use capture::panel::{Card, Panel};
+
+use crate::kit::{Pressed, Showing};
+
+/// A window of the desktop this program is in.
+fn panel(card: Card, pressed: Pressed) -> Result<Box<dyn Showing>, String> {
+    let panel = Panel::open(card, pressed).map_err(|e| e.to_string())?;
+    Ok(Box::new(panel))
+}
+
+impl Showing for Panel {
+    fn rest(&self, rests: bool) {
+        self.rest(rests);
+    }
+}

@@ -3,7 +3,7 @@
 Self-hosted RMM (remote monitoring and management) platform with built-in remote
 desktop: one instance, many client companies. Single static binary (Rust, axum,
 PostgreSQL) with the web UI (React, Vite) embedded, shipped as `.deb` and `.rpm`.
-`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M4.md`, `docs/R0.md` to
+`docs/M0.md` is the founding handoff, `docs/M1.md` to `docs/M5.md`, `docs/R0.md` to
 `docs/R2A.md`, `docs/R3.md` and `docs/UI1.md` the ones after it;
 `docs/ARCHITECTURE.md` describes how the pieces fit.
 
@@ -99,8 +99,8 @@ src/platform/service services on Windows, macOS and Linux; programs that end wit
 src/platform/pty     pseudo terminals
 src/platform/updates the operating system's updater behind one interface: Windows Update, and a fake
                      one; taking over its settings and giving them back
-src/platform/capture the displays, the cursor and the cover that blanks them; also a moving
-                     test pattern
+src/platform/capture the displays, the cursor and the cover that blanks them; the small windows that ask
+                     or tell whoever is at a device; also a moving test pattern
 src/platform/video   H.264 through the system's codecs; Outpost's own codec, for where there
                      is none; also one that passes pixels on
 src/platform/input   mouse, keyboard, blocking them, the clipboard; also one that only writes
