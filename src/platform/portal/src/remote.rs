@@ -313,6 +313,35 @@ fn begin(portal: &Portal, with: Option<&str>) -> Result<Begun, Refusal> {
         })
 }
 
+/// A monitor of GNOME's: its names, its modes, and more about it.
+type Monitor = (
+    (String, String, String, String),
+    Vec<(String, i32, i32, f64, f64, Vec<f64>, Answer)>,
+    Answer,
+);
+/// A part of its desktop: place, scale, turned how, whether it is the primary
+/// one, the monitors that show it, and more about it.
+type Shows = (
+    i32,
+    i32,
+    f64,
+    u32,
+    bool,
+    Vec<(String, String, String, String)>,
+    Answer,
+);
+
+/// GNOME tells of the cursor without end on every monitor but the first if it
+/// is to do so beside the pictures, and what changes there is hardly ever sent.
+/// Seen with version 46, by any program.
+fn forgets_pictures() -> bool {
+    let name = "org.gnome.Mutter.DisplayConfig";
+    let state = Part::of(name, "/org/gnome/Mutter/DisplayConfig", name)
+        .and_then(|part| part.call("GetCurrentState", &()));
+    let state: Result<(u32, Vec<Monitor>, Vec<Shows>, Answer), _> = state;
+    state.is_ok_and(|(_, _, shows, _)| shows.len() > 1)
+}
+
 /// What is asked for. Whether the cursor comes by itself.
 fn choose(portal: &Portal, session: &OwnedObjectPath, with: Option<&str>) -> Result<bool, Refusal> {
     let mut options = Options::new();
@@ -329,7 +358,8 @@ fn choose(portal: &Portal, session: &OwnedObjectPath, with: Option<&str>) -> Res
         .part(SCREENS)?
         .property("AvailableCursorModes")
         .unwrap_or(0);
-    let beside = cursors & CURSOR_BESIDE != 0;
+    let can = |mode| cursors & mode != 0;
+    let beside = can(CURSOR_BESIDE) && !(can(CURSOR_WITHIN) && forgets_pictures());
     let mut options = Options::new();
     options.insert("types", MONITORS.into());
     options.insert("multiple", true.into());

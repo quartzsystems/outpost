@@ -465,6 +465,9 @@ A Wayland desktop shows its screens to a program only if somebody at the device 
 session with an account waits up to a minute for that, and the viewer says so. The desktop
 remembers the answer, and the next sessions begin at once.
 
+With several monitors, GNOME's question shows each of them: choose all that are to be seen. The
+cursor then follows a little later than on other devices, as GNOME sends it within the picture.
+
 - **GNOME** (Ubuntu, Debian, Fedora Workstation) has a switch in its question, **Allow Remote
   Interaction**, that is off at first. Without it you only see the screen, and the next session asks
   again. Leave **Remember This Selection** on. GNOME has no way to allow this beforehand, so

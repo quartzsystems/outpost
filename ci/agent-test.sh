@@ -1059,6 +1059,7 @@ until_it() {
 
 # Whether somebody is signed in to a desktop.
 signed_in() { grep -q "$1.*seat0" < <(loginctl list-sessions --no-legend); }
+nobody_there() { ! signed_in pat; }
 
 helpers() { pgrep -cf 'outpost-remote-(agent|desktop) helper' || true; }
 no_helper() { [ "$(helpers)" -eq 0 ]; }
@@ -1221,16 +1222,8 @@ PYTHON
 seat() { loginctl list-sessions --no-legend | awk '$4 == "seat0" { print $1; exit }'; }
 active_seat() { [ "$(loginctl show-session "$(seat)" -p Active --value)" = yes ]; }
 
-# GNOME on Wayland, as somebody has it who is signed in, but on no screen: its
-# portal asks them before anything is shown.
-remote_sessions_wayland() {
-  [ "$system" = linux ] || return 0
-  if ! command -v gnome-shell > /dev/null; then
-    [ -z "${CI:-}" ] || fail "there is no gnome-shell"
-    echo "skipped: there is no gnome-shell"
-    return
-  fi
-  say "a desktop with Wayland, which is asked"
+# Has somebody sign in to GNOME, with these monitors.
+gnome_begins() {
   id pat > /dev/null 2>&1 || useradd --create-home --shell /bin/bash pat
   rm -f /home/pat/typed
   # shellcheck disable=SC2016
@@ -1238,7 +1231,7 @@ remote_sessions_wayland() {
     'systemctl --user set-environment XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-0' \
     'systemd-run --quiet --user --unit=there --property=BindsTo=graphical-session.target \
       --property=Before=graphical-session.target sleep infinity' \
-    'gnome-shell --headless --wayland --virtual-monitor 1280x800 &' \
+    "gnome-shell --headless --wayland $* &" \
     'until [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; do sleep 0.2; done; sleep 3' \
     'WAYLAND_DISPLAY=wayland-0 gnome-terminal --maximize -- sh -c "cat > ~/typed" &' \
     'wait %1' > /usr/local/bin/outpost-test-gnome
@@ -1253,6 +1246,23 @@ remote_sessions_wayland() {
   # It begins with an overview of all windows.
   sleep 2
   person key 0xff1b key 0xff1b
+}
+
+menu_is_seen() {
+  [ "$(technician import -window root -crop 1x1+1140+500 -depth 8 rgb:- | od -An -tu1 | awk '{ print ($3 < 100) }')" = 1 ]
+}
+
+# GNOME on Wayland, as somebody has it who is signed in, but on no screen: its
+# portal asks them before anything is shown.
+remote_sessions_wayland() {
+  [ "$system" = linux ] || return 0
+  if ! command -v gnome-shell > /dev/null; then
+    [ -z "${CI:-}" ] || fail "there is no gnome-shell"
+    echo "skipped: there is no gnome-shell"
+    return
+  fi
+  say "a desktop with Wayland, which is asked"
+  gnome_begins --virtual-monitor 1280x800
   desktop_is 45 '.remote_desktop.state == "needs_consent"' "it says that somebody is asked"
 
   technician_comes
@@ -1305,6 +1315,26 @@ remote_sessions_wayland() {
   wait "$viewer" || true
   cat "$work/session"
   grep -q "Somebody at the device said no" "$work/session" || fail "the technician does not know that"
+  systemctl stop outpost-test-gnome
+
+  say "a desktop with two monitors"
+  loginctl terminate-user pat || true
+  until_it 30 "nobody is signed in" nobody_there
+  gnome_begins --virtual-monitor 1280x800 --virtual-monitor 1280x800
+  opens_viewer
+  sleep 5
+  # As before, but each monitor is chosen.
+  person click 890 323 click 526 551 click 754 551 click 922 189
+  desktop_is 30 '.remote_desktop.state == "ready"' "what they allowed is remembered"
+  sleep 2
+  # One without a picture is as dark as a menu.
+  ! menu_is_seen || fail "the second monitor's background is not seen"
+  # The second one is the picture's right half, and has only a background.
+  technician xdotool mousemove 1050 480 click 3
+  until_it 10 "a menu that opens on the second monitor is seen" menu_is_seen
+  picture "two monitors"
+  kill "${technicians[-1]}"
+  until_it 45 "no helper is left after the session" no_helper
   systemctl stop outpost-test-gnome
   kill "${technicians[@]}" 2> /dev/null || true
 }
